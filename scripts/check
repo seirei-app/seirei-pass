@@ -1,0 +1,170 @@
+#!/usr/bin/env bash
+# Runs every check that a change must pass before it is merged.
+# shellcheck disable=SC2329 # run calls the checks by name.
+set -euo pipefail
+
+# A git hook or the user's shell must not redirect git or change a tool's result.
+for name in $(git rev-parse --local-env-vars); do unset "$name"; done
+unset GITHUB_TOKEN GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML
+
+root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+cd "$root"
+commit=$(git rev-parse HEAD)
+host="$(uname -s) $(uname -m)"
+
+blood_version=0.0.28
+gitleaks_url=https://github.com/gitleaks/gitleaks/releases/download/v8.30.1
+lychee_url=https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2
+
+case $host in
+  "Darwin arm64")
+    gitleaks_asset=gitleaks_8.30.1_darwin_arm64.tar.gz
+    gitleaks_sha256=b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5
+    lychee_asset=lychee-aarch64-apple-darwin.tar.gz
+    lychee_sha256=c9d3740ea2d891854d37116c9fba840f37b6e7c89d330e7db84ac333631c4977
+    ;;
+  "Linux x86_64")
+    gitleaks_asset=gitleaks_8.30.1_linux_x64.tar.gz
+    gitleaks_sha256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    lychee_asset=lychee-x86_64-unknown-linux-musl.tar.gz
+    lychee_sha256=73657a111819a30c47c08352896796f23d64e4eb2b3ed39b6d32149241566fc5
+    ;;
+  "Linux aarch64" | "Linux arm64")
+    gitleaks_asset=gitleaks_8.30.1_linux_arm64.tar.gz
+    gitleaks_sha256=e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
+    lychee_asset=lychee-aarch64-unknown-linux-musl.tar.gz
+    lychee_sha256=5d0b0e3aeab240f41920c633a6eaf97599be6eedda034b36e858ede7dba5e535
+    ;;
+  *)
+    echo "Unsupported host: $host. Use macOS arm64, Linux x86_64 or Linux arm64." >&2
+    exit 1
+    ;;
+esac
+
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/seirei-pass
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+fail() {
+  echo "$1" >&2
+  exit 1
+}
+
+has_sha256() {
+  local actual
+  [ -f "$1" ] || return 1
+  if command -v sha256sum > /dev/null; then
+    actual=$(sha256sum < "$1")
+  else
+    actual=$(shasum -a 256 < "$1")
+  fi
+  [ "${actual%% *}" = "$2" ]
+}
+
+# Usage: unpack <release URL> <asset> <SHA-256> <new directory>
+unpack() {
+  local archive=$cache/$2
+  if ! has_sha256 "$archive" "$3"; then
+    mkdir -p "$cache"
+    # Other worktrees share the cache, so only a verified archive gets the final name.
+    download=$(mktemp "$archive.XXXXXX")
+    trap 'rm -f "$download"' EXIT
+    curl -fsSL --retry 5 --retry-all-errors -o "$download" "$1/$2"
+    has_sha256 "$download" "$3" || fail "The SHA-256 of $1/$2 is wrong."
+    mv -f "$download" "$archive"
+  fi
+  mkdir "$4"
+  tar -xzf "$archive" -C "$4"
+}
+
+# The link check reads the working tree, so it must match the commit.
+clean_tree() {
+  local changes
+  changes=$(git status --porcelain --untracked-files=normal)
+  [ -z "$changes" ] || fail "Commit or remove these changes first:
+$changes"
+}
+
+secret_scan() {
+  local log=$work/gitleaks.log shallow
+  shallow=$(git rev-parse --is-shallow-repository)
+  [ "$shallow" = false ] || fail "The clone is shallow. Run: git fetch --unshallow"
+  unpack "$gitleaks_url" "$gitleaks_asset" "$gitleaks_sha256" "$work/gitleaks"
+  # User settings such as diff.noprefix can hide content from gitleaks.
+  # -m includes secrets that only a merge commit introduces.
+  # --text includes files that git attributes, also the user's, mark as binary.
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
+    "$work/gitleaks/gitleaks" git --no-banner --no-color --redact --verbose \
+    --log-opts="-m --text HEAD" 2>&1 | tee "$log"
+  # gitleaks exits 0 when git log fails.
+  if grep -qw ERR "$log"; then
+    fail "gitleaks logged an error, so the scan is incomplete."
+  fi
+}
+
+markdown_links() {
+  local files
+  files=$(git ls-files '*.md')
+  [ -n "$files" ] || fail "No Markdown files are tracked."
+  unpack "$lychee_url" "$lychee_asset" "$lychee_sha256" "$work/lychee"
+  # Rate limits, bot blocks, server errors and timeouts on other sites pass.
+  git ls-files -z '*.md' | xargs -0 "$work/lychee/${lychee_asset%.tar.gz}/lychee" \
+    --no-progress \
+    --include-fragments \
+    --root-dir "$PWD" \
+    --max-retries 5 \
+    --retry-wait-time 2 \
+    --accept-timeouts \
+    --accept '100..=103,200..=299,403,408,429,500..=599' \
+    --
+}
+
+blood_toolchain() {
+  local output version
+  # BLOOD_TOOLCHAIN_AUTO=0 stops blood from downloading another toolchain.
+  output=$(BLOOD_TOOLCHAIN_AUTO=0 blood --version) || output=
+  echo "$output"
+  read -r _ version _ <<< "$output"
+  [ "$version" = "$blood_version" ] ||
+    fail "BLOOD $blood_version must be on PATH. See https://github.com/anomalyco/blood"
+}
+
+# PLACEHOLDER for blood check, blood lint, blood test and blood build.
+blood_build() {
+  local files
+  files=$(git ls-files '*.blood')
+  [ -z "$files" ] || fail "BLOOD code is tracked but not built. Replace this placeholder in scripts/check with the real blood check, lint, test and build."
+  echo "No .blood files are tracked yet, so there is nothing to build or test."
+}
+
+failed=0
+summary=
+
+# Usage: run <name> <function>
+# Never call run or a check from if, &&, || or !. Bash ignores set -e there.
+run() {
+  local status
+  echo "== $1"
+  set +e
+  (set -e; "$2")
+  status=$?
+  set -e
+  if [ "$status" -eq 0 ]; then
+    summary+="- pass: $1"$'\n'
+  else
+    summary+="- FAIL: $1"$'\n'
+    failed=1
+  fi
+  echo
+}
+
+run "Clean tree" clean_tree
+run "Secret scan" secret_scan
+run "Markdown links" markdown_links
+run "BLOOD $blood_version" blood_toolchain
+run "BLOOD build and tests (placeholder)" blood_build
+
+echo "scripts/check at $commit on $host"
+echo
+printf '%s' "$summary"
+exit "$failed"
