@@ -17,11 +17,12 @@ The [sync protocol](../sync-protocol.md) adds its own groups here in the same fo
 
 ## When the vectors run
 
-Seirei Pass does not use GitHub Actions. The repository will have one local check command that runs every vector in this directory against both implementations, and the [Wycheproof](https://github.com/C2SP/wycheproof) vectors against the app's crypto provider. That command does not exist yet. The first implementation adds it.
+Seirei Pass does not use GitHub Actions. All checks run locally with [`scripts/check`](../../../scripts/check), as the [design principles](../../design-principles.md#where-merge-checks-run) describe. That script does not run vectors yet, because there is no code to test. The first implementation MUST add these checks to it:
 
-- The author of a pull request MUST run the command on the final commit before the merge.
-- The pull request MUST say which checks passed, on which commit, and on which operating system and processor.
-- A failed or skipped check blocks the merge.
+- Every vector in this directory, against each implementation that exists.
+- The [Wycheproof](https://github.com/C2SP/wycheproof) vectors, against the app's crypto provider, `crypto.awslc`.
+
+The pull request states which checks passed, on which commit, and on which machine. A check that fails or cannot run blocks the merge.
 
 ## Files
 
@@ -120,7 +121,7 @@ SHA-256("seirei-pass test vector" || 0x00 || case id || 0x00 || field name)
 
 Anyone can therefore confirm that a value is test data. An input that must have a special form, such as an all-zero ID or a low-order point, is written out and explained in `comment`. A password in a vector MUST start with `test `, unless the case tests how a password starts.
 
-The secret scan in the local check command may report these files. An exception MUST name this directory only.
+The secret scan in `scripts/check` may report these files. An exception MUST name this directory only.
 
 ## Plan
 
@@ -179,7 +180,7 @@ A structure without a header, a list, or a sealed box skips the cases that do no
 - `item` needs an item version of 261,120 bytes, and one of 261,121 bytes, which is `E_LIMIT`.
 - `keyset` needs a changed `secret_key_id` and a changed `account_key_id`. The first is `E_SECRET_KEY`, and the second is `E_AUTH`.
 - `item` needs an encoded item version of 508 and 509 bytes, which are the two sides of the first padding step.
-- `item` needs an `item_id` and a `version_id` inside that differ from the ones outside, which is `E_CONTEXT`.
+- `item` needs an `item_id` and a `change_id` inside that differ from the ones outside, which is `E_CONTEXT`.
 - `item` needs a pair of objects from before and after a vault key rotation. Only `epoch` and `sealed_item_key` differ.
 - `item-version` needs an unknown `item_type` and an unknown `kind`, which a decoder accepts and keeps.
 - `item-version` needs a deleted and an omitted version with a title, a tag, or a field, and a version that is its own parent. All are `E_VALUE`.
@@ -227,8 +228,8 @@ A vector covers one input that someone chose. The [design principles](../../desi
 | A backup restores to the same items, and it never changes an existing vault. | A restore loses or rolls back data. | Generated accounts, restored into empty and full accounts |
 | No two sealed boxes share a salt. | AES-GCM reuses a nonce. | A counting random source in tests |
 
-The emergency kit is a PDF, so its bytes are not part of a vector. A test MUST decode the QR code from a rendered kit and compare it with the Secret Key text.
+The Emergency Kit is a PDF, so its bytes are not part of a vector. A test MUST decode the QR code from a rendered kit and compare it with the Secret Key text.
 
-The local check command also runs the [Wycheproof](https://github.com/C2SP/wycheproof) vectors for AES-256-GCM, HMAC, HKDF, X25519, and Ed25519 against the crypto provider that the app uses. Where Wycheproof accepts an Ed25519 signature that our rule rejects, our rule wins, and the test names the case. The Argon2id vector in RFC 9106 uses a secret value and associated data, which the `crypto.Crypto` service in BLOOD does not accept. The `kdf` group covers Argon2id instead.
+The Wycheproof run covers AES-256-GCM, HMAC, HKDF, X25519, and Ed25519, from whichever library the app takes each one. Where Wycheproof accepts an Ed25519 signature that our rule rejects, our rule wins, and the test names the case. The Argon2id vector in RFC 9106 uses a secret value and associated data, which the `crypto.Crypto` service in BLOOD does not accept. The `kdf` group covers Argon2id instead.
 
 These checks do not show that the construction is secure. Question S4 of the [project goals](../../project-goals.md#security) covers that review.

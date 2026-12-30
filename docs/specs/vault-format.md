@@ -5,7 +5,7 @@
 
 This document specifies how Seirei Pass derives keys, encrypts vault data, encodes it as bytes, and stores it on a device. Two implementations that follow it, one in BLOOD and one in TypeScript, produce the same bytes from the same inputs.
 
-It proposes answers to TM1, TM4, and TM6 in the [threat model](../threat-model.md#open-questions). Those answers are not final until Guilherme accepts them.
+It proposes an answer to TM1 in the [threat model](../threat-model.md#open-questions). That answer is not final until Guilherme accepts it. [Decisions](#decisions) lists what Guilherme has decided, including TM6.
 
 An app MUST NOT store real passwords in this format until all of these are true:
 
@@ -23,7 +23,7 @@ Version 1 can change without a migration until then.
 | Encoding rules for every signed, hashed, or encrypted structure | This document |
 | The bytes of an item version, a key package, and a sealed change set | This document |
 | Files on the device, crash safety, and format migration | This document |
-| The emergency kit and encrypted backup files | This document |
+| The Emergency Kit and encrypted backup files | This document |
 | Operation log, device membership, merge rules, and server API | [Sync protocol](sync-protocol.md) |
 | Device enrollment, and when to rotate a vault key | [Sync protocol](sync-protocol.md) |
 | The Ed25519 validation rule | [Sync protocol](sync-protocol.md) |
@@ -60,7 +60,7 @@ The format does not provide these properties:
 - **The Secret Key does not protect a stolen device.** The device stores it, so only the master password and the cost of Argon2id protect a locked vault on that disk. The Secret Key protects a [backup file](#backup-files), which does not contain it.
 - **The files alone cannot reveal a rollback.** Someone who puts back a full copy of an old account directory rolls the device back, and the old password opens it. This is T20 in the [threat model](../threat-model.md#devices).
 - **Rotation protects later data only.** A revoked device may have kept everything that it could read.
-- **A forgotten master password is unrecoverable.** So is a Secret Key if every device and every copy of the emergency kit is lost. [Recovery](#recovery) says what the app offers instead.
+- **A forgotten master password is unrecoverable.** So is a Secret Key if every device and every copy of the Emergency Kit is lost. [Recovery](#recovery) says what the app offers instead.
 
 ## Algorithms
 
@@ -74,6 +74,23 @@ Version 1 uses one fixed set of algorithms. Objects carry no algorithm identifie
 | Object names and checksums | SHA-256 |
 | Delivery of a vault key to a device | HPKE ([RFC 9180](https://www.rfc-editor.org/rfc/rfc9180.html)) with X25519, HKDF-SHA-256, and AES-256-GCM |
 | Device signatures | Ed25519 ([RFC 8032](https://www.rfc-editor.org/rfc/rfc8032.html)). See [Device keys](#device-keys). |
+
+### Decisions
+
+Guilherme made these decisions, and [pull request #13](https://github.com/seirei-app/seirei-pass/pull/13) records them:
+
+- The app's crypto provider is `crypto.awslc`, which links AWS-LC. This answers the first part of S2 in the [project goals](../project-goals.md#security). Its bindings are still unaudited.
+- Encryption uses AES-256-GCM with a new key for each encryption. This answers TM6 in the threat model.
+- Argon2id comes from the reference implementation in C, `phc-winner-argon2`, which `crypto.awslc` calls through FFI. AWS-LC has no part in it, so it needs its own review.
+
+The decisions have these consequences:
+
+- The app MUST reach all cryptography through one small interface, so that the provider can change without a change to the format.
+- `scripts/check` MUST run the [Wycheproof vectors](test-vectors/README.md#when-the-vectors-run) against `crypto.awslc`, because BLOOD's own run does not cover it.
+- The app MUST add the public key check that `crypto.awslc` leaves out. See [Signature validation](#signature-validation).
+- `crypto.awslc` does not expose X25519, HKDF, SHA-256, or a constant-time comparison. Where they come from is open. See [F7](#open-questions-for-guilherme).
+
+### Notation for HKDF
 
 `HKDF-Extract(salt, ikm)` and `HKDF-Expand(prk, info, length)` below always use SHA-256. A provider that has HMAC-SHA-256 but no HKDF can build both functions from RFC 5869.
 
@@ -112,7 +129,7 @@ A value that is signed, hashed, or used as context for a key starts with a label
 enc(label, field, field, ...) = label || 0x00 || the encoding of each field in order
 ```
 
-A label is ASCII text without a zero byte. Each kind of structure has its own label, so bytes of one kind never pass as another kind. Labels in this document start with `seirei-pass/v1/`. Labels in the sync protocol start with `seirei-pass/sync/v1/`. To decode a labelled value, compare the label and the zero byte first, and then follow the [decoder rules](#decoder-rules). A wrong label is `E_VALUE`.
+A label is ASCII text without a zero byte. Each field has a type from the table above. A field whose length can vary MUST be a `bytes`, a `str`, or a `list`, so its length comes first. Two different lists of fields therefore never have the same encoding. Each kind of structure has its own label, so bytes of one kind never pass as another kind. Labels in this document start with `seirei-pass/v1/`. Labels in the sync protocol start with `seirei-pass/sync/v1/`. To decode a labelled value, compare the label and the zero byte first, and then follow the [decoder rules](#decoder-rules). A wrong label is `E_VALUE`.
 
 ### Object header
 
@@ -248,26 +265,28 @@ To read a typed Secret Key, the app follows these steps:
 
 Any failure is `E_SECRET_KEY`. The app MUST report a mistyped Secret Key separately from a wrong password.
 
-This text is the only written form of a Secret Key. The [emergency kit](#emergency-kit) and its QR code use it without any change.
+This text is the only written form of a Secret Key. The [Emergency Kit](#emergency-kit) and its QR code use it without any change.
 
 These rules cover storage:
 
 - Each enrolled device stores the Secret Key in a [Secret Key file](#type-8-secret-key-file). The file is not encrypted, because the app needs it before it can unlock the account.
-- An app SHOULD use the operating system's credential store instead of the file when it can. See [F5](#open-questions-for-guilherme). The name of the entry MUST contain the `account_id` and the `secret_key_id`. The app writes, reads, and deletes the entry in the same steps as the file.
+- Whether the app uses the operating system's credential store instead of the file is open as [F5](#open-questions-for-guilherme). If it does, the name of the entry MUST contain the `account_id` and the `secret_key_id`. The app writes, reads, and deletes the entry in the same steps as the file.
 - The Secret Key MUST NOT be sent to a sync server in any form, including a hash or its `check` value. It MUST NOT appear in a log, a crash report, or an error message.
-- An unlocked app MUST let the person see the Secret Key and make a new emergency kit after they enter the master password.
+- An unlocked app MUST let the person see the Secret Key and make a new Emergency Kit after they enter the master password.
 
 ### KDF parameters
 
 `KdfParams` is a versioned record. It is 30 bytes long.
 
-| Field | Type | Value for new accounts | Accepted |
+| Field | Type | Proposed value for new accounts | Accepted |
 | --- | --- | --- | --- |
 | `kdf_version` | `u16` | 1 | 1 |
 | `mem_kib` | `u32` | 262,144 (256 MiB) | 65,536 to 1,048,576 |
 | `iterations` | `u32` | 3 | 3 to 10 |
 | `parallelism` | `u32` | 1 | 1 |
 | `salt` | `bytes[16]` | `random(16)` | Any |
+
+The proposed values are open as [F4](#open-questions-for-guilherme). Each keyset stores its own parameters, so the app can raise them later without a new format version.
 
 `kdf_version` 1 names the whole derivation in the next section, not only Argon2id. An unknown version is `E_VERSION`. A parameter outside its bounds is `E_KDF_PARAMS`.
 
@@ -314,7 +333,7 @@ flowchart TD
 | Unlock key | 32 bytes | Derived at unlock, never stored | The `KdfParams` in the keyset |
 | Account key | 32 bytes | `random(32)` on each device | `account_key_id` |
 | Vault key | 32 bytes | `random(32)` | `vault_id` and `epoch` |
-| Item key | 32 bytes | `random(32)` | `version_id` |
+| Item key | 32 bytes | `random(32)` | `change_id` |
 | Backup key | 32 bytes | `random(32)` | `backup_id` |
 | Device signing seed | 32 bytes | `random(32)` | `device_id` |
 | Device agreement key | 32 bytes | `random(32)`, an X25519 private key | `device_id` |
@@ -330,7 +349,7 @@ These rules apply:
 - A new vault key MUST come from `random(32)`. It MUST NOT be derived from another key.
 - An app MUST use a key only for the purposes in this document. The sync protocol may also use the device's private keys, with a [label](#labelled-values) of its own.
 
-The threat model asks in TM1 what a revocation must rotate. If all devices shared one account key, a revoked device could use it to open every later vault key that the server gives it. Here, no other device's files or messages depend on a key that the revoked device holds, so a new vault key is enough.
+One account key per device is a proposal, and it is open as [F2](#open-questions-for-guilherme). The threat model asks in TM1 what a revocation must rotate. If all devices shared one account key, a revoked device could use it to open every later vault key that the server gives it. Here, no other device's files or messages depend on a key that the revoked device holds, so a new vault key is enough.
 
 ## Sealed boxes
 
@@ -405,10 +424,10 @@ An item version is one complete, saved state of an item. The same bytes are seal
 | Field | Type | Rule |
 | --- | --- | --- |
 | `item_id` | `id` | |
-| `version_id` | `id` | New for every version. The sync protocol calls it `change_id`. |
+| `change_id` | `id` | New for every version |
 | `wall` | `u64` | At most 281474976710655 (2^48 - 1) |
 | `counter` | `u16` | |
-| `parents` | `list<id>` | Sorted. The versions that this one replaces. Never contains `version_id`. |
+| `parents` | `list<id>` | Sorted. The versions that this one replaces. Never contains `change_id`. |
 | `state` | `u8` | 1 is active, 2 is deleted, 3 is omitted |
 | `item_type` | `u16` | Not 0 |
 | `created_at` | `time` | |
@@ -494,13 +513,29 @@ To open a key package, a device follows these steps:
 2. Run HPKE. An all-zero X25519 result, or a tag that does not match, is `E_AUTH`.
 3. Compute `vault_key_id` from the opened key. If it differs from the one in the package, fail with `E_CONTEXT`.
 
-A failure in step 2 or 3 means that the author of the operation made a bad package. The app MUST NOT blame the author of a later change set for it.
+A failure in step 2 or 3 means that the author of the operation made a bad package. The app then has no usable vault key for that epoch, and the sync protocol says what it does. The app MUST NOT blame the author of a later change set for it.
 
 ### Starting to sync
 
-The log of a vault starts at epoch 1. If a vault does not sync yet and its epoch is higher than 1, the app MUST first move its content to a new `vault_id`, with a new vault key and epoch 1. It does this in one commit. Items keep their `item_id` and `version_id`, except that the vault settings item gets the new `vault_id` as its `item_id`.
+The log of a vault starts at epoch 1. If a vault does not sync yet and its epoch is higher than 1, the app MUST first move its content to a new `vault_id`, with a new vault key and epoch 1. It does this in one commit. Items keep their `item_id` and `change_id`, except that the vault settings item gets the new `vault_id` as its `item_id`.
 
 If the person turns sync off for a vault, they MUST resolve every conflict first. The app then moves the vault to a new `vault_id` in the same way and drops its sync state and sync records. The old `vault_id` stays bound to its log, so it cannot start a second one.
+
+### How this format meets the sync protocol's requirements
+
+The sync protocol lists its [requirements on the vault format](sync-protocol.md#requirements-on-the-vault-format).
+
+| Requirement | Where this document meets it |
+| --- | --- |
+| VF-1 | [Encoding](#encoding) gives each value one encoding, and the [decoder rules](#decoder-rules) reject all others. |
+| VF-2 | [Labelled values](#labelled-values) puts a label before every signed or hashed structure. |
+| VF-3 | A [key package](#key-package) binds the vault ID, the epoch, and the recipient's device ID. |
+| VF-4 | Vault keys are random and reach a device only in a key package. No [account key](#key-hierarchy) is shared. |
+| VF-5 | The associated data of a [sealed change set](#sealed-change-set) holds the vault ID, the epoch, and the author's device ID, and nothing about the log. |
+| VF-6 | One [commit](#commit-protocol) changes items, sync state, and sync records together. |
+| VF-7 | A [backup file](#backup-files) needs both secrets, and every byte of it is authenticated. |
+| VF-8 | A backup file holds only item versions and the keyset. [Restoring a backup](#restoring-a-backup) creates new vaults and new keys. |
+| VF-9 | [Checking the master password](#checking-the-master-password) |
 
 ## Files
 
@@ -515,7 +550,7 @@ If the person turns sync off for a vault, they MUST resolve every conflict first
 | 7 | Head | The current manifest and keyset |
 | 8 | Secret Key file | The Secret Key |
 | 9 | Backup file | A copy of the vaults. See [Backup files](#backup-files). |
-| 10 | Sync record | One entry that the sync protocol stores, such as a payload that waits to be sent |
+| 10 | Sync record | One entry that the sync protocol stores, such as a notice, a log entry, or a payload in the outbox |
 
 An app MUST NOT send any of these objects to a sync server. Type 9 is the only one that belongs outside the account directory.
 
@@ -554,13 +589,13 @@ This object is 172 bytes long.
 | 0 | Header, type 3 | `bytes[8]` |
 | 8 | `vault_id` | `id` |
 | 24 | `item_id` | `id` |
-| 40 | `version_id` | `id` |
+| 40 | `change_id` | `id` |
 | 56 | `sealed_length` | `u32` |
 | 60 | `epoch` | `u32`, not 0 |
 | 64 | `sealed_item_key` | `bytes[112]` |
 | 176 | `sealed_version` | `bytes[sealed_length]` |
 
-The plaintext of `sealed_version` is `Pad(ItemVersion, sizes)`. `sealed_length` MUST be one of the padded sizes plus 80. Any other value is `E_LIMIT`. The `item_id` and the `version_id` inside MUST equal the ones outside. Otherwise the result is `E_CONTEXT`.
+The plaintext of `sealed_version` is `Pad(ItemVersion, sizes)`. `sealed_length` MUST be one of the padded sizes plus 80. Any other value is `E_LIMIT`. The `item_id` and the `change_id` inside MUST equal the ones outside. Otherwise the result is `E_CONTEXT`.
 
 The associated data of `sealed_version` stops before `epoch`. A vault key rotation can therefore seal the item key again without touching the content.
 
@@ -614,14 +649,14 @@ The plaintext is `ManifestContent`, without padding:
 | `device_key_hash` | `bytes[32]` | This device's keys |
 | `vaults` | `list<VaultEntry>` | Sorted by `vault_id` |
 | `keys` | `list<VaultKeyEntry>` | Sorted by `vault_id \|\| epoch` |
-| `items` | `list<ItemEntry>` | Sorted by `vault_id \|\| item_id \|\| version_id` |
+| `items` | `list<ItemEntry>` | Sorted by `vault_id \|\| item_id \|\| change_id` |
 | `sync_records` | `list<SyncRecordEntry>` | Sorted by `vault_id \|\| record_id` |
 
 | Structure | Fields in order |
 | --- | --- |
 | `VaultEntry` | `vault_id: id`, `epoch: u32`, `sync_state_hash: bytes[32]` |
 | `VaultKeyEntry` | `vault_id: id`, `epoch: u32`, `hash: bytes[32]` |
-| `ItemEntry` | `vault_id: id`, `item_id: id`, `version_id: id`, `hash: bytes[32]` |
+| `ItemEntry` | `vault_id: id`, `item_id: id`, `change_id: id`, `hash: bytes[32]` |
 | `SyncRecordEntry` | `vault_id: id`, `record_id: id`, `hash: bytes[32]` |
 
 A hash is the SHA-256 of the complete bytes of the object. A `sync_state_hash` of 32 zero bytes means that the vault does not sync. These rules hold for every manifest, and a violation is `E_CONTEXT`:
@@ -682,7 +717,7 @@ The [sync protocol](sync-protocol.md) defines the plaintext and says when to add
 
 ## Recovery
 
-Guilherme chose two recovery aids for the first version: a mandatory emergency kit and periodic encrypted backup files. The first version has no recovery through a server, email, security questions, or a secret shared among other people. The app MUST tell the person before setup ends that nobody can recover a forgotten master password.
+Guilherme chose two recovery aids for the first version: a mandatory Emergency Kit and periodic encrypted backup files. The first version has no recovery through a server, email, security questions, or a secret shared among other people. The app MUST tell the person before setup ends that nobody can recover a forgotten master password.
 
 | Lost | What still works |
 | --- | --- |
@@ -692,9 +727,9 @@ Guilherme chose two recovery aids for the first version: a mandatory emergency k
 | The kit and every device | Nothing |
 | The master password | Nothing, except a device that is still unlocked. It can copy the items to a new account with a new password. |
 
-### Emergency kit
+### Emergency Kit
 
-The emergency kit is a printable PDF. The app creates it on the device, without a network connection. It MUST contain all of these parts:
+The Emergency Kit is a printable PDF. The app creates it on the device, without a network connection. It MUST contain all of these parts:
 
 - The [Secret Key text](#secret-key), in a font that shows the difference between similar characters.
 - A QR code of the same text.
@@ -748,7 +783,7 @@ stream  = u64(length(content)) || content || zero bytes up to the next multiple 
 | Structure | Encoding | Rule |
 | --- | --- | --- |
 | `VaultId` | `id` | Sorted |
-| `BackupItem` | `vault_id: id`, then one [item version](#item-version) | Sorted by `vault_id \|\| item_id \|\| version_id`. The `vault_id` is in the first list, and `state` is 1. |
+| `BackupItem` | `vault_id: id`, then one [item version](#item-version) | Sorted by `vault_id \|\| item_id \|\| change_id`. The `vault_id` is in the first list, and `state` is 1. |
 
 The stream is cut into chunks of 1,048,576 bytes. The last chunk holds the rest, from 65,536 to 1,048,576 bytes. Each chunk is a sealed box with purpose 10, the backup key, and this associated data:
 
@@ -773,7 +808,7 @@ The size of the file still shows roughly how much data the person has.
 3. Read the file again from the folder, open every chunk with the account key, and compare the content with the account.
 4. Only now count the backup as good, and delete old backups.
 
-These rules apply:
+These rules apply. The numbers in them are proposals, and they are open as [F6](#open-questions-for-guilherme).
 
 - The app MUST ask for a backup folder during setup. While no folder is set, or a change has had no good backup for more than 7 days, the app MUST show a warning.
 - While the account is unlocked, the app SHOULD write a backup within 24 hours of a change.
@@ -794,7 +829,7 @@ These rules apply:
 These rules apply to the import:
 
 - The person MAY choose which vaults to import. The app MUST import each one as a new vault, with a new `vault_id`, a new vault key, and epoch 1. It MUST NOT overwrite or merge into an existing vault. An old backup therefore cannot roll back newer data.
-- Each item version becomes a new item, with a new `item_id`, a new `version_id`, and no `parents`. `wall` and `counter` are set as for a local edit. An item in conflict therefore becomes several items. The vault settings item gets the new `vault_id` as its `item_id`. If it is in conflict, the app keeps only the version with the greatest `wall`, then `counter`, then `version_id`.
+- Each item version becomes a new item, with a new `item_id`, a new `change_id`, and no `parents`. `wall` and `counter` are set as for a local edit. An item in conflict therefore becomes several items. The vault settings item gets the new `vault_id` as its `item_id`. If it is in conflict, the app keeps only the version with the greatest `wall`, then `counter`, then `change_id`.
 - On a device without an account, the app creates a new account with its own `account_id`, account key, and device keys. It MAY use the same master password and Secret Key.
 - The app MUST NOT use the keyset or the account key of the backup for anything else.
 
@@ -856,16 +891,16 @@ Every change also writes a new manifest and a new head. A change that writes a k
 - An old backup or an old copy of the account directory still opens with the old secrets. It reveals the old account key. That key does not open a newer keyset or a newer backup, because every keyset has its own account key.
 - An old copy of the account directory also reveals the vault keys of that time. If someone else may know the old secrets and have such a copy, the app MUST also change every vault key.
 - After a master password or Secret Key change, the app MUST write a new backup. It MUST tell the person that older backups still need the old secrets, and it MUST offer to delete them after the new backup is good.
-- Before the commit of a Secret Key change, the app MUST complete the [emergency kit](#emergency-kit) steps. It MUST tell the person to keep the old kit until every device has changed and no old backup is needed, and then to destroy it.
+- Before the commit of a Secret Key change, the app MUST complete the [Emergency Kit](#emergency-kit) steps. It MUST tell the person to keep the old kit until every device has changed and no old backup is needed, and then to destroy it.
 - When the app's defaults for new accounts rise, the app SHOULD write a new keyset with the new parameters at the next unlock.
 
 ### Checking the master password
 
-An app can check the master password at any time, without a server, also while the account is unlocked. It derives the unlock key from the typed password and opens the current keyset. Success proves that the password is right. The app MUST wipe the unlock key and the opened copy of the account key after the check.
+The sync protocol asks for the master password before each device change. An app can check it at any time, without a server, also while the account is unlocked. It derives the unlock key from the typed password and opens the current keyset. Success proves that the password is right. The app MUST wipe the unlock key and the opened copy of the account key after the check.
 
 ### Vault key rotation
 
-- A rotation MUST replace `epoch` and `sealed_item_key` in every item of the vault, including deleted ones. It MUST NOT change `version_id` or `sealed_version`.
+- A rotation MUST replace `epoch` and `sealed_item_key` in every item of the vault, including deleted ones. It MUST NOT change `change_id` or `sealed_version`.
 - A backup holds no vault key, so a rotation does not affect old backups.
 - If the vault does not sync, the app MUST remove the old vault key in the same commit.
 - If the vault syncs, the sync protocol decides when the rotation takes effect, and it assigns the epoch. The app MUST keep the old vault keys, because the log still holds change sets that need them.
@@ -873,7 +908,7 @@ An app can check the master password at any time, without a server, also while t
 
 ### Device revocation
 
-The [sync protocol](sync-protocol.md) revokes a device with one operation. That operation holds the next epoch's vault key in one key package for each remaining device. Each remaining device then performs the vault key rotation above.
+The [sync protocol](sync-protocol.md) revokes a device with one `epoch_change` operation. That operation holds the next epoch's vault key in one key package for each remaining member. Each remaining member then performs the vault key rotation above.
 
 - The app MUST rotate the key of every vault that the revoked device could read.
 - The revoked device cannot open the new key packages, and it holds no key that protects another device's files. The account keys of the other devices therefore stay valid.
@@ -905,7 +940,7 @@ The platform's data directory that contains `accounts/` is a product decision.
 
 ### Commit protocol
 
-A save changes any number of objects. It becomes visible at one moment, when the new head replaces the old one. "Flush" means that the bytes reach stable storage. On macOS, that needs `F_FULLFSYNC`, because `fsync` alone does not flush the drive's cache. There, the app MAY use `fsync` in steps 2 to 4, because the `F_FULLFSYNC` in step 5 also flushes what `fsync` sent to the drive before it.
+A save changes any number of objects: items, vault keys, sync states, and sync records such as notices and log entries. It becomes visible at one moment, when the new head replaces the old one. "Flush" means that the bytes reach stable storage. On macOS, that needs `F_FULLFSYNC`, because `fsync` alone does not flush the drive's cache. There, the app MAY use `fsync` in steps 2 to 4, because the `F_FULLFSYNC` in step 5 also flushes what `fsync` sent to the drive before it.
 
 1. Encode every new object in memory. Decode each one again, and compare the result with the input.
 2. For each new object, write a temporary file in the target directory, flush it, close it, and rename it to its final name. If a file with that name exists and its hash matches, flush it and keep it.
@@ -996,7 +1031,7 @@ BLOOD 0.0.28 sets these limits. [Appendix A](#appendix-a-what-blood-0028-provide
 
 **Key commitment.** AES-GCM and XChaCha20-Poly1305 both allow one ciphertext to decrypt under two keys. An attacker who can submit ciphertexts can use that property to test many password guesses at once ([partitioning oracle attacks](https://eprint.iacr.org/2020/1491)). The commitment prevents it. The [AWS Encryption SDK](https://docs.aws.amazon.com/encryption-sdk/latest/developer-guide/algorithms-reference.html) also combines HKDF, AES-GCM, and a key commitment. The exact construction here is ours, so the review in question S4 must cover it.
 
-**One account key per device.** A shared account key needs a keyset on the server, sealed by the master password and the Secret Key. After a revocation, every shared secret would need to change, including the printed emergency kit. With a key package for each device, the server never holds anything that depends on the password. The cost is one more algorithm, X25519, and a password that each device changes on its own.
+**One account key per device.** A shared account key needs a keyset on the server, sealed by the master password and the Secret Key. After a revocation, every shared secret would need to change, including the printed Emergency Kit. With a key package for each device, the server never holds anything that depends on the password. The cost is one more algorithm, X25519, and a password that each device changes on its own.
 
 **The keyset inside each backup.** A backup needs a key that depends on the password, but the app must not ask for the password every day or keep the unlock key. The keyset gives both. It also means that an old backup reveals the account key of its time to someone with the old secrets. That is why a new keyset always has a new account key.
 
@@ -1004,7 +1039,7 @@ BLOOD 0.0.28 sets these limits. [Appendix A](#appendix-a-what-blood-0028-provide
 
 **Files instead of SQLite.** BLOOD has a SQLite implementation, `bsqlite`. This format needs one operation from a database, an atomic change of many objects. Immutable files and one rename provide it with less code to trust. The cost is that each save writes a new manifest, which can reach 15 MB at the maximum counts.
 
-**One lane for Argon2id.** Both BLOOD providers compute all lanes on one thread. More lanes would help an attacker with parallel hardware and would not make unlocking faster. RFC 9106 recommends 3 passes and 64 MiB when memory is limited. The default here uses 4 times that memory.
+**One lane for Argon2id.** `crypto.awslc` and `std.crypto` both compute all lanes on one thread. More lanes would help an attacker with parallel hardware and would not make unlocking faster. RFC 9106 recommends 3 passes and 64 MiB when memory is limited. The default here uses 4 times that memory.
 
 **No Argon2id secret input.** Argon2id has an optional secret input that could take the Secret Key. The `crypto.Crypto` service in BLOOD does not expose it, so HKDF combines the two secrets instead.
 
@@ -1055,19 +1090,15 @@ Other parts of BLOOD that this format depends on:
 | Directory flush on Windows | [A no-op](https://github.com/anomalyco/blood/blob/v0.0.28/std/sys/pal/win/fs/io.blood#L966). The [commit protocol](#commit-protocol) needs one. |
 | Simulated power loss | [`std.sim.SimFs`](https://github.com/anomalyco/blood/blob/v0.0.28/std/sim/fs.blood) |
 | Operating system credential store | [`ui.desktop.CredentialHost`](https://github.com/anomalyco/blood/blob/v0.0.28/pkg/ui/desktop/cred.blood) in `pkg/ui/desktop`. It uses the [macOS Keychain](https://github.com/anomalyco/blood/blob/v0.0.28/pkg/ui/desktop/cred_darwin.blood) and fails with `Unsupported` on other systems. |
-| Emergency kit PDF | [`pkg/pdf`](https://github.com/anomalyco/blood/blob/v0.0.28/pkg/pdf/README.md) parses, splits, and merges pages. We found no function that creates a new page. |
+| Emergency Kit PDF | [`pkg/pdf`](https://github.com/anomalyco/blood/blob/v0.0.28/pkg/pdf/README.md) parses, splits, and merges pages. We found no function that creates a new page. |
 | QR code | No encoder or decoder found in `std` or `pkg` |
 
 ## Open questions for Guilherme
 
-- **F1. Which crypto provider does the app use? Pending Guilherme's final decision.** It is part of S2 in the [project goals](../project-goals.md#security).
-  - **Current preference: `crypto.awslc`.** AWS-LC is mature, so the review can concentrate on the thin binding. The alternative is `std.crypto`, which is unaudited BLOOD code.
-  - The preference comes with two conditions. The repository's local check command runs [Wycheproof vectors](test-vectors/README.md#when-the-vectors-run) against the provider that the app uses, and the app reaches all cryptography through one small interface, so that the provider can change.
-  - The binding lacks X25519, HKDF, SHA-256, and constant-time comparison. The app must either extend the binding or use `std.crypto` for those. An extended binding is more C code to review, and it raises question B4. The app also needs its own [public key check](#signature-validation).
-  - Argon2id would come from the reference implementation, not from AWS-LC, so it needs its own review and its own vectors.
-  - Nothing in this format depends on the answer.
-- **F2. Is one account key per device the right answer to TM1?** This document and the sync protocol both depend on it. It adds X25519. The other choice is one shared account key. Every revocation would then replace the account key, the Secret Key, and the emergency kit on every device.
-- **F3. Is it acceptable that each device changes its master password on its own?** It follows from F2. The person can end up with different passwords on different devices.
-- **F4. Are 256 MiB and 3 passes acceptable on the slowest computer that the app will support?** This is part of TM10. The default needs a measurement there, with an entry in the [research log](../empirical-research.md), before the first release.
+- **F1.** Answered. The provider is `crypto.awslc`. See [Decisions](#decisions).
+- **F2. Is one account key per device the right answer to TM1?** This document proposes it, and it meets VF-4 of the sync protocol. It adds X25519. The other choice is one shared account key. Every revocation would then replace the account key, the Secret Key, and the Emergency Kit on every device.
+- **F3. Is a separate master password on each device acceptable?** It follows from F2. A change on one device does not reach the others, so the person can end up with different passwords.
+- **F4. Are 256 MiB and 3 passes the right cost for Argon2id?** This is part of TM10. The values are a proposal. They need a measurement on the slowest computer that the app will support, with an entry in the [research log](../empirical-research.md), before the first release.
 - **F5. Should the app keep the Secret Key in the operating system's credential store?** This is part of TM4. BLOOD 0.0.28 can use the macOS Keychain, but no store on Windows or Linux. With the file, any process that runs as the same user can read the Secret Key.
-- **F6. Are these backup defaults right?** The app writes a backup within 24 hours of a change, keeps 10 files, and warns after 7 days. It asks for a folder during setup, but it does not require one.
+- **F6. Which backup defaults does the app use?** This is part of V5 and SY-11. The proposal is a backup within 24 hours of a change, 10 files kept, and a warning after 7 days. Each device writes its own backups. The app asks for a folder during setup, but it does not require one.
+- **F7. Where do X25519, HKDF, SHA-256, and constant-time comparison come from?** `crypto.awslc` does not expose them, although its native archive contains them. The app can extend the C binding, which adds C code to review, or use the unaudited `std.crypto` for them. HKDF can also be built from the HMAC in `crypto.awslc`. The answer does not change any byte of this format.
