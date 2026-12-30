@@ -17,7 +17,7 @@ The [sync protocol](../sync-protocol.md) adds its own groups here in the same fo
 
 ## When the vectors run
 
-Seirei Pass does not use GitHub Actions. All checks run locally with [`scripts/check`](../../../scripts/check), as the [design principles](../../design-principles.md#where-merge-checks-run) describe. That script does not run vectors yet, because there is no code to test. The first implementation MUST add these checks to it:
+Seirei Pass does not use GitHub Actions. All checks run locally with [`scripts/check`](../../../scripts/check), as the [design principles](../../design-principles.md#where-merge-checks-run) describe. So far, that script runs vectors only for the primitives in [`crypto/`](../../../crypto/README.md#tests). The first implementation of the format MUST add these checks to it:
 
 - Every vector in this directory, against each implementation that exists.
 - The [Wycheproof](https://github.com/C2SP/wycheproof) vectors, against the app's crypto provider, `crypto.awslc`.

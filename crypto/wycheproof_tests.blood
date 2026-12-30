@@ -1,0 +1,214 @@
+/// Wycheproof `testvectors_v1` against `AwsLc`.
+///
+/// `scripts/checks/crypto-vectors` downloads the files, checks their hashes, and sets
+/// `SEIREI_WYCHEPROOF_DIR`. Without the files, these tests fail.
+namespace seirei.crypto
+
+@derive(std.Json)
+priv struct XdhFile { priv algorithm: str, priv numberOfTests: u64, priv testGroups: Vec<XdhGroup> }
+@derive(std.Json)
+priv struct XdhGroup { priv curve: str, priv tests: Vec<XdhCase> }
+@derive(std.Json)
+priv struct XdhCase {
+    priv tcId: u64
+    priv flags: Vec<str>
+    priv public: str
+    priv private: str
+    priv shared: str
+    priv result: str
+}
+
+@derive(std.Json)
+priv struct HkdfFile { priv algorithm: str, priv numberOfTests: u64, priv testGroups: Vec<HkdfGroup> }
+@derive(std.Json)
+priv struct HkdfGroup { priv tests: Vec<HkdfCase> }
+@derive(std.Json)
+priv struct HkdfCase {
+    priv tcId: u64
+    priv flags: Vec<str>
+    priv ikm: str
+    priv salt: str
+    priv info: str
+    priv size: u64
+    priv okm: str
+    priv result: str
+}
+
+@derive(std.Json)
+priv struct AeadFile { priv algorithm: str, priv numberOfTests: u64, priv testGroups: Vec<AeadGroup> }
+@derive(std.Json)
+priv struct AeadGroup { priv ivSize: u64, priv keySize: u64, priv tagSize: u64, priv tests: Vec<AeadCase> }
+@derive(std.Json)
+priv struct AeadCase {
+    priv tcId: u64
+    priv flags: Vec<str>
+    priv key: str
+    priv iv: str
+    priv aad: str
+    priv msg: str
+    priv ct: str
+    priv tag: str
+    priv result: str
+}
+
+priv fn read_vectors<T: std.Json>(
+    name: str,
+) -> T needs { std.sys.Env, std.sys.Fs, std.test.Asserts } fails { std.sys.IoError, std.json.Bad } {
+    let dir = std.sys.Env.var("SEIREI_WYCHEPROOF_DIR") ?? ""
+    std.test.assert_msg(dir != "", "SEIREI_WYCHEPROOF_DIR is not set. Run scripts/checks/crypto-vectors.")
+    std.json.decode_bytes<T>(std.sys.Fs.read(std.path.join(dir, name))?)?
+}
+
+// A flag that this file does not know may change what a case expects, so it is a failure.
+priv fn check_flags(id: u64, flags: Vec<str>, known: Vec<str>) needs { std.test.Asserts } {
+    for flag in flags {
+        std.test.assert_msg(known.contains(flag), "case $id has the unknown flag $flag")
+    }
+}
+
+test "Wycheproof X25519" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio, Sys, AwsLc } {
+        let file = read_vectors<XdhFile>("x25519_test.json")?
+        assert file.algorithm == "XDH"
+        let matched: u64 = 0
+        let all_zero: u64 = 0
+        for group in file.testGroups {
+            assert group.curve == "curve25519"
+            for case in group.tests {
+                let id = case.tcId
+                check_flags(id, case.flags, [
+                    "EdgeCaseMultiplication",
+                    "EdgeCasePrivateKey",
+                    "EdgeCaseShared",
+                    "Ktv",
+                    "LowOrderPublic",
+                    "NonCanonicalPublic",
+                    "Normal",
+                    "SmallPublicKey",
+                    "SpecialPublicKey",
+                    "Twist",
+                    "ZeroSharedSecret",
+                ])
+                // "acceptable" marks inputs that a library may reject. RFC 7748 accepts them all.
+                std.test.assert_msg(
+                    case.result == "valid" || case.result == "acceptable",
+                    "case $id has the unknown result ${case.result}",
+                )
+                let shared: [u8; 32] = [0xffu8; 32]
+                let result = try Primitives.x25519_shared_secret(hex(case.private), hex_32(case.public), mut shared)
+                std.test.assert_msg(std.enc.hex_str(shared) == case.shared, "case $id: wrong shared secret")
+                if case.flags.contains("ZeroSharedSecret") {
+                    std.test.assert_msg(result is .Err(.AllZeroSharedSecret), "case $id: zero result accepted")
+                    all_zero += 1
+                } else {
+                    std.test.assert_msg(result.is_ok(), "case $id: rejected")
+                    matched += 1
+                }
+            }
+        }
+        std.sys.Stdio.eprintln("Wycheproof X25519: ${matched + all_zero} cases ($matched match, $all_zero all-zero results rejected)")
+        assert file.numberOfTests == 518
+        assert matched == 487
+        assert all_zero == 31
+    }
+}
+
+test "Wycheproof HKDF-SHA-256" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio, Sys, AwsLc } {
+        let file = read_vectors<HkdfFile>("hkdf_sha256_test.json")?
+        assert file.algorithm == "HKDF-SHA-256"
+        let matched: u64 = 0
+        let too_large: u64 = 0
+        for group in file.testGroups {
+            for case in group.tests {
+                let id = case.tcId
+                check_flags(id, case.flags, [
+                    "EmptySalt",
+                    "MaximalOutputSize",
+                    "Normal",
+                    "OutputCollision",
+                    "SizeTooLarge",
+                ])
+                let prk: [u8; 32] = [0u8; 32]
+                Primitives.hkdf_sha256_extract(hex(case.salt), hex(case.ikm), mut prk)?
+                let okm = std.Vec.zeroed_u8(case.size)
+                let result = try Primitives.hkdf_sha256_expand(prk, hex(case.info), mut okm)
+                if case.result == "valid" {
+                    std.test.assert_msg(result.is_ok() && std.enc.hex_str(okm) == case.okm, "case $id: wrong output")
+                    matched += 1
+                } else {
+                    std.test.assert_msg(
+                        case.result == "invalid" && case.flags.contains("SizeTooLarge"),
+                        "case $id has the unknown result ${case.result}",
+                    )
+                    std.test.assert_msg(result is .Err(.InvalidLength), "case $id: accepted")
+                    too_large += 1
+                }
+            }
+        }
+        std.sys.Stdio.eprintln("Wycheproof HKDF-SHA-256: ${matched + too_large} cases ($matched match, $too_large too-long outputs rejected)")
+        assert file.numberOfTests == 86
+        assert matched == 83
+        assert too_large == 3
+    }
+}
+
+test "Wycheproof XChaCha20-Poly1305" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio, Sys, AwsLc } {
+        let file = read_vectors<AeadFile>("xchacha20_poly1305_test.json")?
+        assert file.algorithm == "XCHACHA20-POLY1305"
+        let matched: u64 = 0
+        let bad_tag: u64 = 0
+        let bad_nonce: u64 = 0
+        for group in file.testGroups {
+            assert group.keySize == 256 && group.tagSize == 128
+            for case in group.tests {
+                let id = case.tcId
+                check_flags(id, case.flags, [
+                    "EdgeCaseCiphertext",
+                    "EdgeCasePoly1305",
+                    "EdgeCasePolyKey",
+                    "EdgeCaseTag",
+                    "InvalidNonceSize",
+                    "Ktv",
+                    "ModifiedTag",
+                    "Pseudorandom",
+                ])
+                std.test.assert_msg(case.iv.len() * 4 == group.ivSize, "case $id: wrong nonce size")
+                if group.ivSize != 192 {
+                    // `nonce: [u8; 24]` cannot hold this nonce, so there is no call to make.
+                    std.test.assert_msg(
+                        case.result == "invalid" && case.flags.contains("InvalidNonceSize"),
+                        "case $id: a nonce that is not 24 bytes is expected to work",
+                    )
+                    bad_nonce += 1
+                    continue
+                }
+                let key = hex(case.key)
+                let nonce = hex_24(case.iv)
+                let aad = hex(case.aad)
+                let msg = hex(case.msg)
+                let sealed = hex("${case.ct}${case.tag}")
+                let opened = try Primitives.xchacha20_poly1305_open(key, nonce, aad, sealed)
+                if case.result == "valid" {
+                    std.test.assert_msg(opened is .Ok(plain) && plain == msg, "case $id: wrong plaintext")
+                    let resealed = Primitives.xchacha20_poly1305_seal(key, nonce, aad, msg)?
+                    std.test.assert_msg(resealed == sealed, "case $id: wrong ciphertext")
+                    matched += 1
+                } else {
+                    std.test.assert_msg(
+                        case.result == "invalid" && case.flags.contains("ModifiedTag"),
+                        "case $id has the unknown result ${case.result}",
+                    )
+                    std.test.assert_msg(opened is .Err(.AuthFailed), "case $id: accepted")
+                    bad_tag += 1
+                }
+            }
+        }
+        std.sys.Stdio.eprintln("Wycheproof XChaCha20-Poly1305: ${matched + bad_tag + bad_nonce} cases ($matched seal and open, $bad_tag changed tags rejected, $bad_nonce nonce sizes that the API cannot express)")
+        assert file.numberOfTests == 315
+        assert matched == 246
+        assert bad_tag == 60
+        assert bad_nonce == 9
+    }
+}

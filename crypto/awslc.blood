@@ -1,0 +1,240 @@
+/// The AWS-LC provider of `Primitives`.
+///
+/// AWS-LC is trusted native code that runs in the app's process. Its functions are private to
+/// this package, and `AwsLc` checks every length before it calls one.
+namespace seirei.crypto
+
+// The status that AWS-LC functions return on success.
+priv const OK: i32 = 1
+
+priv const KEY_LEN: u64 = 32
+priv const SHA256_LEN: u64 = 32
+priv const HKDF_SHA256_MAX_OKM_LEN: u64 = 255 * SHA256_LEN
+priv const TAG_LEN: u64 = 16
+// AWS-LC accepts only lengths below this one. ChaCha20 has a 32-bit block counter, and block 0
+// makes the Poly1305 key.
+priv const XCHACHA20_TEXT_LIMIT: u64 = 0xffff_ffff * 64
+
+// `const EVP_MD *`, which points to static data.
+@repr(transparent) @derive(Copy)
+pub struct Digest { priv raw: u64 }
+
+// `const EVP_AEAD *`, which points to static data.
+@repr(transparent) @derive(Copy)
+pub struct Aead { priv raw: u64 }
+
+// `EVP_AEAD_CTX *`, which holds a copy of the key until `free_aead_ctx` erases it. `linear` makes
+// the compiler reject a path that does not free it.
+@repr(transparent)
+pub linear struct AeadContext { priv raw: u64 }
+
+/// The AWS-LC functions behind `AwsLc`. The linker names have the archive's `anomaly_awslc_`
+/// prefix.
+pub shareable extern service Sys {
+    priv fn err_clear_error() = "anomaly_awslc_ERR_clear_error"
+
+    priv fn sha256(data: [u8], @ptr mut out: [u8]) -> std.ffi.Ptr<u8> = "anomaly_awslc_SHA256"
+
+    priv fn crypto_memcmp(
+        @ptr a: [u8],
+        @ptr b: [u8],
+        len: std.ffi.CSize,
+    ) -> i32 = "anomaly_awslc_CRYPTO_memcmp"
+
+    priv fn evp_sha256() -> Digest = "anomaly_awslc_EVP_sha256"
+
+    priv fn hkdf_extract(
+        @ptr mut out_key: [u8],
+        mut out_len: std.ffi.CSize,
+        digest: Digest,
+        secret: [u8],
+        salt: [u8],
+    ) -> i32 = "anomaly_awslc_HKDF_extract"
+
+    priv fn hkdf_expand(
+        mut out_key: [u8],
+        digest: Digest,
+        prk: [u8],
+        info: [u8],
+    ) -> i32 = "anomaly_awslc_HKDF_expand"
+
+    priv fn x25519_public_from_private(
+        @ptr mut out_public_value: [u8],
+        @ptr private_key: [u8],
+    ) = "anomaly_awslc_X25519_public_from_private"
+
+    priv fn x25519(
+        @ptr mut out_shared_key: [u8],
+        @ptr private_key: [u8],
+        @ptr peer_public_value: [u8],
+    ) -> i32 = "anomaly_awslc_X25519"
+
+    priv fn aead_xchacha20_poly1305() -> Aead = "anomaly_awslc_EVP_aead_xchacha20_poly1305"
+
+    priv fn aead_ctx_new(
+        aead: Aead,
+        key: [u8],
+        tag_len: std.ffi.CSize,
+    ) -> Option<AeadContext> = "anomaly_awslc_EVP_AEAD_CTX_new"
+
+    // Takes the raw pointer because BLOOD 0.0.28 does not count passing a `linear` value to C as
+    // using it up. Call `free_aead_ctx` instead.
+    priv fn aead_ctx_free(ctx: u64) = "anomaly_awslc_EVP_AEAD_CTX_free"
+
+    priv fn aead_ctx_seal(
+        ctx: AeadContext,
+        @ptr mut out: [u8],
+        mut out_len: std.ffi.CSize,
+        max_out_len: std.ffi.CSize,
+        nonce: [u8],
+        plain: [u8],
+        aad: [u8],
+    ) -> i32 = "anomaly_awslc_EVP_AEAD_CTX_seal"
+
+    priv fn aead_ctx_open(
+        ctx: AeadContext,
+        @ptr mut out: [u8],
+        mut out_len: std.ffi.CSize,
+        max_out_len: std.ffi.CSize,
+        nonce: [u8],
+        sealed: [u8],
+        aad: [u8],
+    ) -> i32 = "anomaly_awslc_EVP_AEAD_CTX_open"
+}
+
+// Erases `out`, and empties this thread's AWS-LC error queue so that no other user of AWS-LC
+// reads an old error.
+priv fn discard_failure(mut out: [u8]) needs { Sys } {
+    std.mem.volatile_zero(mut out)
+    Sys.err_clear_error()
+}
+
+priv fn new_xchacha20_poly1305(key: [u8]) -> AeadContext needs { Sys } fails { Error } {
+    if key.len() != KEY_LEN { fail .InvalidLength }
+    let ctx = Sys.aead_ctx_new(
+        Sys.aead_xchacha20_poly1305(),
+        key,
+        std.ffi.CSize.from_u64(TAG_LEN),
+    )
+    match move ctx {
+        .Some(c) => c,
+        .None => {
+            Sys.err_clear_error()
+            fail .Backend
+        }
+    }
+}
+
+priv fn free_aead_ctx(move ctx: AeadContext) needs { Sys } {
+    let AeadContext { raw } = ctx
+    Sys.aead_ctx_free(raw)
+}
+
+/// `Primitives` from AWS-LC. Provide it with `provide { seirei.crypto.Sys, seirei.crypto.AwsLc }`.
+pub layer AwsLc: Primitives needs { Sys } {
+    fn sha256(data: [u8]) -> [u8; 32] {
+        let out: [u8; 32] = [0u8; 32]
+        let _ = Sys.sha256(data, mut out)
+        out
+    }
+
+    fn constant_time_equal(a: [u8], b: [u8]) -> bool {
+        a.len() == b.len() && Sys.crypto_memcmp(a, b, std.ffi.CSize.from_u64(a.len())) == 0
+    }
+
+    fn hkdf_sha256_extract(salt: [u8], ikm: [u8], mut prk: [u8]) fails { Error } {
+        if prk.len() != SHA256_LEN {
+            std.mem.volatile_zero(mut prk)
+            fail .InvalidLength
+        }
+        let written = std.ffi.CSize.from_u64(0)
+        let status = Sys.hkdf_extract(mut prk, mut written, Sys.evp_sha256(), ikm, salt)
+        if status != OK || written.to_u64() != SHA256_LEN {
+            discard_failure(mut prk)
+            fail .Backend
+        }
+    }
+
+    fn hkdf_sha256_expand(prk: [u8], info: [u8], mut okm: [u8]) fails { Error } {
+        if prk.len() != SHA256_LEN || okm.len() == 0 || okm.len() > HKDF_SHA256_MAX_OKM_LEN {
+            std.mem.volatile_zero(mut okm)
+            fail .InvalidLength
+        }
+        if Sys.hkdf_expand(mut okm, Sys.evp_sha256(), prk, info) != OK {
+            discard_failure(mut okm)
+            fail .Backend
+        }
+    }
+
+    fn x25519_public_key(private_key: [u8]) -> [u8; 32] fails { Error } {
+        if private_key.len() != KEY_LEN { fail .InvalidLength }
+        let out: [u8; 32] = [0u8; 32]
+        Sys.x25519_public_from_private(mut out, private_key)
+        out
+    }
+
+    fn x25519_shared_secret(
+        private_key: [u8],
+        peer_public_key: [u8; 32],
+        mut shared: [u8],
+    ) fails { Error } {
+        if private_key.len() != KEY_LEN || shared.len() != KEY_LEN {
+            std.mem.volatile_zero(mut shared)
+            fail .InvalidLength
+        }
+        // AWS-LC reports only one failure here: the result is all zero.
+        if Sys.x25519(mut shared, private_key, peer_public_key) != OK {
+            std.mem.volatile_zero(mut shared)
+            fail .AllZeroSharedSecret
+        }
+    }
+
+    fn xchacha20_poly1305_seal(
+        key: [u8],
+        nonce: [u8; 24],
+        aad: [u8],
+        plain: [u8],
+    ) -> Vec<u8> fails { Error } {
+        if plain.len() >= XCHACHA20_TEXT_LIMIT { fail .InvalidLength }
+        let ctx = new_xchacha20_poly1305(key)?
+        let len = plain.len() + TAG_LEN
+        let sealed = std.Vec.zeroed_u8(len)
+        let written = std.ffi.CSize.from_u64(0)
+        let max = std.ffi.CSize.from_u64(len)
+        let status = Sys.aead_ctx_seal(ctx, mut sealed, mut written, max, nonce, plain, aad)
+        free_aead_ctx(move ctx)
+        if status != OK || written.to_u64() != len {
+            discard_failure(mut sealed)
+            fail .Backend
+        }
+        sealed
+    }
+
+    fn xchacha20_poly1305_open(
+        key: [u8],
+        nonce: [u8; 24],
+        aad: [u8],
+        sealed: [u8],
+    ) -> Vec<u8> fails { Error } {
+        if key.len() != KEY_LEN { fail .InvalidLength }
+        if sealed.len() < TAG_LEN { fail .AuthFailed }
+        let len = sealed.len() - TAG_LEN
+        if len >= XCHACHA20_TEXT_LIMIT { fail .InvalidLength }
+        let ctx = new_xchacha20_poly1305(key)?
+        let plain = std.Vec.zeroed_u8(len)
+        let written = std.ffi.CSize.from_u64(0)
+        let max = std.ffi.CSize.from_u64(len)
+        let status = Sys.aead_ctx_open(ctx, mut plain, mut written, max, nonce, sealed, aad)
+        free_aead_ctx(move ctx)
+        // The checks above leave a wrong tag as the only failure.
+        if status != OK {
+            discard_failure(mut plain)
+            fail .AuthFailed
+        }
+        if written.to_u64() != len {
+            discard_failure(mut plain)
+            fail .Backend
+        }
+        plain
+    }
+}
