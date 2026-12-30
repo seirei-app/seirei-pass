@@ -63,7 +63,7 @@ To close a question, replace it with the answer and a link to where Guilherme ga
 
 ### Security
 
-- **S1.** What is the threat model? For example, does it include malware on an unlocked computer, a stolen disk, or a sync server that withholds changes or returns old data?
+- **S1.** Answered. See the [threat model](threat-model.md), which [issue #5](https://github.com/seirei-app/seirei-pass/issues/5) requested. It covers a stolen disk and a sync server that withholds changes or returns old data. Malware on an unlocked computer is out of scope.
 - **S2.** Where do cryptographic primitives come from? Is an audited implementation available to BLOOD code?
 - **S3.** How does a person unlock the vault, and what happens if they forget the secret that unlocks it?
 - **S4.** Who reviews the cryptography and the vault format before the app holds real passwords?

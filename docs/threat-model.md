@@ -1,0 +1,269 @@
+# Threat model
+
+This page says what Seirei Pass protects, who it protects against, and where the protection stops. It answers question S1 in the [project goals](project-goals.md#security).
+
+**Nothing on this page is implemented.** The repository has no code yet. Every mitigation below describes intent, and a threat counts as mitigated only when the code exists and its checks pass.
+
+Each design element has one of three states:
+
+- **Decided** means that the [project goals](project-goals.md#what-is-decided) record it.
+- **Intended** means that issue [#5](https://github.com/seirei-app/seirei-pass/issues/5), [#6](https://github.com/seirei-app/seirei-pass/issues/6), or [#8](https://github.com/seirei-app/seirei-pass/issues/8) describes it as the planned design. The specifications can still change it.
+- **Open** means that nobody has chosen. [Open questions](#open-questions) lists these items.
+
+Two specifications will define the exact bytes and messages: `docs/specs/vault-format.md` and `docs/specs/sync-protocol.md`. If a specification cannot meet a goal on this page, change this page in the same pull request.
+
+## Scope
+
+This model covers one person who uses the desktop app on one or more devices, with or without the sync server. Sharing a vault between people, browser autofill, mobile apps, and a web app are not covered. Each of them adds new adversaries, so update this model before you design one.
+
+## Assets
+
+| Asset | What it is | If an attacker gets it |
+| --- | --- | --- |
+| Master password | The secret that the person remembers | With the Secret Key and a copy of the encrypted vault, the attacker can read everything. |
+| Secret Key | A random value that the first device generates | The attacker can guess master passwords offline against a stolen copy of the vault. |
+| Account key | The key that wraps the vault keys | The attacker can unwrap every vault key that it wraps. |
+| Vault keys | The keys that wrap the item keys | The attacker can read every item in those vaults, in every copy they hold. |
+| Item plaintext | Passwords, notes, and all other item fields, including titles, usernames, and URLs | The person's accounts are exposed. |
+| Metadata | Facts about the data, such as sizes, times, counts, device identifiers, and IP addresses | The attacker learns habits and activity, but not secrets. |
+| Device keys | The private key that each device uses to sign operations | The attacker can forge changes as that device until the person revokes it. |
+
+Item titles and URLs count as plaintext, not as metadata. A list of the sites that a person uses is sensitive.
+
+The integrity and availability of the vault are also assets. Losing every password harms a person as much as leaking them.
+
+## Trust boundaries
+
+Solid arrows carry data in normal use. Dotted arrows show what the app depends on before it runs.
+
+```mermaid
+flowchart LR
+    person(["Person"])
+
+    subgraph device["Device: trusted only while the OS is not compromised"]
+        subgraph app["Unlocked app process"]
+            ui["Interface"]
+            core["Keys and plaintext in memory"]
+        end
+        disk[("Local vault: ciphertext")]
+        clip["Clipboard"]
+        others["Other processes and local users"]
+    end
+
+    other["Another enrolled device"]
+
+    subgraph untrusted["Untrusted for confidentiality and integrity"]
+        net["Network"]
+        server["Sync server and its operator"]
+        store[("Hosting provider storage")]
+    end
+
+    subgraph supply["Supply chain"]
+        blood["BLOOD toolchain and libraries"]
+        npm["npm packages"]
+        ci["GitHub Actions"]
+    end
+
+    person -->|"master password"| ui
+    ui --> core
+    core -->|"encrypted items"| disk
+    core -->|"copied secret"| clip
+    clip --> others
+    core -->|"signed ciphertext"| net
+    net --> server
+    server --> store
+    other -->|"signed ciphertext"| net
+    core <-->|"QR code enrollment"| other
+    blood -.->|"compiles"| app
+    ci -.->|"builds and checks"| app
+    npm -.->|"runs inside"| server
+```
+
+The boundaries have these consequences:
+
+- **App to server.** Only ciphertext, signatures, public keys, and unavoidable metadata cross this boundary. The app treats everything that comes back as hostile input.
+- **App to disk.** Only ciphertext and the parameters needed to unlock it cross this boundary. The app treats the file that it reads back as hostile input too.
+- **App to clipboard.** A secret that crosses this boundary is out of the app's control.
+- **App to operating system.** The app cannot defend itself against the system that runs it.
+
+## Adversaries
+
+| ID | Adversary | Capabilities | In scope |
+| --- | --- | --- | --- |
+| A1 | Malicious or compromised sync server or hosting provider | Reads, drops, delays, reorders, replays, and changes anything it stores. Serves an old state. Shows different histories to different devices. Records everything forever. | Yes |
+| A2 | Malicious self-host operator | Everything that A1 can do. Often knows the people who use the server, so metadata reveals more. | Yes, treated as A1 |
+| A3 | Network attacker | Reads, blocks, and changes traffic. May hold a certificate that the device trusts. | Yes |
+| A4 | Thief with a locked device | Copies the disk and guesses passwords offline without limit. | Yes |
+| A5 | Person at an unlocked device | Uses the app as its owner would. | Only to shorten the exposure |
+| A6 | Other local users and their processes | Read shared files and shared system state. Cannot read the owner's private files or memory. | Yes |
+| A7 | Malware with the user's full privileges | Reads files, the clipboard, the screen, and keystrokes. May read the app's memory, depending on the operating system. | No, with [limits stated below](#malware-with-the-users-privileges) |
+| A8 | Supply chain attacker | Changes an npm package, the BLOOD toolchain or a BLOOD library, a GitHub Action, or a release file. | Partly |
+| A9 | Revoked or stolen device that was once enrolled | Holds every key and item that the device ever had. May cooperate with A1. | Yes, for data written after revocation |
+
+Unaudited cryptography is not an adversary, but it can defeat every defense against one. [Cryptographic implementation risk](#cryptographic-implementation-risk) covers it.
+
+## Security goals
+
+These goals assume that the cryptography is sound and that the device is not compromised.
+
+- **G1. Confidentiality from the server.** A1, A2, and A3 never learn item plaintext, a key, the master password, or the Secret Key.
+- **G2. Integrity.** A device accepts an operation only if an enrolled device signed it and nobody changed it.
+- **G3. No silent rollback.** While its own stored state is intact, a device never replaces history that it has accepted with an older or different history. T5 and T20 give the exceptions.
+- **G4. Fork detection.** If the server shows two devices different histories, the devices detect the fork when they next compare histories.
+- **G5. Protection at rest.** Reading a locked vault requires the master password. A copy taken from the server also requires the Secret Key. Any other way to unlock or recover a vault is open as S3 and would change this goal.
+- **G6. Authentic enrollment.** After the first device, a device joins only when an enrolled device approves that exact device.
+- **G7. Revocation.** After a device learns of a revocation, the revoked device cannot read anything new that the device writes, even with the server's help.
+- **G8. Independence.** Losing the server never stops a person from opening or editing the vault on an enrolled device.
+- **G9. Safe failure.** When a check fails, the app stops that operation, keeps the last good state, and tells the person.
+
+## Non-goals
+
+Seirei Pass does not try to provide these properties:
+
+- **N1.** Protection from malware that runs with the user's privileges while the vault is unlocked, or that waits for the next unlock.
+- **N2.** Protection from a compromised operating system, administrator account, firmware, or hardware.
+- **N3.** Protection from someone who watches the screen or keyboard, or who forces the person to unlock the vault.
+- **N4.** Hiding from the server that an account exists, when it syncs, or roughly how much it stores.
+- **N5.** Sync availability. A server can always refuse to serve or can delete its copy.
+- **N6.** Taking back data that a device already read. Revocation protects only later data.
+
+## Threats, mitigations, and residual risks
+
+Every mitigation in these tables is **intended** unless the row says otherwise. None of them exists yet.
+
+### Sync server, hosting provider, and self-host operator
+
+| ID | Threat | Mitigation | Residual risk |
+| --- | --- | --- | --- |
+| T1 | The server reads vault data. | The server is zero-knowledge (decided). The app encrypts before it sends, and it never sends a key. | The server sees metadata. See T7. |
+| T2 | The server, or a thief of its database, guesses the master password offline. | Two-secret key derivation: Argon2id over the master password, combined with a random Secret Key that the server never receives. Without the Secret Key, a password guess cannot be tested. | None in practice if the Secret Key is random and stays off the server. A leaked Secret Key reduces the protection to the master password and the cost of Argon2id. |
+| T3 | The server changes ciphertext, or swaps one item or version for another. | AEAD with the item identifier and version in the associated data (AAD), so ciphertext presented as another item or version fails to decrypt. A device signature covers each operation. | An old version with its own label still decrypts, so only the defenses in T4 and T5 catch it. The server can also return garbage, but devices keep their local copies. |
+| T4 | The server drops, reorders, or replays operations. | Each operation is signed and includes the hash of the operation before it, so a gap, a new order, or a repeat breaks the chain. | The server can withhold the newest operations. A device cannot tell "nothing new" from "something hidden" with the server as its only source. |
+| T5 | The server rolls back to an old state. | Each device remembers the newest history that it accepted and rejects any history that does not extend it. | A device with no memory cannot detect this: a new device, or one restored from a backup. Enrollment can give a new device a starting point. A restored device has no such help. |
+| T6 | The server forks history and shows each device a different branch. | Devices compare the heads of their logs. Signed heads that conflict show that the histories diverged. | Conflicting heads do not show whether the server or a device caused the split. See TM8. Detection waits until two devices compare heads through a path that the server does not control. A person with one device has nothing to compare. This limit applies to [any untrusted server](https://www.usenix.org/legacy/event/osdi04/tech/full_papers/li_j/li_j.pdf). |
+| T7 | The server studies metadata. | Send only the metadata that sync needs. `docs/specs/sync-protocol.md` must list every field that the server can see. | The server learns IP addresses, device count, sync times, and approximate sizes. Whether to pad sizes is open. |
+| T8 | The server learns the master password at login. | Login never sends the password. [OPAQUE](https://www.rfc-editor.org/rfc/rfc9807) was proposed, and the choice is open. | OPAQUE alone does not stop a compromised server from guessing the password offline. The login secret must also depend on the Secret Key. |
+| T9 | Two devices write at once and the storage provider loses one write. | Storage must support atomic conditional writes. Devices merge conflicts in a deterministic way. | A provider can claim this property and fail to provide it. The merge rule is open as V3. |
+| T10 | One account reads or changes another account's data on a shared server. | The server authorizes every request. Encryption and signatures still hold if authorization fails. | A server bug can expose ciphertext and metadata, or delete stored data. |
+
+A self-host operator gets no more trust than any other server. Self-hosting changes who holds the metadata. It does not change the cryptographic guarantees.
+
+### Network
+
+| ID | Threat | Mitigation | Residual risk |
+| --- | --- | --- | --- |
+| T11 | An attacker reads or changes traffic. | TLS protects the connection. The protocol does not rely on TLS for G1 or G2, because the content is already encrypted and signed. | An attacker who breaks TLS becomes as strong as A1. An observer always sees timing and volume. |
+| T12 | An attacker blocks traffic. | The app is local-first (decided). Edits stay on the device and sync later. | Devices drift apart until the connection returns. |
+
+### Devices
+
+| ID | Threat | Mitigation | Residual risk |
+| --- | --- | --- | --- |
+| T13 | A thief copies the disk of a locked device. | The vault is encrypted at rest. Argon2id makes each password guess expensive. | If the Secret Key is stored on that device, the thief may have it too. The strength of the master password is then the main barrier, and a weak one will fall. |
+| T14 | Someone uses an unlocked device. | Auto-lock closes the vault after inactivity and when the system sleeps or locks. | Until the lock, the attacker sees everything that the owner can see. What they copy stays exposed, and a device that they enroll keeps access until the person revokes it. |
+| T15 | Another local user reads vault files or leftover data. | Files are readable only by their owner, and they hold only ciphertext. | The operating system enforces this rule. An administrator can bypass it. |
+| T16 | Secrets stay in memory, swap, hibernation files, or crash dumps. | Memory hygiene: hold secrets for as short a time as possible, erase them after use and on lock, and keep them out of logs and errors. | Erasure is best effort. See [the BLOOD limits](#cryptographic-implementation-risk). |
+| T17 | Another process reads a copied password. | The app clears the clipboard after a short delay, only if the clipboard still holds the value that the app put there. | Any process that can read the clipboard can read it first. Clipboard history and clipboard sync can keep a copy that the app cannot remove. |
+| T18 | An attacker enrolls their own device. | An enrolled device approves the new one through a QR code. The approval must cover the new device's public keys, so that the server cannot replace them. | A person can be tricked into approving an attacker's code. Anyone who controls an unlocked device can approve one. |
+| T19 | A revoked or stolen device keeps reading or writing. | Revocation removes the device from the signed device list and rotates the vault keys. | The device keeps everything it had. Rotating only the vault keys is not enough, because the device may also have the account key and the item keys. See TM1. The server can delay the news of a revocation. Until another device learns of it, that device uses the old keys and accepts the revoked device's operations. |
+| T20 | Someone replaces the local vault file with an older copy. | AEAD and signatures reject altered data. | The old copy is valid, so the app cannot detect this from the file alone. Sync can reveal it if the server is honest. |
+| T21 | The person loses every enrolled device. | Open as TM2, S3, and V5. | With no enrolled device to approve a new one, the vault may be lost for good, even if the server still has a copy. |
+
+### Malware with the user's privileges
+
+This adversary is **out of scope while the vault is unlocked, and at every later unlock**. Malware can record the master password, read the Secret Key from the disk, and act as the user. No design in the app can prevent that, and the product must not claim otherwise.
+
+Two narrower statements remain true:
+
+- Malware that gets only the files of a locked vault is no stronger than the thief in T13. That stops being true if it also reads the app's memory or the operating system's key storage, or if it stays until the next unlock.
+- Auto-lock, memory hygiene, and clipboard clearing reduce what malware finds. They raise its cost and are not a security boundary.
+
+After malware ran on a device, changing the master password is not enough. From a clean device, the person must first remove the affected device and every device that they do not recognize. They must then replace the master password, the Secret Key, and every key in the hierarchy. Only then is it safe to change the passwords stored in the vault. How the app does this is open as TM1.
+
+### Supply chain
+
+| ID | Threat | Mitigation | Residual risk |
+| --- | --- | --- | --- |
+| T22 | A malicious npm package runs in the server. | The server never has plaintext or keys (decided), so a bad package is no stronger than A1. Keep dependencies few, pinned by a lockfile, and reviewed. | The package can read metadata, delete data, and steal the server's credentials. |
+| T23 | A malicious npm package runs in development or CI. | Give CI jobs read-only tokens and no release secrets by default. | A developer's computer is exposed when a package runs there. |
+| T24 | The BLOOD compiler, standard library, or a library is compromised. | Pin exact versions and verify checksums. B2 and B8 are open. | This attacker defeats every goal on this page, because the toolchain produces the app. A checksum proves that a file did not change. It does not prove that the file is honest. |
+| T25 | A GitHub Action or workflow is compromised. | Pin third-party actions to full commit hashes, use least-privilege tokens, and require review. | GitHub itself remains trusted. |
+| T26 | An attacker publishes a fake or altered release. | Signed releases. How to sign and distribute them is open as O3. | Until O3 is answered, a person cannot verify a download. |
+
+BLOOD's own [security policy](https://github.com/anomalyco/blood/blob/v0.0.28/.github/SECURITY.md) says that a package allowed to run native code has all of the program's privileges, and that its ownership checker still accepts some unsafe programs.
+
+### Cryptographic implementation risk
+
+A correct design fails if the code under it is wrong. This is the largest known risk in the project today.
+
+These facts come from the BLOOD v0.0.28 sources, read on 2026-12-30:
+
+- `std.crypto` is ["early pre-alpha and unaudited. Do not use it in production."](https://github.com/anomalyco/blood/blob/v0.0.28/std/crypto/README.md) Its Argon2 code is outside the project's constant-time and Wycheproof checks.
+- [`crypto.awslc`](https://github.com/anomalyco/blood/blob/v0.0.28/pkg/crypto/awslc/README.md) binds AWS-LC and the reference Argon2 code. The bindings are also unaudited.
+- Neither offers XChaCha20-Poly1305, the proposed AEAD. `std.crypto` has ChaCha20-Poly1305 with a 96-bit nonce, and `crypto.awslc` has AES-GCM.
+- The two verify Ed25519 signatures differently. `crypto.awslc` accepts some public keys that `std.crypto` rejects.
+- [`Secret<T>`](https://github.com/anomalyco/blood/blob/v0.0.28/std/crypto/secret.blood) erases its contents and refuses to print them. It does not lock memory pages, a runtime trap skips the cleanup, and copies can remain in registers or on the stack.
+
+| ID | Threat | Mitigation | Residual risk |
+| --- | --- | --- | --- |
+| T27 | A primitive gives wrong output or leaks a secret through timing. | Published test vectors on both the app and the server, and an independent review. S2 and S4 are open. | Test vectors do not find timing leaks or every wrong result. |
+| T28 | A nonce repeats under one key and exposes data. | The proposed XChaCha20-Poly1305 has a 192-bit nonce, which is large enough to choose at random. | A broken random generator defeats this. A cipher with a 96-bit nonce needs stricter rules. |
+| T29 | Two implementations disagree about whether a signature is valid, so devices split. | The protocol defines [one validation rule for Ed25519](https://eprint.iacr.org/2020/1244), and shared vectors cover its edge cases. | The rule is not chosen yet. |
+| T30 | One ciphertext decrypts under two keys, which can [help an attacker guess a password](https://eprint.iacr.org/2020/1491). | `docs/specs/vault-format.md` must say whether each use needs a key-committing construction. | Neither XChaCha20-Poly1305 nor AES-GCM commits to its key. |
+
+Until S2 and S4 are answered, this model makes no claim that real passwords are safe in Seirei Pass.
+
+## How to check these properties
+
+The [design principles](design-principles.md#verify-beyond-example-tests-where-failure-costs-most) say when to go beyond example tests. This table assigns a method to each property.
+
+| Property | Method | Goals |
+| --- | --- | --- |
+| Devices with the same operations reach the same state, and no accepted edit disappears without a notice. | TLA+ | G9 |
+| No device accepts a rollback, and devices that compare heads detect a fork. The model includes a server that drops, reorders, replays, and forks. | TLA+ | G3, G4 |
+| Revocation stays correct when it races with edits from other devices. | TLA+ | G2, G7 |
+| An attacker who controls the server and the network never learns a vault key, the master password, or the Secret Key. | ProVerif or Tamarin | G1 |
+| A device enrolls only after approval of that exact device. | ProVerif or Tamarin | G6 |
+| A revoked device that cooperates with the server cannot read data that a device writes after it learns of the revocation. | ProVerif or Tamarin | G7 |
+| The server's records do not let an attacker test a password guess without the Secret Key. | ProVerif or Tamarin | G1, G5 |
+| Both sides produce and accept the same bytes, including Ed25519 edge cases. | Shared test vectors | G2 |
+| Changed ciphertext, AAD, or signatures are always rejected, and malformed input never crashes the app. | Property tests with generated input | G2, G9 |
+| A crash during a save or sync leaves a valid vault. | Simulation tests with disk and network faults | G8, G9 |
+| The sync code matches the TLA+ model under a hostile server. | Simulation tests with recorded seeds | G2, G3, G4 |
+| Known plaintext and keys never appear in server requests, logs, or files. | Tests that search for planted values | G1 |
+| Auto-lock and clipboard clearing happen on time. | Ordinary tests with a simulated clock | G5 |
+
+Each method has limits:
+
+- TLA+ checks a model with a small number of devices and operations. It says nothing about code that differs from the model.
+- ProVerif and Tamarin assume that the primitives are perfect. They do not find T27, a weak random generator, or a timing leak.
+- No method here proves that a secret is gone from memory.
+
+Whether these methods can run on BLOOD code directly is open as B9.
+
+## Open questions
+
+Only Guilherme can close these questions. They use the prefix `TM` so that they do not collide with the IDs in the [project goals](project-goals.md#open-questions-for-guilherme).
+
+- **TM1.** What does revocation rotate? The intended design rotates the vault key. If all devices share an account key that wraps the vault keys, a revoked device can unwrap the new vault key as well. G7 then also needs a new account key, or vault keys wrapped separately for each device. New data also needs new item keys, because the revoked device may know the old ones. If the device held the Secret Key, should that change too?
+- **TM2.** Who can change the device list? Can any enrolled device enroll or revoke another, and what is the first trusted entry that a client checks the list against? How does a person who has lost every device enroll a new one, if they can at all?
+- **TM3.** What does the QR code contain, which device shows it, and does the person compare a short code on both screens? The code must be useless to someone who photographs it.
+- **TM4.** Where does a device keep the Secret Key and its device key? Operating system key storage could strengthen T13, but it depends on B4 and P3.
+- **TM5.** How does a device log in to the server? OPAQUE was proposed. A signature from the device key might be enough, except when a person has no enrolled device left.
+- **TM6.** Which AEAD does the project use, given that BLOOD v0.0.28 has no XChaCha20-Poly1305? Does any use need key commitment? This depends on S2.
+- **TM7.** Which Ed25519 validation rule does the protocol require?
+- **TM8.** How do devices compare log heads without trusting the server, and what does the app do after it detects a fork? How does it treat an honest device that was restored from a backup, which can look like a fork?
+- **TM9.** Which metadata may the server see, and should the app pad sizes?
+- **TM10.** What are the Argon2id parameters, the auto-lock delay, and the clipboard delay? Each value needs a [research log](empirical-research.md) entry.
+- **TM11.** Is it acceptable that the app cannot detect an old copy of the local vault file (T20)?
+- **TM12.** Which tool models the cryptographic protocol, ProVerif or Tamarin? B3 also asks whether models may use a language other than BLOOD.
+
+These questions in the project goals also affect this model: B2, B3, B4, B5, B6, B8, B9, P2, P3, S2, S3, S4, S5, V2, V3, V5, and O3.
+
+## When to update this page
+
+Update this page in the same pull request when a change does any of the following:
+
+- Adds an asset, a trust boundary, or a kind of data that leaves the device.
+- Changes key derivation, the key hierarchy, enrollment, revocation, or the operation log.
+- Closes an open question that this page depends on.

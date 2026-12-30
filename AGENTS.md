@@ -7,6 +7,7 @@ Read these documents before you change anything:
 - [Design principles](docs/design-principles.md): how to make engineering decisions here.
 - [Project goals](docs/project-goals.md): what is decided, and the open questions for Guilherme.
 - [Empirical research](docs/empirical-research.md): the log of decisions that depend on evidence, and its template.
+- [Threat model](docs/threat-model.md): what the app protects, who it protects against, and where protection stops.
 
 Follow these rules in every change:
 
