@@ -4,7 +4,7 @@ Seirei Pass holds people's passwords. A bug here can expose every account a pers
 
 They are based on the engineering philosophy of Lauren Tan ([@poteto](https://x.com/poteto)). The wording and the application to this project are ours. [Sources](#sources) lists the public material we read.
 
-The project has no code and no automated checks yet. Everything below describes how to work once they exist. [Project goals](project-goals.md) lists what is still undecided.
+The project has no code yet. Its only automated checks are the ones in [`scripts/check`](../scripts/check). Everything else below describes how to work once the code exists. [Project goals](project-goals.md) lists what is still undecided.
 
 ## Security and correctness come before speed
 
@@ -51,20 +51,25 @@ Which of these BLOOD can support is an [open question](project-goals.md#blood). 
 
 ### Where merge checks run
 
-Merge checks run in CI on GitHub Actions for every pull request. A pull request cannot be merged unless those checks pass.
+Merge checks run on a contributor's computer, not on a hosted service. Before you merge a pull request:
 
-The CI workflow does not exist yet, and GitHub does not block merges to `main` yet. A separate change will add the workflow. When it lands, make its checks required on `main` so that GitHub enforces this rule.
+1. Bring the branch up to date with `main`, and commit your work.
+2. Run `scripts/check` from the repository. Do not merge if it fails.
+3. In the pull request, state which checks passed, on which commit, and on which machine.
+
+`scripts/check` runs every merge check and exits with an error if one fails or cannot run. Add new merge checks to that script so that one command stays enough.
+
+GitHub does not enforce this rule. The person who merges must confirm that the results are for the latest commit.
 
 ### Rules that still need a check
 
-These rules are prose today because the repository has no tooling. Replace each one with a check when you can.
+No check fully enforces these rules yet. Replace each one with a check when you can.
 
 | Rule | Candidate check |
 | --- | --- |
-| The repository contains no secrets, personal data, or real vault data. | Secret scan before each commit and in CI |
+| The repository contains no secrets, personal data, or real vault data. | Secret scan before each commit. `scripts/check` already scans for secrets before each merge, but it cannot recognize personal data or vault data. |
 | Secrets never reach logs or error messages. | A type that cannot be printed, if BLOOD allows one, or else a lint rule |
-| The app works with no server. | Test run in CI with the network disabled |
-| Relative links in the documentation resolve. | Link check in CI |
+| The app works with no server. | Test run in `scripts/check` with the network disabled |
 
 ## Verify beyond example tests where failure costs most
 
