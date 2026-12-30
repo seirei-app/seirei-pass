@@ -11,8 +11,10 @@ This page is the normative specification of the Seirei Pass sync protocol, versi
 - [HTTP API](#http-api)
 - [Authentication](#authentication)
 - [Rollback and fork detection](#rollback-and-fork-detection)
+- [Device changes](#device-changes)
 - [Device enrollment](#device-enrollment)
 - [Device revocation and key rotation](#device-revocation-and-key-rotation)
+- [Recovery](#recovery)
 - [Conflict resolution](#conflict-resolution)
 - [Metadata](#metadata)
 - [Storage adapter contract](#storage-adapter-contract)
@@ -34,6 +36,10 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 | Member | A device that the log has added and has not revoked |
 | Epoch | The period in which one vault key encrypts new data |
 | Item version | One saved state of one item, or its deletion |
+| Device change | A `device_add` operation, or an `epoch_change` operation that revokes at least one device |
+| Approval | One entry of the master password for one device change. See [Approval](#approval). |
+| Emergency Kit | The printable PDF with the Secret Key that the app makes during setup |
+| Backup file | An encrypted copy of the vaults that the app writes to a folder that the user chose. It is not a backup of the server or an old copy of the app's own files. |
 
 `SHA-256` and `SHA-512` are the FIPS 180-4 functions. `base64url` is the unpadded URL-safe alphabet of [RFC 4648, section 5](https://www.rfc-editor.org/rfc/rfc4648#section-5).
 
@@ -48,13 +54,16 @@ This protocol is secure only if `docs/specs/vault-format.md` provides the follow
 - **VF-3.** A key package wraps an epoch's vault key to one device's key-agreement public key. It is bound to the vault ID, the epoch, and the recipient device ID. [HPKE](https://www.rfc-editor.org/rfc/rfc9180) is a candidate.
 - **VF-4.** A device that is not a recipient of the new epoch's key packages cannot derive the new vault key from anything it holds. A shared account key that wraps vault keys does not meet this requirement by itself.
 - **VF-5.** The associated data of an encrypted change set covers the vault ID, the epoch, and the author's device ID. It does not cover `seq` or `prev_hash`, because a client signs a change set again when it loses a race.
-- **VF-6.** Local storage can commit new log entries, merged items, and the sync state in one atomic write.
+- **VF-6.** Local storage can commit new log entries, merged items, notices, and the sync state in one atomic write.
+- **VF-7.** A backup file opens only with both the Secret Key and the master password. An app detects any change to the file.
+- **VF-8.** A backup file holds no device private key, vault key, or sync state. A restore creates new vaults, each with a new `vault_id` and a new vault key, and new device keys.
+- **VF-9.** An app can check the master password on the device at any time, without a server, even while the vault is unlocked.
 
 ## Roles and trust
 
 The server is an untrusted store. It keeps encrypted, signed operations in order and returns them. It does not merge, decrypt, or interpret vault data.
 
-- The client MUST NOT send plaintext, a vault key, an account key, an item key, a private key, the master password, the Secret Key, or any value derived from the master password.
+- The client MUST NOT send plaintext, a vault key, an account key, an item key, a private key, the master password, the Secret Key, or any value derived from the master password or the Secret Key.
 - The client MUST treat every server response as hostile input. A `200` status is a claim, not evidence.
 - The client MUST verify every operation itself before it uses the operation, even if the server claims to have verified it.
 - Every feature except sync MUST work without a server. A sync failure MUST NOT block reading or editing the local vault.
@@ -407,7 +416,7 @@ The client sends the token as `Authorization: Bearer <token>`. `DELETE /v1/auth/
 
 The first three rows favor the device key. The master password never takes part in a request, so the server cannot receive a password or a password equivalent.
 
-The last row is the cost. A person who loses every device cannot fetch the vault, even with the master password and the Secret Key. Recovery is open as S3, and OPAQUE could return as one answer to it. See [SY-2](#open-questions).
+The last row is the cost. A person who loses every device cannot fetch the vault from the server, even with the master password and the Secret Key. Guilherme decided that recovery does not use the server, so it does not need a login without a device. The person restores a backup file instead. See [Recovery](#recovery).
 
 ## Rollback and fork detection
 
@@ -426,6 +435,7 @@ For each vault, the client MUST store the following in the same atomic write as 
 | Statements above the verified head | Detects a fork or withheld operations |
 | Outbox of signed batches and unsent changes | Makes retries safe |
 | Clock state for [timestamps](#timestamps) | Keeps timestamps increasing |
+| [Notices](#notices) that the user has not dismissed | Shows every device change, also after a crash |
 | Sync status | Survives a restart |
 
 The client MUST NOT advance the verified head before the operations up to it are verified and merged in that write.
@@ -445,7 +455,7 @@ A head statement is a signed checkpoint. It says which history a device has veri
 
 The signature covers `enc("head-statement", statement)`.
 
-- A client MUST fetch and verify before it signs a statement. This also covers a device that was restored from a backup.
+- A client MUST fetch and verify before it signs a statement. This also covers a device whose own files came from an old copy.
 - A client MUST publish a statement after its verified head advances. It SHOULD publish one every 24 hours while it is online, so that a silent device is visible.
 - Each operation also commits to a head through `prev_hash`, so a device that writes confirms history as well.
 
@@ -488,7 +498,7 @@ The user has three ways to continue:
 
 - **Restore the server's log.** This is allowed only when the server's head is an ancestor of the verified head. After the user approves, the client appends the missing operations again, byte for byte. This repairs a server that was restored from a backup. A device that joined after the backup is not in the restored log, so an older member has to do it.
 - **Resume.** This is allowed only when a new fetch returns a log that extends the verified head and passes every check, including the checks against all stored statements and evidence. Other devices use it after one device restored the server's log.
-- **Start a new log.** The user picks one device. That device creates a new vault ID and a new `genesis`, then enrolls the other devices again. The app MUST NOT merge the branches of a fork without the user's decision.
+- **Start a new log.** The user picks one device. That device creates a new vault ID and a new `genesis`, then enrolls the other devices again. The app MUST NOT merge the branches of a fork without the user's decision. This choice leaves out every device that the user does not enroll again, so it needs an [approval](#approval) before the `genesis`, and each enrollment needs its own. A device that is left out gets no notice, because nothing in its log mentions the new one. The app MUST show which members of the old log have not joined the new one.
 
 A new log carries the complete version history. The first device appends every version that it knows, parents first, with the original `change_id`, `timestamp`, and `parents`. It MAY set the body of a replaced version to `omitted`. Another device then appends, in the same way, only the versions whose `change_id` is missing from the new log. Because replaced versions keep their IDs, an old version cannot come back as a conflict.
 
@@ -501,7 +511,53 @@ The client therefore MUST provide two aids:
 - **Last seen.** A list of devices with the `seq` and `issued_at` of the newest statement from each one.
 - **Direct comparison.** A screen that shows the device's signed head statement as a QR code, for the other device to scan. This compares the full hash, so the app SHOULD offer it first. For a device without a camera, the screen shows a 40-digit code: `SHA-256(enc("head-code", vault_id, seq, head_hash))`, read as a big-endian integer, modulo 10^40. It is longer than the enrollment codes because a hostile member could prepare both branches and search for two that share a code. If the devices are at different `seq` values, the one that is ahead shows the code for the lower `seq`.
 
-A device with no stored state has nothing to compare against. Enrollment gives it a verified starting point. A device restored from an old backup accepts any valid extension of that backup, so it can miss a rollback to a later point.
+A device with no stored state has nothing to compare against. Enrollment gives it a verified starting point. A device whose own files came from an old copy, such as a disk image, accepts any valid extension of that copy, so it can miss a rollback to a later point. A device restored from a backup file starts a new log. [Recovery](#what-a-restored-device-cannot-detect) lists what it cannot detect.
+
+## Device changes
+
+Any member can add or revoke a device, and version 1 has no roles. Each device change needs an approval on the device that makes it. Every other member shows a notice.
+
+### Approval
+
+An approval is the master password, typed for one device change into the device that makes the change. An unlocked session is not an approval.
+
+- The client MUST first show the exact change: which device it adds, or which devices it revokes. Then it asks for the master password.
+- The client MUST NOT accept an unlocked session, an earlier entry of the password, a biometric check, or an operating system prompt instead.
+- The client checks the password on the device, as `docs/specs/vault-format.md` defines. It MUST NOT send the password, a value derived from it, or the result of the check to the server or to another device.
+- The client MUST NOT sign a device change before the check succeeds. After a wrong password or a cancelled prompt, it signs and sends nothing.
+- One approval covers one change. The client MUST keep the approval only in memory. It MUST discard the approval when the change commits, the user cancels, the app locks, or the app stops.
+- After `head_mismatch`, the client MAY sign the same change again under the same approval. An enrollment is the same change if it adds the same new device. A revocation is the same change if it revokes the same devices and leaves the same members. Any other change needs a new approval.
+- The client MAY send stored signed bytes again without a new approval. This applies to a retry and to [restoring the server's log](#what-the-client-does).
+
+An `epoch_change` that revokes no device is not a device change. It needs no approval and causes no notice.
+
+The approval is a rule for the app and not a part of [log validity](#log-validity). The log cannot prove that someone typed a password, and a flag in the operation would show only what its author claims. The server and the other devices accept every valid signature. An approval therefore stops a person who finds an unlocked app and does not know the master password. It does not stop someone who knows the password, or malware that can use the device's signing key.
+
+### Notices
+
+The signed operation in the log is the notification. The server cannot forge one, because a member must sign it, but the server can delay or hide it.
+
+- When a device change by another member enters the verified log, the client MUST store one notice for it. It MUST do so in the same atomic write that advances the verified head.
+- The client MUST show the notice as soon as the app is unlocked. It MUST keep showing the notice until the user dismisses it on that device, also after a restart. One device MUST NOT dismiss a notice for another.
+- The notice MUST say whether devices were added or revoked, which ones, and which device made the change. Members choose their own names, so two devices can have the same name. The notice MUST therefore let the user see the full `device_id`, and it MUST work when a name is missing.
+- An operation holds no time. The notice MAY show when this device learned of the change. It MUST NOT present that as the time of the change.
+- The notice SHOULD offer to revoke a device that the user does not recognize. That is a new device change with its own approval.
+- The client MUST NOT create a notice from anything except a verified operation. An error code or an extra response field is only a claim.
+- A new device creates notices only for changes after its own `device_add`. It MUST show the current member list when enrollment ends.
+
+### When a device never sees a notice
+
+A device that is off, offline, or frozen gets no notices. An online device gets none if the server hides the change. It cannot tell a hidden change from no change.
+
+Until such a device learns of a revocation, it keeps the old member list. It accepts operations from the revoked device, and it encrypts new data with a key that the revoked device has. The hash chain limits how well the server can hide this: every later operation commits to the change, so the server must hide all of them too. The two devices are then on a fork, and the [limits above](#what-clients-cannot-detect) apply.
+
+The client MUST therefore do the following:
+
+- **On each device that knows of the change**, list the members that have not confirmed it. A member confirms a change when it signs a head statement or an operation that commits to a verified log containing the change. The list MUST say that a missing confirmation can mean a device that is off or a server that hides something. After a revocation, it MUST also say that the revoked device may still read what an unconfirmed device sends.
+- **On every device**, show the [last seen](#what-clients-cannot-detect) list. A device that knows of the change signs only statements that commit to it. If the server delivers such a statement without the operations, the client reaches the status Incomplete. If the server hides the statements too, the last seen entry for that device gets old. That is the only sign on the device that missed the change.
+- **On both**, offer the [direct comparison](#what-clients-cannot-detect), which does not depend on the server.
+
+A confirmation proves that the app on that device verified the change. It does not prove that a person read the notice. Whether the app should also warn after a fixed time is open as [SY-12](#open-questions).
 
 ## Device enrollment
 
@@ -510,8 +566,8 @@ An enrolled device, the **approver**, admits a **new device**. The server never 
 1. The new device generates a signing key pair, a key-agreement key pair, and a 32-byte random nonce. The private keys never leave it.
 2. The new device shows a QR code of `enc("enrollment", protocol_version, signing_public_key, agreement_public_key, nonce)`. `enrollment_id` is the SHA-256 hash of those bytes. The app MUST also offer the same content as text, for a device without a camera. The new device then also shows a 20-digit request code.
 3. The person scans the code with the approver, which MUST be unlocked and have the status Current. The approver runs the [key check](#key-check) on the signing key. If the content arrived as text, the person MUST type the request code from the new device's screen into the approver, and the approver MUST stop if it does not match the text.
-4. The approver asks the person to confirm, in words that say the new device will be able to read the whole vault. The app MUST NOT start this step from a link, a notification, or a server message.
-5. The approver appends a `device_add` operation. Its key packages let the new device read every epoch in the log.
+4. The approver tells the person that the new device will be able to read the whole vault, and asks for an [approval](#approval) of this device. The app MUST NOT start this step from a link, a notification, or a server message.
+5. After the approval, the approver appends a `device_add` operation. Its key packages let the new device read every epoch in the log.
 6. After the commit, the approver sends an enrollment reply to `PUT /v1/vaults/{vault_id}/enrollments/{enrollment_id}`. The reply is encrypted to the new device's key-agreement key. It holds the server origin, `vault_id`, the hash of `genesis`, and the head at the `device_add` operation.
 7. The new device fetches the reply from `GET /v1/enrollments/{enrollment_id}`, from the server origin that the person typed. This request needs no session.
 8. The approver shows a 20-digit code. The person **types it into the new device**. Both sides compute it as the first 16 bytes of `SHA-256(enc("enrollment-code", QR content, reply content))`, read as a big-endian integer, modulo 10^20.
@@ -521,21 +577,22 @@ The code in step 8 proves to the new device that it joined the right vault. With
 
 - The request code is computed like the code in step 8, from `enc("enrollment-request-code", QR content)`. It protects the text on its way to the approver. Without it, someone who changes the text gets the vault keys in step 5, before the check in step 8.
 - The new device MUST NOT show the code that it expects in step 8, MUST NOT store user data in the vault before the code matches, and MUST erase its new keys after three wrong attempts or 10 minutes.
-- If enrollment fails after step 5, the approver MUST offer to revoke the new device.
+- If enrollment fails after step 5, the approver MUST offer to revoke the new device. The revocation needs its own approval.
 - The server MUST accept one reply for each `enrollment_id`, limit it to 16 KiB, delete it after 10 minutes, and return the same `404` for unknown and expired IDs.
 
-A person can still be tricked into scanning an attacker's code. The confirmation in step 4 is the only defense, so its text needs a usability test. How the new device unlocks its local vault belongs to `docs/specs/vault-format.md` and to S3.
+A person can still be tricked into scanning an attacker's code. The master password does not help then, because the tricked person types it. The text in step 4 is the only defense before the device joins, so it needs a usability test. The [notice](#notices) on the other devices can reveal the mistake afterward. How the new device unlocks its local vault belongs to `docs/specs/vault-format.md` and to S3.
 
 ## Device revocation and key rotation
 
 Revocation is one `epoch_change` operation. It removes the devices and replaces the vault key together, so no log state exists in which a revoked device can read new data.
 
 1. The revoking device fetches, verifies, and merges the current log.
-2. It generates a new random vault key. It MUST NOT derive this key from an earlier key or from the account key.
-3. It appends `epoch_change` with the revoked device IDs and one key package for each remaining member.
-4. If the append fails with `head_mismatch`, it starts again at step 1. If the member list changed, it MUST stop and ask the user again. It MUST NOT send the new key to a device that the user has not seen in this step.
+2. The user selects the devices to revoke, sees which members remain, and gives an [approval](#approval).
+3. The device generates a new random vault key. It MUST NOT derive this key from an earlier key or from the account key.
+4. It appends `epoch_change` with the revoked device IDs and one key package for each remaining member.
+5. If the append fails with `head_mismatch`, it starts again at step 1. If the member list is the same, it skips step 2. If the member list changed, it MUST ask for a new approval. It MUST NOT send the new key to a device that the user has not seen in step 2.
 
-Before step 3, the client MUST list every member that a revoked device added, directly or through other devices, and MUST select those members for revocation by default. A stolen device could otherwise add a second one and keep its access.
+In step 2, the client MUST list every member that a revoked device added, directly or through other devices, and MUST select those members for revocation by default. A stolen device could otherwise add a second one and keep its access.
 
 After the operation:
 
@@ -543,15 +600,60 @@ After the operation:
 - Every `data` operation MUST use the new epoch. A client with unsent changes encrypts them again before it sends them.
 - New item versions MUST use item keys that the revoked device never held.
 - The client MUST tell the user to change the passwords that the lost device could read. Rotation protects only later data. It cannot take back what a device already has. The warning MUST include every change that a client sent before it learned of the revocation, because the server may have kept a rejected request that uses the old key.
-- The client SHOULD show the revocation on every other device, with the name of the device that did it.
+- Every other member shows a [notice](#notices).
 
 A client MAY append `epoch_change` with no revoked devices to rotate the key alone. A device MUST NOT revoke itself, because it would know the new key. Another device has to remove it.
 
-A server that cooperates with a revoked device can hide the revocation from devices that have not seen it. Those devices are then on a fork, and the [limits above](#what-clients-cannot-detect) apply. The client SHOULD show which devices have confirmed the revocation through a head statement.
+A server that cooperates with a revoked device can hide the revocation from devices that have not seen it. [When a device never sees a notice](#when-a-device-never-sees-a-notice) says what the client does about it.
 
 ### The revoked device
 
 `device_revoked` is a claim by an untrusted server. The app MUST NOT delete the vault, the keys, or unsent changes because of it. It stops syncing, tells the user, and offers to export the unsent changes.
+
+## Recovery
+
+Guilherme decided how recovery works in the first version. It does not depend on the server, and it applies with or without sync. `docs/specs/vault-format.md` defines the contents and encoding of the Emergency Kit and of the backup file.
+
+### What the app prepares
+
+- During setup on the first device, the app MUST make an Emergency Kit. This is a printable PDF with the Secret Key as text and as a QR code, a space to write the master password by hand, and instructions.
+- Setup MUST NOT complete until the user has proved that they saved the kit.
+- The app MUST periodically write an encrypted backup file to a folder that the user chose. How often is open as [SY-11](#open-questions).
+- A backup file MUST open only with both the Secret Key and the master password.
+- The app MUST NOT offer recovery through a server, email, or security questions. Recovery through shares that other people hold, such as Shamir secret sharing, is deferred.
+- Nobody can recover a forgotten master password. The app MUST say so before setup completes.
+
+### Restore after losing every device
+
+If at least one enrolled device still works, the user SHOULD [enroll](#device-enrollment) the new device from it and revoke the lost ones. That device has newer data than a backup file. The app MUST say so before it starts a restore.
+
+If every device is lost, the user needs a backup file, the Secret Key from the kit, and the master password:
+
+1. The user opens the backup file in the app on a new device and enters both secrets. The app MUST do this step and the next two without a server.
+2. The app checks the complete file. If a secret is wrong or the file was changed, the app MUST report the failure and MUST NOT import a part of it.
+3. The app creates new vaults and new device keys, as VF-8 requires. The vaults open and accept edits from now on. The app MUST show the date of the backup file and say that later changes are missing.
+4. To sync again, the user enters the server origin and an [admission token](#create-a-vault). The kit holds neither, so the user gets them from the server's operator. For each vault, the app creates a log with a new `genesis` and appends the restored items.
+5. The user enrolls each further device, with one approval for each.
+
+Neither the master password nor the Secret Key is ever sent to the server, as [Roles and trust](#roles-and-trust) requires.
+
+### Why the restored device cannot rejoin the old log
+
+A log accepts a new device only if a member signed its `device_add`. After every device is lost, no member is left to sign. The backup file holds no device key, so whoever opens one cannot act as a member. The server cannot make an exception, because every client would reject the operation. This has three results:
+
+- **The old log stays as it was.** Nobody can revoke the lost devices there. A thief who can unlock one of them can still read and append to the old log.
+- **The new log is separate.** It has a new vault ID, a new vault key, and no member of the old log. A lost device cannot read it, even with the server's help.
+- **The old ciphertext stays on the server.** Version 1 has no request that deletes a vault. Only the operator can remove it.
+
+If a device may be in someone else's hands, the app MUST tell the user to change the passwords that the device could read. If a lost device turns up, its vault is still the old vault. It can hold changes that the backup file lacks. The app MUST NOT merge it into the new vault without the user's decision.
+
+### What a restored device cannot detect
+
+- **What is missing.** Every change after the backup file was written is absent, and the app cannot list those changes.
+- **Whether a newer backup file existed.** Someone who can write to the folder can delete the newest file or put back an older one, and the older one is valid. The user has to judge the date.
+- **What the server holds.** The old log can be longer than the backup or have a different history. The restored device is not a member, so an honest server returns `404`. It also has no verified head for the old log, so it cannot check what a hostile server says. The app MUST NOT show a server's claim about the old log as a fact.
+
+Rollback and fork detection starts again with the new `genesis`. From then on, it works as for every other log.
 
 ## Conflict resolution
 
@@ -620,7 +722,7 @@ A member with a bug can append an operation with a valid signature whose payload
 - The client MUST NOT enter the frozen state, because one faulty device would then stop sync for all of them.
 - If the client has no usable vault key for the epoch, it MUST NOT skip the change set. It keeps the encrypted payload, continues to verify the log, and enters the status Incomplete. It MUST NOT append.
 
-A missing key means that another member wrote a bad key package. Log validity cannot detect this, because only the recipient can open the package. To repair it, another member revokes the affected device and enrolls it again with new keys. A `device_add` has a package for every epoch, so the device can then read the payloads that it kept. Its unsent changes stay in its outbox.
+A missing key means that another member wrote a bad key package. Log validity cannot detect this, because only the recipient can open the package. To repair it, another member revokes the affected device and enrolls it again with new keys. These are two device changes with two approvals. A `device_add` has a package for every epoch, so the device can then read the payloads that it kept. Its unsent changes stay in its outbox.
 
 ## Metadata
 
@@ -631,6 +733,7 @@ The server and its hosting provider can see everything in this table.
 | Vault ID, device IDs, enrollment IDs | Routing and access | Random values or hashes of random keys. No name, email address, or device name. |
 | Device public keys, and which device added or revoked which | Access control | None. The server enforces the device list. |
 | Which vaults share a device | A device uses one signing key | None. IP addresses show the same link. |
+| That a new vault probably replaces an old one, after a recovery or a new log | Similar size, time, and IP address | None |
 | Author of each operation | Checks membership | None |
 | `issued_at` in head statements | Shows when a device was last seen | Rounded down to a full hour |
 | Kind, `seq`, and epoch of each operation | Ordering and access | `data` hides whether it is an edit, a deletion, or a conflict resolution, and how many items it holds. |
@@ -720,7 +823,12 @@ The key check needs curve arithmetic that WebCrypto does not offer. One check to
 
 ## Conformance suite
 
-The suite has two halves, because the app and the server share no code. Both run in GitHub Actions on every pull request that changes the protocol, the server, or the client's sync code, and they block the merge.
+The suite has a server half and a client half, because the app and the server share no code. The hostile server suite and the client suite are the client half. Seirei Pass does not use GitHub Actions, so both halves run on a contributor's computer, through the repository's local check command.
+
+- Before a merge, both halves MUST pass on the final commit of every pull request that changes the protocol, the server, or the client's sync code.
+- The pull request MUST note the commit, the adapters that ran, and the result of each group. A group that did not run MUST be listed as not run.
+
+GitHub does not enforce these rules, and a note is not proof. A reviewer who doubts a result can run the same command on the same commit.
 
 ### Server suite
 
@@ -739,7 +847,12 @@ A black-box HTTP client takes a base URL and an admission token. It runs against
 | Revocation race | An `epoch_change` and an append by the revoked device run at once, in both orders. |
 | Leaks | Logs contain no token, no body, and no planted marker |
 
-A scheduled job, not a pull request job, runs the limits group against a deployed Workers Free project. Pull requests from forks MUST NOT get its credentials.
+The limits group also has to run against a deployed Workers Free project, because a run on a local computer does not show whether the work fits the CPU limit of that plan. This is a separate, manual run, because it needs a network and Cloudflare credentials:
+
+- A maintainer MUST run it before the merge of a pull request that changes a limit or the work that the server does for an append. The pull request MUST note the result.
+- The credentials MUST stay on the maintainer's computer. They MUST NOT appear in the repository, in the output of the command, or in the pull request.
+
+No job repeats this run on a schedule. If Cloudflare changes a limit, nobody notices until the next run.
 
 ### Hostile server suite
 
@@ -765,14 +878,37 @@ A scripted server attacks the real client. Each scenario states the status that 
 | HS-16 | Sends endless bodies, deep JSON, or no answer | A bounded error, and the app stays usable |
 | HS-17 | Is restored from a backup | Frozen. One client sends the operations again, and the others resume. |
 | HS-18 | Is honest and has a log of several pages, or answers late | Current |
+| HS-19 | Hides a device change, and everything after it, from one client | Current on that client, with no notice and an old "last seen" for the author. The author's device lists that client as unconfirmed. The direct comparison shows the fork. |
+| HS-20 | Hides a device change but delivers a later head statement | Incomplete, with no notice until the operation arrives |
+| HS-21 | Claims a device change in an error or an extra field, with no operation | No notice, and no change to the verified state |
+| HS-22 | Offers the old log, or claims about it, to a client that was restored from a backup file | No operation of the old log enters the new vault |
+
+### Client suite
+
+These scenarios test the client's own rules, with an honest server or none.
+
+| ID | Scenario | Expected result |
+| --- | --- | --- |
+| CL-01 | The user of an unlocked app adds a device, revokes a device, or replaces a log, and enters no password, a wrong one, or cancels | Nothing is signed or sent |
+| CL-02 | The user makes a second device change right after the first | The app asks for the password again |
+| CL-03 | `head_mismatch` during a device change | No new prompt if the change is the same. A new prompt if the members of a revocation changed. |
+| CL-04 | The app locks or crashes after the approval | A stored signed batch is sent again unchanged. Signing anything needs a new approval. |
+| CL-05 | Another device adds or revokes a device, and the client crashes at each step of the merge | Exactly one notice, which stays until the user dismisses it |
+| CL-06 | A new device has no name, or the same name as another | The notice appears and gives access to the full `device_id` |
+| CL-07 | An `epoch_change` revokes no device | No prompt and no notice |
+| CL-08 | Setup, without proof that the kit was saved | Setup does not complete |
+| CL-09 | Restore with no network | The vault opens and accepts edits. The app sends no request. |
+| CL-10 | Restore with a wrong Secret Key, a wrong master password, or a changed file | An error, and nothing is imported |
+| CL-11 | A restored device turns on sync | New vault ID, `genesis`, and device ID. A lost device gets `404` for the new vault. |
+| CL-12 | Setup, approval, restore, and sync with planted secrets | No request contains the master password, the Secret Key, or a value derived from them |
 
 ### Keep the tests honest
 
-Each check MUST be seen to fail. The suite therefore includes broken servers and clients, and it passes only if they fail. At least these faults are needed: no compare-and-swap, a swap that compares `seq` only, an unconditional insert in a D1 batch, no K4 in the key check, last-writer-wins merging, and a client that does not store its verified head.
+Each check MUST be seen to fail. The suite therefore includes broken servers and clients, and it passes only if they fail. At least these faults are needed: no compare-and-swap, a swap that compares `seq` only, an unconditional insert in a D1 batch, no K4 in the key check, last-writer-wins merging, a client that does not store its verified head, a client that accepts an unlocked session as an approval, a client that uses one approval for a different change, and a client that stores a notice after the write that advances the head.
 
 ## Invariants for the TLA+ model
 
-The model has at least three devices, one of which can be revoked. It has one hostile server and a network that loses, repeats, and delays messages. A device can crash between any two steps and restarts from its stored state. The model treats signatures and hashes as perfect.
+The model has at least three devices. One can be revoked, and one more can be added. All of them can be lost, and a new device can then restore a backup file. It has one hostile server and a network that loses, repeats, and delays messages. A device can crash between any two steps and restarts from its stored state. The model treats signatures and hashes as perfect. It treats an enrollment, an approval, and a restore as one step each.
 
 ### Safety
 
@@ -791,47 +927,54 @@ The model has at least three devices, one of which can be revoked. It has one ho
 | INV-11 | **No doubled change.** Retries, crashes, and lost replies never process one `change_id` twice. |
 | INV-12 | **One winner.** With an honest server, at most one append commits for each head, and the log never forks. |
 | INV-13 | **No false alarm.** With an honest server that never loses data, no device freezes. |
-| INV-14 | **Outbox safety.** A user's change is in the outbox or in the verified log from the moment it is saved, unless the device is revoked. |
+| INV-14 | **Outbox safety.** A user's change is in the outbox or in the verified log from the moment it is saved, unless the device is revoked or lost. |
+| INV-15 | **No unannounced device change.** If the verified log of a device contains a device change that another device signed after the first one joined, the first device has stored a notice for it. |
+| INV-16 | **Approved changes only.** Each device change that a correct device signs matches one approval for exactly that change. In one verified log, no approval matches two device changes. |
+| INV-17 | **Recovery starts apart.** No operation of an old log is in the new log, and no device is a member of the new log unless its `genesis` or a `device_add` in it says so. |
 
-INV-3 depends on the signed `prev_hash`. INV-13 needs a separate run with an honest server.
+INV-3 depends on the signed `prev_hash`. INV-13 needs a separate run with an honest server. INV-15 says nothing about a change that the server hides.
 
 ### Liveness
 
-With an honest server, fair scheduling, and an end to new edits, every member reaches the same verified log and an empty outbox. Nothing can be promised with a hostile server.
+With an honest server, fair scheduling, and an end to new edits, every member reaches the same verified log and an empty outbox. By INV-15, it then has a notice for every device change that INV-15 covers. Nothing can be promised with a hostile server.
 
 ### What the model must show and cannot show
 
 - The model MUST include runs in which each invariant is broken on purpose, by removing one rule at a time.
-- The model MUST include HS-04 as a reachable state, to document the limit of fork detection.
-- The model does not cover the code, cryptography, metadata, or enrollment. The [threat model](../threat-model.md#how-to-check-these-properties) assigns enrollment and key secrecy to a protocol verifier such as ProVerif or Tamarin.
+- The model MUST include HS-04 and HS-19 as reachable states, to document the limits of fork detection and of notices.
+- The model does not cover the code, cryptography, metadata, or the steps inside an enrollment. The [threat model](../threat-model.md#how-to-check-these-properties) assigns enrollment and key secrecy to a protocol verifier such as ProVerif or Tamarin.
 
 ## Open questions
 
-Only Guilherme can close these. The IDs `V`, `S`, and `P` refer to the [project goals](../project-goals.md#open-questions-for-guilherme), and `TM` refers to the [threat model](../threat-model.md#open-questions). This page also proposes answers to TM2, TM3, TM5, TM7, and TM9. They are proposals until Guilherme accepts them.
+Only Guilherme can close these. The IDs `V`, `S`, and `P` refer to the [project goals](../project-goals.md#open-questions-for-guilherme), and `TM` refers to the [threat model](../threat-model.md#open-questions). This page also proposes answers to the open part of TM2 and to TM3, TM5, TM7, and TM9. They are proposals until Guilherme accepts them.
 
 | ID | Question | What this page does until then |
 | --- | --- | --- |
 | SY-1 | Does the first version include sync (V1), and will the project run a hosted server (V2)? | The protocol works in every case. A hosted server also needs quotas, abuse handling, and an account system, which are not designed. |
-| SY-2 | What happens when a person loses every enrolled device (S3)? | Sync cannot recover the vault. Possible answers are a printed recovery device key, or OPAQUE combined with the Secret Key. |
+| SY-2 | Answered in [issue #12](https://github.com/seirei-app/seirei-pass/issues/12). The person restores a backup file with the Emergency Kit and the master password, and then starts a new log. | See [Recovery](#recovery). |
 | SY-3 | What does the user see when two devices edited one item offline (V3)? | Every version is kept, and one is displayed by a fixed rule. The screen and field-level merging are open. |
 | SY-4 | Should an edit win over a deletion that happened at the same time? | Yes, because the other choice can lose data. |
 | SY-5 | Which cryptographic library does the app use (S2)? | The Ed25519 rule works with both BLOOD options. The wrapper is different for each. |
-| SY-6 | May every enrolled device add and revoke devices (P2)? | Yes. A thief with an unlocked device can therefore add devices and revoke the others. Roles would need a new operation field. |
+| SY-6 | Answered in [issue #12](https://github.com/seirei-app/seirei-pass/issues/12). Every enrolled device may add and revoke devices, but only after the person enters the master password again for that change. Every other device shows a notice. | See [Device changes](#device-changes). |
 | SY-7 | Is typing a 20-digit code during enrollment acceptable, and how do desktops without a camera enroll (P7)? | The code is required. The QR content is also available as text, with a second code to type. |
 | SY-8 | Are the padding sizes and the upload delay worth their cost? | Both apply as written. |
 | SY-9 | What should the app do after it detects a rollback or a fork (TM8)? | It freezes sync, keeps local editing, and offers the three ways to continue. |
 | SY-10 | Should the Secret Key or the account key change after a device is revoked (TM1)? | This page replaces only the vault key and requires VF-4. `docs/specs/vault-format.md` must say what else changes. |
+| SY-11 | How often does the app write a backup file, how many does it keep, and does every device write them (V5)? | It says only "periodically". A longer interval loses more changes when every device is lost. |
+| SY-12 | After how long should the app warn that a device has not confirmed a device change, or that another device's last seen entry is old? | It shows both lists and has no warning that depends on time. |
+| SY-13 | Should cryptography enforce the approval, so that an unlocked app cannot sign a device change without the master password? | Only the app enforces it. A signing key that opens with the master password alone would be stronger, and it would change the vault format and the log. |
 
-Version 1 leaves out these features on purpose: log compaction, vault deletion through the API, file attachments, sharing between people, and push notifications. Until compaction exists, deleted and replaced ciphertext stays on the server. The payload hash in the header lets a later version remove old payloads without breaking the chain.
+Version 1 leaves out these features on purpose: log compaction, vault deletion through the API, file attachments, sharing between people, recovery through other people, and push notifications. [Notices](#notices) do not need push, because each device creates them from its own log. Until compaction exists, deleted and replaced ciphertext stays on the server. The payload hash in the header lets a later version remove old payloads without breaking the chain.
 
 ## Evidence
 
-The facts below support the [Ed25519 rule](#ed25519-verification-rule), the D1 warning, and the merge rules. They were collected on 2026-12-30 on macOS with an Apple M4 Max. The scripts were throwaway prototypes and are not in the repository. The first implementation pull request should add them as permanent vectors and tests, with an entry in the [research log](../empirical-research.md).
+The facts below support the [Ed25519 rule](#ed25519-verification-rule), the D1 warning, the merge rules, and the rules for [device changes](#device-changes). They were collected on 2026-12-30 on macOS with an Apple M4 Max. The scripts were throwaway prototypes and are not in the repository. The first implementation pull request should add them as permanent vectors and tests, with an entry in the [research log](../empirical-research.md).
 
 - **Measured: native verifiers disagree.** An independent RFC 8032 implementation generated 45 vectors that cover ED-03 to ED-13 and most of ED-01, ED-02, and ED-15. They ran in Node 26.8.1 (OpenSSL 3.5.7), Bun 1.4.2, Deno 2.7.14, `workerd` 2026-12-27 with the flag on and off, and BLOOD 0.0.28 `std.crypto`. The [platform table](#how-to-implement-the-rule-on-each-platform) lists the differences.
 - **Measured: the rule removes the disagreement.** With the wrapper, all of these runtimes gave the expected result on all 45 vectors.
 - **Measured: the D1 warning is real.** In SQLite, an unconditional insert followed by a conditional `UPDATE` left an orphan row, and the next valid append failed. The conditional insert did not. This ran in Node's SQLite, not in D1.
 - **Measured: the merge rules hold in simulation.** 4,000 random runs with three devices, wrong clocks, and lost replies found no divergence, lost edit, or false alarm. Versions of the rules without compare-and-swap, with last-writer-wins, and with deletions that win by time all failed. These runs did not cover revocation, crashes, or head statements.
 - **Measured: a review broke the first draft, and the corrected rules resist the same attacks.** A second model covers missing parents, parent cycles, logs of several pages, late replies, a fork hidden behind newer statements, and the repair of a restored server. All scenarios pass. Five variants, each with one rule removed, fail. Enrollment, revocation races, and bad key packages were corrected in the text but not modeled again.
+- **Measured: the approval and notice rules hold in a small search.** A script visited every state with two correct devices, one stolen member, up to three signed operations, and up to two approvals. It included crashes, lost replies, and a server that shows each device any valid branch. INV-15 and INV-16 held in all 287,871 states. A device that missed a revocation and then accepted an operation from the revoked device was reachable, as HS-19 describes. Three variants failed: no approval, an approval that covers any change, and a notice in a later write. The script did not cover restores, `epoch_change` without a revocation, or the enrollment messages.
 - **Sourced: `webcrypto_ed25519_spec_verify`.** The name, date, and effect come from the [Cloudflare documentation](https://developers.cloudflare.com/workers/configuration/compatibility-flags/#ed25519-cryptosubtleverify-returns-false-for-small-order-points-and-wrong-length-signatures) and the [`workerd` source](https://github.com/cloudflare/workerd/blob/main/src/workerd/io/compatibility-date.capnp).
 - **Not tested.** `crypto.awslc` in BLOOD, deployed Cloudflare Workers, deployed Vercel Functions, and real D1.
