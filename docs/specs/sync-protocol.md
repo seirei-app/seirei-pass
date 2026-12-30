@@ -44,7 +44,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 This protocol is secure only if `docs/specs/vault-format.md` provides the following:
 
 - **VF-1.** `enc` is injective and deterministic. A decoder rejects every input that is not the exact canonical encoding of the decoded value.
-- **VF-2.** `enc` includes a label that is different for each kind of signed or hashed structure. The labels on this page are `operation`, `operation-hash`, `head-statement`, `head-code`, `session`, `device-id`, `enrollment`, and `enrollment-code`, each prefixed with `seirei-pass/sync/v1/`.
+- **VF-2.** `enc` includes a label that is different for each kind of signed or hashed structure. The labels on this page are `operation`, `operation-hash`, `head-statement`, `head-code`, `session`, `device-id`, `enrollment`, `enrollment-request-code`, and `enrollment-code`, each prefixed with `seirei-pass/sync/v1/`.
 - **VF-3.** A key package wraps an epoch's vault key to one device's key-agreement public key. It is bound to the vault ID, the epoch, and the recipient device ID. [HPKE](https://www.rfc-editor.org/rfc/rfc9180) is a candidate.
 - **VF-4.** A device that is not a recipient of the new epoch's key packages cannot derive the new vault key from anything it holds. A shared account key that wraps vault keys does not meet this requirement by itself.
 - **VF-5.** The associated data of an encrypted change set covers the vault ID, the epoch, and the author's device ID. It does not cover `seq` or `prev_hash`, because a client signs a change set again when it loses a race.
@@ -60,7 +60,7 @@ The server is an untrusted store. It keeps encrypted, signed operations in order
 - Every feature except sync MUST work without a server. A sync failure MUST NOT block reading or editing the local vault.
 - The server SHOULD verify what it stores, as [Append](#append-operations) describes. Those checks protect availability and storage. No client relies on them.
 
-`docs/threat-model.md` describes the adversaries. This protocol assumes the strongest server in it, one that reads, drops, delays, reorders, replays, and changes data, and that shows different histories to different devices.
+The [threat model](../threat-model.md) describes the adversaries. This protocol assumes the strongest server in it, one that reads, drops, delays, reorders, replays, and changes data, and that shows different histories to different devices.
 
 The server can always refuse service or delete its copy. The protocol does not prevent that.
 
@@ -120,7 +120,7 @@ A log is valid when every operation passes all of these checks, in order:
 4. The signature passes the [Ed25519 verification rule](#ed25519-verification-rule).
 5. The rules for the kind hold:
    - `genesis` appears only at `seq` 1, and `seq` 1 is always `genesis`.
-   - `device_add` adds exactly one device. Its public key passes the key check. Its `device_id` has never appeared in this log, so a revoked device returns only with new keys.
+   - `device_add` adds exactly one device. Its public key passes the key check. Its `device_id` has never appeared in this log, so a revoked device returns only with new keys. It has exactly one key package for each epoch from 1 to the current one.
    - `epoch_change` revokes only current members and does not revoke its own author. It has exactly one key package for each remaining member.
 
 Validity depends only on the log. It MUST NOT depend on the verifier's clock, on the server, or on whether a payload decrypts. Two correct verifiers therefore always agree.
@@ -308,6 +308,7 @@ The admission token decides who may store data on this server. The operator gene
 
 - `head`, `operations`, and `head_statements` MUST come from one consistent snapshot of the storage.
 - The server MAY return fewer operations than `limit`. It MUST return at least one if `after` is lower than `head.seq`.
+- `has_more` is `true` exactly when the last returned operation has a lower `seq` than `head.seq`. The client then fetches the next page, with `after` set to the last `seq` that it verified. The head can advance between pages.
 - If `after` is higher than `head.seq`, the server MUST return `200`, its real head, and no operations. The client then detects the rollback.
 
 ### Append operations
@@ -341,6 +342,7 @@ No separate idempotency key is needed, because `operation_hash` identifies the e
 - The client MUST store a signed batch durably before it sends the batch. After a timeout or a crash, it sends the same bytes again.
 - After `head_mismatch`, the client fetches and verifies the new operations. It removes from its outbox every change whose `change_id` is now in the log. It signs the rest again with a new `seq` and `prev_hash`.
 - When it signs again, the client MUST keep each `change_id`, timestamp, and parent list. If the epoch changed, it MUST encrypt the change set again under the new vault key.
+- The client MUST build the payload of `device_add` and `epoch_change` again from the current log before it signs again. The old key packages can miss an epoch or a member.
 - The client MUST wait before each retry, with exponential backoff and random jitter. It MUST respect `Retry-After`.
 
 ### Publish a head statement
@@ -379,15 +381,16 @@ A device proves that it holds its signing key by answering a challenge. There is
 
 ### Session protocol
 
-1. The client sends `POST /v1/auth/challenges` with `{ "device_id": "..." }`.
-2. The server returns `{ "challenge": "...", "expires_at": 1798675200 }`. The challenge has 32 random bytes and lives for at most 60 seconds. The server MUST answer the same way for an unknown device.
+1. The client sends `POST /v1/auth/challenges` with `{ "device_id": "..." }`. The server binds the challenge to that ID.
+2. The server returns `{ "challenge": "...", "expires_at": 1798675200 }`. The challenge has 32 random bytes and lives for at most 60 seconds.
 3. The client signs `enc("session", protocol_version, server_origin, device_id, challenge)`. `server_origin` is the scheme, host, and port that the user configured, never a value from the server.
-4. The client sends `POST /v1/auth/sessions` with `device_id`, `challenge`, and `signature`.
-5. The server consumes the challenge atomically, so that it works once. It checks the signature against its own configured origin and against a device key from any log it stores.
+4. The client sends `POST /v1/auth/sessions` with `signing_public_key`, `challenge`, and `signature`.
+5. The server consumes the challenge atomically, so that it works once. It computes `device_id` from the key and compares it with the ID in the challenge. It then checks the signature, with its own configured origin, by the [Ed25519 verification rule](#ed25519-verification-rule).
 6. The server returns `{ "session_token": "...", "expires_at": 1798676100 }`. The token has 32 random bytes and lives for at most 15 minutes.
 
 The client sends the token as `Authorization: Bearer <token>`. `DELETE /v1/auth/sessions/current` ends the session.
 
+- A session proves only that the client holds a key. Anyone can create one, and it opens no vault by itself. The server needs no list of devices across vaults, and it MUST limit the rate of these requests.
 - The server MUST store only the SHA-256 hash of a token, and MUST NOT log tokens or signatures.
 - The server MUST check vault membership at the current head on every request. A revocation therefore takes effect at once, even for an open session.
 - Signing `server_origin` stops a hostile server from passing on a challenge from an honest one.
@@ -419,7 +422,8 @@ For each vault, the client MUST store the following in the same atomic write as 
 | Verified head | Detects a rollback |
 | `operation_hash` for every verified `seq` | Compares with statements about older heads |
 | Members, revoked device IDs, and epoch | Checks later operations |
-| Newest valid head statement of each other device | Detects a fork or withheld operations |
+| Newest valid head statement of each other device | Shows when the device was last seen |
+| Statements above the verified head | Detects a fork or withheld operations |
 | Outbox of signed batches and unsent changes | Makes retries safe |
 | Clock state for [timestamps](#timestamps) | Keeps timestamps increasing |
 | Sync status | Survives a restart |
@@ -437,7 +441,7 @@ A head statement is a signed checkpoint. It says which history a device has veri
 | `device_id` | 32 bytes | The signer. MUST be a member. |
 | `seq` | unsigned 64-bit | The verified head |
 | `head_hash` | 32 bytes | `operation_hash` at `seq` |
-| `issued_at` | unsigned 64-bit | Milliseconds since the Unix epoch by the signer's clock. Shown to the user, never used in a check. |
+| `issued_at` | unsigned 64-bit | Milliseconds since the Unix epoch by the signer's clock, rounded down to a full hour. Shown to the user, never used in a check. |
 
 The signature covers `enc("head-statement", statement)`.
 
@@ -447,7 +451,9 @@ The signature covers `enc("head-statement", statement)`.
 
 ### Checks on every response
 
-Let `(n, h)` be the verified head. The client runs these checks before it applies anything:
+The client MUST run one sync exchange at a time for each vault. It MUST discard a reply to a request that it gave up on, because an old reply looks like a rollback.
+
+Let `(n, h)` be the verified head when the client sent the request. The client runs these checks before it applies anything. Checks that say "last page" run only when `has_more` is `false`:
 
 | Observation | Conclusion |
 | --- | --- |
@@ -455,10 +461,14 @@ Let `(n, h)` be the verified head. The client runs these checks before it applie
 | `head.seq = n` and `head.hash != h` | Fork |
 | The operation at `n + 1` has a `prev_hash` other than `h` | Fork |
 | An operation breaks [log validity](#log-validity) | Invalid log |
-| The verified operations do not end at the claimed `head` | Invalid log |
+| `has_more` contradicts the operations, or, on the last page, the verified operations do not end at the claimed `head` | Bad response |
 | A valid statement from a member has a `seq` up to the new verified head and a different hash there | Fork |
-| A valid statement has a `seq` above the server's head, and a second fetch does not return the missing operations | Withheld operations |
+| On the last page, a valid statement has a `seq` above the server's head, and a second fetch does not return the missing operations | Withheld operations |
 | A statement from a device goes back to a lower `seq` than one already seen | Withheld statements |
+
+A bad response contains no conflicting signature. The client discards it and tries again with backoff.
+
+A statement above the verified head cannot be checked yet. The client MUST keep it until its log reaches that `seq`, and then compare the hashes. It MUST keep at least 64 such statements for each device. When the space is full, it MUST drop new ones and keep the oldest. A server could otherwise replace the evidence of a fork with a newer statement each time.
 
 The client MUST keep the evidence: the conflicting operations, statements, and heads.
 
@@ -467,17 +477,20 @@ The client MUST keep the evidence: the conflicting operations, statements, and h
 | Status | Cause | Behavior |
 | --- | --- | --- |
 | Current | All checks pass | Normal sync |
-| Incomplete | Withheld operations or statements, or repeated refusal | Keep syncing. Show a warning that names the device whose changes are missing. |
-| Frozen | Rollback, fork, or invalid log | Stop fetching, applying, and appending for this vault. Show an error that stays visible. |
+| Incomplete | Withheld operations or statements, repeated bad responses, or a missing vault key | Keep syncing. Show a warning that names the device whose changes are missing. |
+| Frozen | Rollback, fork, or invalid log | Stop applying and appending for this vault. Show an error that stays visible. Fetch only to test the ways to continue below. |
 
 In the frozen state, the client MUST keep the last good state and MUST let the user read and edit locally. New edits go to the outbox. The client MUST NOT leave this state by itself, and the state MUST survive a restart.
 
 The message MUST say what happened in plain words, for example: "The sync server showed an older version of this vault. Your data on this device is safe. Sync has stopped." It MUST NOT blame the server for certain, because a restored server backup or a faulty device can cause the same evidence.
 
-The user has two ways to continue:
+The user has three ways to continue:
 
 - **Restore the server's log.** This is allowed only when the server's head is an ancestor of the verified head. After the user approves, the client appends the missing operations again, byte for byte. This repairs a server that was restored from a backup. A device that joined after the backup is not in the restored log, so an older member has to do it.
-- **Start a new log.** The user picks one device. That device creates a new vault ID and a new `genesis` with all of its item versions, then enrolls the other devices again. The other devices bring in changes from their outbox and their old log. The app MUST NOT merge the branches of a fork without the user's decision.
+- **Resume.** This is allowed only when a new fetch returns a log that extends the verified head and passes every check, including the checks against all stored statements and evidence. Other devices use it after one device restored the server's log.
+- **Start a new log.** The user picks one device. That device creates a new vault ID and a new `genesis`, then enrolls the other devices again. The app MUST NOT merge the branches of a fork without the user's decision.
+
+A new log carries the complete version history. The first device appends every version that it knows, parents first, with the original `change_id`, `timestamp`, and `parents`. It MAY set the body of a replaced version to `omitted`. Another device then appends, in the same way, only the versions whose `change_id` is missing from the new log. Because replaced versions keep their IDs, an old version cannot come back as a conflict.
 
 ### What clients cannot detect
 
@@ -486,7 +499,7 @@ A server that shows two devices different histories, and never lets one see the 
 The client therefore MUST provide two aids:
 
 - **Last seen.** A list of devices with the `seq` and `issued_at` of the newest statement from each one.
-- **Direct comparison.** A screen that shows the vault's `seq` and a 20-digit code. The code is the first 16 bytes of `SHA-256(enc("head-code", vault_id, seq, head_hash))`, read as a big-endian integer, modulo 10^20. A person can compare it with another device, or scan the other device's signed statement as a QR code. If the devices are at different `seq` values, the one that is ahead shows the code for the lower `seq`.
+- **Direct comparison.** A screen that shows the device's signed head statement as a QR code, for the other device to scan. This compares the full hash, so the app SHOULD offer it first. For a device without a camera, the screen shows a 40-digit code: `SHA-256(enc("head-code", vault_id, seq, head_hash))`, read as a big-endian integer, modulo 10^40. It is longer than the enrollment codes because a hostile member could prepare both branches and search for two that share a code. If the devices are at different `seq` values, the one that is ahead shows the code for the lower `seq`.
 
 A device with no stored state has nothing to compare against. Enrollment gives it a verified starting point. A device restored from an old backup accepts any valid extension of that backup, so it can miss a rollback to a later point.
 
@@ -495,18 +508,19 @@ A device with no stored state has nothing to compare against. Enrollment gives i
 An enrolled device, the **approver**, admits a **new device**. The server never vouches for a key. The QR code contains only public data, so a photograph of it gives no access.
 
 1. The new device generates a signing key pair, a key-agreement key pair, and a 32-byte random nonce. The private keys never leave it.
-2. The new device shows a QR code of `enc("enrollment", protocol_version, signing_public_key, agreement_public_key, nonce)`. `enrollment_id` is the SHA-256 hash of those bytes. The app MUST also offer the same content as text, for a device without a camera.
-3. The person scans the code with the approver, which MUST be unlocked and have the status Current. The approver runs the [key check](#key-check) on the signing key.
+2. The new device shows a QR code of `enc("enrollment", protocol_version, signing_public_key, agreement_public_key, nonce)`. `enrollment_id` is the SHA-256 hash of those bytes. The app MUST also offer the same content as text, for a device without a camera. The new device then also shows a 20-digit request code.
+3. The person scans the code with the approver, which MUST be unlocked and have the status Current. The approver runs the [key check](#key-check) on the signing key. If the content arrived as text, the person MUST type the request code from the new device's screen into the approver, and the approver MUST stop if it does not match the text.
 4. The approver asks the person to confirm, in words that say the new device will be able to read the whole vault. The app MUST NOT start this step from a link, a notification, or a server message.
 5. The approver appends a `device_add` operation. Its key packages let the new device read every epoch in the log.
 6. After the commit, the approver sends an enrollment reply to `PUT /v1/vaults/{vault_id}/enrollments/{enrollment_id}`. The reply is encrypted to the new device's key-agreement key. It holds the server origin, `vault_id`, the hash of `genesis`, and the head at the `device_add` operation.
 7. The new device fetches the reply from `GET /v1/enrollments/{enrollment_id}`, from the server origin that the person typed. This request needs no session.
 8. The approver shows a 20-digit code. The person **types it into the new device**. Both sides compute it as the first 16 bytes of `SHA-256(enc("enrollment-code", QR content, reply content))`, read as a big-endian integer, modulo 10^20.
-9. If the code matches, the new device starts a session and fetches the log from `seq` 1. It verifies that the log contains the `genesis` and the head from the reply, and that the operation at that head is its own `device_add`. It then opens its key packages and publishes a head statement.
+9. If the code matches, the new device starts a session and fetches the log from `seq` 1. It verifies that the log contains the `genesis` and the head from the reply, and that the operation at that head is its own `device_add`. It then opens every key package and publishes a head statement. If one does not open, enrollment fails.
 
 The code in step 8 proves to the new device that it joined the right vault. Without it, a hostile server could offer a vault of its own and collect whatever the person saves there. The person types the code because a "do they match?" button is easy to press without looking.
 
-- The new device MUST NOT show the expected code, MUST NOT store user data in the vault before the code matches, and MUST erase its new keys after three wrong attempts or 10 minutes.
+- The request code is computed like the code in step 8, from `enc("enrollment-request-code", QR content)`. It protects the text on its way to the approver. Without it, someone who changes the text gets the vault keys in step 5, before the check in step 8.
+- The new device MUST NOT show the code that it expects in step 8, MUST NOT store user data in the vault before the code matches, and MUST erase its new keys after three wrong attempts or 10 minutes.
 - If enrollment fails after step 5, the approver MUST offer to revoke the new device.
 - The server MUST accept one reply for each `enrollment_id`, limit it to 16 KiB, delete it after 10 minutes, and return the same `404` for unknown and expired IDs.
 
@@ -519,14 +533,16 @@ Revocation is one `epoch_change` operation. It removes the devices and replaces 
 1. The revoking device fetches, verifies, and merges the current log.
 2. It generates a new random vault key. It MUST NOT derive this key from an earlier key or from the account key.
 3. It appends `epoch_change` with the revoked device IDs and one key package for each remaining member.
-4. If the append fails with `head_mismatch`, it starts again at step 1. A device that was added in the meantime then gets a key package too.
+4. If the append fails with `head_mismatch`, it starts again at step 1. If the member list changed, it MUST stop and ask the user again. It MUST NOT send the new key to a device that the user has not seen in this step.
+
+Before step 3, the client MUST list every member that a revoked device added, directly or through other devices, and MUST select those members for revocation by default. A stolen device could otherwise add a second one and keep its access.
 
 After the operation:
 
 - Every later operation by a revoked device is invalid. Clients and servers MUST reject it.
 - Every `data` operation MUST use the new epoch. A client with unsent changes encrypts them again before it sends them.
 - New item versions MUST use item keys that the revoked device never held.
-- The client MUST tell the user to change the passwords that the lost device could read. Rotation protects only later data. It cannot take back what a device already has.
+- The client MUST tell the user to change the passwords that the lost device could read. Rotation protects only later data. It cannot take back what a device already has. The warning MUST include every change that a client sent before it learned of the revocation, because the server may have kept a rejected request that uses the old key.
 - The client SHOULD show the revocation on every other device, with the name of the device that did it.
 
 A client MAY append `epoch_change` with no revoked devices to rotate the key alone. A device MUST NOT revoke itself, because it would know the new key. Another device has to remove it.
@@ -549,7 +565,7 @@ The payload of a `data` operation is one encrypted change set. It holds one or m
 | `item_id` | 16 random bytes | The item |
 | `timestamp` | wall time and counter | See [Timestamps](#timestamps) |
 | `parents` | sorted list of `change_id` | The versions that this one replaces |
-| `body` | item content or `deleted` | The complete new state of the item |
+| `body` | item content, `deleted`, or `omitted` | The complete new state of the item. `omitted` is allowed only for a replaced version that a client copies into a [new log](#what-the-client-does). |
 
 The author is the `device_id` in the operation header. An ordinary edit has one parent, the version that the user edited. A new item has none.
 
@@ -566,10 +582,10 @@ A client MUST NOT reject or reorder a version because of its timestamp. Devices 
 
 ### Merge rules
 
-For each item, the client keeps the set of **current versions**: those that no other version names as a parent. The client processes versions in log order:
+For each item, the client keeps the set of **current versions**: those that no later version replaced. The client processes versions in log order:
 
-- **M1.** Skip a version if its `change_id` was already processed, or if a parent was not processed earlier for the same `item_id`.
-- **M2.** Remove the version's parents from the item's current versions. Then add the version.
+- **M1.** Skip a version if its `change_id` was already processed.
+- **M2.** Remove from the item's current versions every parent that was processed earlier for the same `item_id`. Ignore every other parent. Then add the version. A missing parent MUST NOT cause a version to be skipped.
 - **M3.** If at least one current version has content, the item exists. The displayed version is the greatest of those by `(timestamp, device_id, change_id)`, where the IDs compare as unsigned bytes.
 - **M4.** If every current version is `deleted`, the item is deleted.
 - **M5.** If an item has more than one current version, it is in conflict. The client MUST keep all of them, MUST tell the user, and MUST let the user see each one.
@@ -585,11 +601,16 @@ The rules have these results:
 | Two devices delete the same item | The item is deleted, with no conflict to show. |
 | A user edits an item that is in conflict | Only the edited version is replaced. The other versions stay until the user resolves them. |
 
-M5 does not apply when all current versions are `deleted`.
+M5 does not apply when all current versions are `deleted`. A current version that is `omitted` has no content to show, so the client MUST report it as missing data and MUST NOT treat it as a deletion.
 
 These rules guarantee that no edit disappears without a notice. They do not decide what the conflict screen looks like, or whether it helps to merge single fields. Those choices are open as V3, and each one can be built on these rules. Resolving a conflict is an ordinary edit with more than one parent.
 
 A client MAY delete the content of replaced versions. It MUST keep their `change_id` and `parents`.
+
+Two more rules keep all devices equal:
+
+- The client MUST merge its own operations from the verified log, by the same steps as operations from other devices. Its unsent changes are applied on top.
+- `parents` MUST name only versions that are in the verified log or earlier in the outbox. If a version cannot be sent, for example because it is too large, the client removes it from the outbox when the user edits the item again. The new version then takes over the parents of the removed one.
 
 ### Payloads that do not decrypt
 
@@ -597,7 +618,9 @@ A member with a bug can append an operation with a valid signature whose payload
 
 - The client MUST skip the whole change set, continue with the next operation, and tell the user which device wrote it.
 - The client MUST NOT enter the frozen state, because one faulty device would then stop sync for all of them.
-- If the client has no vault key for the epoch, that is a local fault. It MUST stop before this operation and report it, not skip it.
+- If the client has no usable vault key for the epoch, it MUST NOT skip the change set. It keeps the encrypted payload, continues to verify the log, and enters the status Incomplete. It MUST NOT append.
+
+A missing key means that another member wrote a bad key package. Log validity cannot detect this, because only the recipient can open the package. To repair it, another member revokes the affected device and enrolls it again with new keys. A `device_add` has a package for every epoch, so the device can then read the payloads that it kept. Its unsent changes stay in its outbox.
 
 ## Metadata
 
@@ -608,6 +631,8 @@ The server and its hosting provider can see everything in this table.
 | Vault ID, device IDs, enrollment IDs | Routing and access | Random values or hashes of random keys. No name, email address, or device name. |
 | Device public keys, and which device added or revoked which | Access control | None. The server enforces the device list. |
 | Which vaults share a device | A device uses one signing key | None. IP addresses show the same link. |
+| Author of each operation | Checks membership | None |
+| `issued_at` in head statements | Shows when a device was last seen | Rounded down to a full hour |
 | Kind, `seq`, and epoch of each operation | Ordering and access | `data` hides whether it is an edit, a deletion, or a conflict resolution, and how many items it holds. |
 | Payload size | Storage | [Padding](#padding) to five sizes |
 | Time of each request and operation | Cannot be avoided | A random delay before upload |
@@ -691,7 +716,7 @@ These values were read on 2026-12-30. The conformance suite and the adapter docu
 
 An append of 16 operations of 64 KiB, twice the allowed total, took 1.8 ms of CPU in Node on an Apple M4 Max. That covers JSON, base64url, SHA-256, and Ed25519, and it excludes storage. Cloudflare's hardware is different, so this result does not prove that the limits fit. Someone MUST measure the largest append on a deployed Workers Free project before version 1 is final.
 
-The key check needs curve arithmetic that WebCrypto does not offer. One check took 1.2 to 1.5 ms in a new Node process on the same computer. It runs only for `genesis` and `device_add`, and a batch MUST NOT contain more than one `device_add`.
+The key check needs curve arithmetic that WebCrypto does not offer. One check took 1.2 to 1.5 ms in a new Node process on the same computer. It runs for `genesis`, `device_add`, and a new session. A server MAY remember that a `device_id` passed. A batch MUST NOT contain more than one `device_add`.
 
 ## Conformance suite
 
@@ -724,7 +749,7 @@ A scripted server attacks the real client. Each scenario states the status that 
 | --- | --- | --- |
 | HS-01 | Returns a shorter log than before | Frozen, rollback |
 | HS-02 | Returns a different operation at a known `seq` | Frozen, fork |
-| HS-03 | Shows two clients different branches, then delivers one client's statement to the other | Frozen, fork |
+| HS-03 | Shows two clients different branches, then delivers one client's statements to the other, always the newest one | Incomplete at first. Frozen, fork, when the log reaches the `seq` of a stored statement. |
 | HS-04 | Shows two clients different branches and hides everything | Current on both, with an old "last seen". The direct comparison shows the fork. |
 | HS-05 | Hides new operations but delivers a statement about them | Incomplete |
 | HS-06 | Reorders, repeats, or drops an operation in the middle | Frozen |
@@ -735,10 +760,11 @@ A scripted server attacks the real client. Each scenario states the status that 
 | HS-11 | Says `409` with an invented head | No change to the verified state |
 | HS-12 | Says `device_revoked` to a member | No data is deleted |
 | HS-13 | Passes on a challenge from another server | The other server rejects the signature |
-| HS-14 | Replaces a key or the reply during enrollment | The code does not match, and enrollment stops |
+| HS-14 | Replaces the reply during enrollment, or an attacker changes the enrollment text | A code does not match, and enrollment stops. With changed text, no `device_add` is sent. |
 | HS-15 | Offers only an older protocol version | The client refuses |
 | HS-16 | Sends endless bodies, deep JSON, or no answer | A bounded error, and the app stays usable |
-| HS-17 | Is restored from a backup | Frozen, then repaired by sending the operations again |
+| HS-17 | Is restored from a backup | Frozen. One client sends the operations again, and the others resume. |
+| HS-18 | Is honest and has a log of several pages, or answers late | Current |
 
 ### Keep the tests honest
 
@@ -753,11 +779,11 @@ The model has at least three devices, one of which can be revoked. It has one ho
 | ID | Invariant |
 | --- | --- |
 | INV-1 | **No accepted rollback.** The verified log of a device only grows. Each earlier value is a prefix of each later value. |
-| INV-2 | **Fork detected.** If two devices have verified logs where neither is a prefix of the other, and one receives an operation or statement that commits to the other's branch, it freezes before it accepts anything else. |
-| INV-3 | **Forks never join.** After two devices diverge, no operation by one is ever in the verified log of the other. |
-| INV-4 | **Convergence.** Two devices with the same verified log and an empty outbox have the same current versions, displayed versions, members, and epoch. |
+| INV-2 | **Fork detected.** If two devices have verified logs where neither is a prefix of the other, and one receives an operation or statement that commits to the other's branch, it freezes at the latest when its own log reaches that `seq`. |
+| INV-3 | **Forks never join.** After the verified logs of two devices diverge, no operation that one of them signs from then on enters the verified log of the other. |
+| INV-4 | **Convergence.** Two devices with the same verified log, an empty outbox, and a key for every epoch have the same current versions, displayed versions, members, and epoch. |
 | INV-5 | **Order independence.** The merge gives the same result for every order of the versions in which parents come first. |
-| INV-6 | **No silent loss.** Every version in a verified log is current or was replaced by a version that names it as a parent. |
+| INV-6 | **No silent loss.** Every readable version in a verified log is current or was replaced by a later version that names it as a parent. |
 | INV-7 | **A deletion never hides an edit.** If a version with content is current, the item is displayed. |
 | INV-8 | **Authentic operations.** Every operation in a verified log was signed by a device that was a member at that point. |
 | INV-9 | **Revocation is final.** After an `epoch_change` that revokes a device, no operation by that device is in any verified log that contains it. |
@@ -777,11 +803,11 @@ With an honest server, fair scheduling, and an end to new edits, every member re
 
 - The model MUST include runs in which each invariant is broken on purpose, by removing one rule at a time.
 - The model MUST include HS-04 as a reachable state, to document the limit of fork detection.
-- The model does not cover the code, cryptography, metadata, or enrollment. `docs/threat-model.md` assigns enrollment and key secrecy to a protocol verifier such as ProVerif or Tamarin.
+- The model does not cover the code, cryptography, metadata, or enrollment. The [threat model](../threat-model.md#how-to-check-these-properties) assigns enrollment and key secrecy to a protocol verifier such as ProVerif or Tamarin.
 
 ## Open questions
 
-Only Guilherme can close these. The IDs `V`, `S`, and `P` refer to the [project goals](../project-goals.md#open-questions-for-guilherme).
+Only Guilherme can close these. The IDs `V`, `S`, and `P` refer to the [project goals](../project-goals.md#open-questions-for-guilherme), and `TM` refers to the [threat model](../threat-model.md#open-questions). This page also proposes answers to TM2, TM3, TM5, TM7, and TM9. They are proposals until Guilherme accepts them.
 
 | ID | Question | What this page does until then |
 | --- | --- | --- |
@@ -790,10 +816,11 @@ Only Guilherme can close these. The IDs `V`, `S`, and `P` refer to the [project 
 | SY-3 | What does the user see when two devices edited one item offline (V3)? | Every version is kept, and one is displayed by a fixed rule. The screen and field-level merging are open. |
 | SY-4 | Should an edit win over a deletion that happened at the same time? | Yes, because the other choice can lose data. |
 | SY-5 | Which cryptographic library does the app use (S2)? | The Ed25519 rule works with both BLOOD options. The wrapper is different for each. |
-| SY-6 | May every enrolled device add and revoke devices (P2)? | Yes. A thief with an unlocked device can therefore revoke the others. Roles would need a new operation field. |
-| SY-7 | Is typing a 20-digit code during enrollment acceptable, and how do desktops without a camera enroll (P7)? | The code is required, and the QR content is also available as text. |
+| SY-6 | May every enrolled device add and revoke devices (P2)? | Yes. A thief with an unlocked device can therefore add devices and revoke the others. Roles would need a new operation field. |
+| SY-7 | Is typing a 20-digit code during enrollment acceptable, and how do desktops without a camera enroll (P7)? | The code is required. The QR content is also available as text, with a second code to type. |
 | SY-8 | Are the padding sizes and the upload delay worth their cost? | Both apply as written. |
-| SY-9 | Does the threat model (S1) accept that a fork can stay hidden until two devices compare codes? | The limit is stated, and the app shows when each device was last seen. |
+| SY-9 | What should the app do after it detects a rollback or a fork (TM8)? | It freezes sync, keeps local editing, and offers the three ways to continue. |
+| SY-10 | Should the Secret Key or the account key change after a device is revoked (TM1)? | This page replaces only the vault key and requires VF-4. `docs/specs/vault-format.md` must say what else changes. |
 
 Version 1 leaves out these features on purpose: log compaction, vault deletion through the API, file attachments, sharing between people, and push notifications. Until compaction exists, deleted and replaced ciphertext stays on the server. The payload hash in the header lets a later version remove old payloads without breaking the chain.
 
@@ -804,6 +831,7 @@ The facts below support the [Ed25519 rule](#ed25519-verification-rule), the D1 w
 - **Measured: native verifiers disagree.** An independent RFC 8032 implementation generated 45 vectors that cover ED-03 to ED-13 and most of ED-01, ED-02, and ED-15. They ran in Node 26.8.1 (OpenSSL 3.5.7), Bun 1.4.2, Deno 2.7.14, `workerd` 2026-12-27 with the flag on and off, and BLOOD 0.0.28 `std.crypto`. The [platform table](#how-to-implement-the-rule-on-each-platform) lists the differences.
 - **Measured: the rule removes the disagreement.** With the wrapper, all of these runtimes gave the expected result on all 45 vectors.
 - **Measured: the D1 warning is real.** In SQLite, an unconditional insert followed by a conditional `UPDATE` left an orphan row, and the next valid append failed. The conditional insert did not. This ran in Node's SQLite, not in D1.
-- **Measured: the merge rules hold in simulation.** 4,000 random runs with three devices, wrong clocks, and lost replies found no divergence, lost edit, or false alarm. Versions of the rules without compare-and-swap, with last-writer-wins, and with deletions that win by time all failed. The simulation did not cover revocation, crashes, or head statements.
+- **Measured: the merge rules hold in simulation.** 4,000 random runs with three devices, wrong clocks, and lost replies found no divergence, lost edit, or false alarm. Versions of the rules without compare-and-swap, with last-writer-wins, and with deletions that win by time all failed. These runs did not cover revocation, crashes, or head statements.
+- **Measured: a review broke the first draft, and the corrected rules resist the same attacks.** A second model covers missing parents, parent cycles, logs of several pages, late replies, a fork hidden behind newer statements, and the repair of a restored server. All scenarios pass. Five variants, each with one rule removed, fail. Enrollment, revocation races, and bad key packages were corrected in the text but not modeled again.
 - **Sourced: `webcrypto_ed25519_spec_verify`.** The name, date, and effect come from the [Cloudflare documentation](https://developers.cloudflare.com/workers/configuration/compatibility-flags/#ed25519-cryptosubtleverify-returns-false-for-small-order-points-and-wrong-length-signatures) and the [`workerd` source](https://github.com/cloudflare/workerd/blob/main/src/workerd/io/compatibility-date.capnp).
 - **Not tested.** `crypto.awslc` in BLOOD, deployed Cloudflare Workers, deployed Vercel Functions, and real D1.
