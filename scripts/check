@@ -129,9 +129,9 @@ blood_toolchain() {
 # PLACEHOLDER for blood check, blood lint, blood test and blood build.
 blood_build_placeholder() {
   local files
-  files=$(git ls-files '*.blood')
+  files=$(git ls-files '*.blood' ':!crypto/')
   [ -z "$files" ] || fail "BLOOD code is tracked but not built. Replace this placeholder in scripts/check with the real blood check, lint, test and build."
-  echo "No .blood files are tracked yet, so there is nothing to build or test."
+  echo "No .blood files outside crypto/ are tracked yet, so there is nothing else to build or test."
 }
 
 failed=0
@@ -159,6 +159,7 @@ run "Secret scan" secret_scan
 run "Markdown links" markdown_links
 run "BLOOD $blood_version" blood_toolchain
 run "BLOOD build and tests (placeholder)" blood_build_placeholder
+run "Crypto vectors" scripts/checks/crypto-vectors
 
 echo "scripts/check at $commit on $host"
 echo

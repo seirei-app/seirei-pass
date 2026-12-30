@@ -1,0 +1,82 @@
+/// The cryptographic primitives that Seirei Pass needs and BLOOD's `crypto.awslc` lacks.
+///
+/// Callers depend on the `Primitives` service, not on AWS-LC, so another provider can replace
+/// the `AwsLc` layer.
+namespace seirei.crypto
+
+/// Why an operation failed. Variants carry no data, so an error cannot leak a secret.
+@derive(Copy, std.Eq, std.Hash, std.Show)
+pub enum Error {
+    /// An input or output has a length that the algorithm does not accept.
+    InvalidLength,
+    /// The X25519 result is all zero, because the peer sent a point of small order.
+    AllZeroSharedSecret,
+    /// The sealed bytes are shorter than a tag, or the tag does not match.
+    AuthFailed,
+    /// The provider failed for a reason that valid input cannot cause, such as no memory.
+    Backend,
+}
+
+/// The primitives. There is no default layer, so each program names its provider.
+///
+/// Secret inputs are slices, so `std.crypto.Secret.expose_bytes` can pass them without a copy.
+/// Secrets of a fixed size go to a buffer that the caller owns and must wipe. If such an
+/// operation fails, the whole buffer is zero.
+pub shareable service Primitives {
+    /// Returns the SHA-256 hash of `data` (FIPS 180-4).
+    fn sha256(data: [u8]) -> [u8; 32]
+
+    /// Returns whether `a` and `b` hold the same bytes.
+    ///
+    /// The time does not depend on where the bytes differ. It does depend on the lengths, which
+    /// are not secret: unequal lengths return `false` at once.
+    fn constant_time_equal(a: [u8], b: [u8]) -> bool
+
+    /// Writes HKDF-Extract with SHA-256 (RFC 5869, section 2.2) to `prk`.
+    ///
+    /// Fails with `InvalidLength` unless `prk` is 32 bytes.
+    fn hkdf_sha256_extract(salt: [u8], ikm: [u8], mut prk: [u8]) fails { Error }
+
+    /// Fills `okm` with HKDF-Expand with SHA-256 (RFC 5869, section 2.3).
+    ///
+    /// Fails with `InvalidLength` unless `prk` is 32 bytes and `okm` is 1 to 8160 bytes.
+    fn hkdf_sha256_expand(prk: [u8], info: [u8], mut okm: [u8]) fails { Error }
+
+    /// Returns the X25519 public key of `private_key` (RFC 7748, section 6.1).
+    ///
+    /// Fails with `InvalidLength` unless `private_key` is 32 bytes.
+    fn x25519_public_key(private_key: [u8]) -> [u8; 32] fails { Error }
+
+    /// Writes the X25519 shared secret (RFC 7748, section 6.1) to `shared`.
+    ///
+    /// Fails with `InvalidLength` unless `private_key` and `shared` are 32 bytes, and with
+    /// `AllZeroSharedSecret` if the result is all zero.
+    fn x25519_shared_secret(
+        private_key: [u8],
+        peer_public_key: [u8; 32],
+        mut shared: [u8],
+    ) fails { Error }
+
+    /// Returns the XChaCha20-Poly1305 ciphertext of `plain`, followed by the 16-byte tag.
+    ///
+    /// Never use a `nonce` twice with the same `key`. Fails with `InvalidLength` unless `key` is
+    /// 32 bytes, or if `plain` is 2^38 - 64 bytes or longer.
+    fn xchacha20_poly1305_seal(
+        key: [u8],
+        nonce: [u8; 24],
+        aad: [u8],
+        plain: [u8],
+    ) -> Vec<u8> fails { Error }
+
+    /// Returns the plaintext of `sealed`, which is a ciphertext followed by its 16-byte tag.
+    ///
+    /// Fails with `AuthFailed` if `sealed` is shorter than a tag or the tag does not match, and
+    /// never returns plaintext that is not authenticated. Fails with `InvalidLength` unless `key`
+    /// is 32 bytes, or if the ciphertext is 2^38 - 64 bytes or longer.
+    fn xchacha20_poly1305_open(
+        key: [u8],
+        nonce: [u8; 24],
+        aad: [u8],
+        sealed: [u8],
+    ) -> Vec<u8> fails { Error }
+}

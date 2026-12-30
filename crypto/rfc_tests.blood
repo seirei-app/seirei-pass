@@ -1,0 +1,307 @@
+/// Known answers from the RFCs, and the edge cases that `Primitives` documents.
+namespace seirei.crypto
+
+priv fn hex(s: str) -> Vec<u8> {
+    std.enc.hex_decode_vec(s) ?? {
+        assert false
+        []
+    }
+}
+
+priv fn hex_32(s: str) -> [u8; 32] {
+    let out: [u8; 32] = [0u8; 32]
+    assert std.slice.copy_bytes(mut out, hex(s)) == 32 && s.len() == 64
+    out
+}
+
+priv fn hex_24(s: str) -> [u8; 24] {
+    let out: [u8; 24] = [0u8; 24]
+    assert std.slice.copy_bytes(mut out, hex(s)) == 24 && s.len() == 48
+    out
+}
+
+priv fn is_zero(bytes: [u8]) -> bool {
+    for b in bytes { if b != 0 { return false } }
+    true
+}
+
+test "SHA-256 matches FIPS 180-4 and RFC 6234, section 8.5" {
+    let test_4 = Vec.new<u8>()
+    for _ in 0..80 { std.Vec.push_bytes(mut test_4, b"01234567") }
+    let cases: Vec<(Vec<u8>, str)> = [
+        ([], "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+        // The RFC calls these TEST1, TEST2_1, TEST3, TEST4, test 6, TEST8_256, and TEST10_256.
+        (b"abc".to_vec(), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
+        (
+            b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq".to_vec(),
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+        ),
+        (Vec.filled(1_000_000, 0x61u8), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"),
+        (move test_4, "594847328451bdfa85056225462cc1d867d877fb388df0ce35f25ab5562bfbb5"),
+        ([0x19u8], "68aa2e2ee5dff96e3355e6c7ee373e3d6a4e17f75f9518d843709c0c9bc3e3d4"),
+        (hex("e3d72570dcdd787ce3887ab2cd684652"), "175ee69b02ba9b58e2b0a5fd13819cea573f3940a94f825128cf4209beabb4e8"),
+        (
+            hex("8326754e2277372f4fc12b20527afef04d8a056971b11ad57123a7c137760000d7bef6f3c1f7a9083aa39d810db310777dab8b1e7f02b84a26c773325f8b2374de7a4b5a58cb5c5cf35bcee6fb946e5bd694fa593a8beb3f9d6592ecedaa66ca82a29d0c51bcf9336230e5d784e4c0a43f8d79a30a165cbabe452b774b9c7109a97d138f129228966f6c0adc106aad5a9fdd30825769b2c671af6759df28eb393d54d6"),
+            "97dbca7df46d62c8a422c941dd7e835b8ad3361763f7e9b2d95f4f0da6e1ccbc",
+        ),
+    ]
+    provide { std.sys.SystemStdio, Sys, AwsLc } {
+        for (data, want) in cases { assert std.enc.hex_str(Primitives.sha256(data)) == want }
+        std.sys.Stdio.eprintln("SHA-256: ${cases.len()} known answers match")
+    }
+}
+
+test "SHA-256 agrees with std.crypto for every length from 0 to 256" {
+    let data: [u8; 256] = [0u8; 256]
+    for i in 0u64..256 { data[i] = (i * 7 & 0xff).to_u8() }
+    provide { std.sys.SystemStdio, Sys, AwsLc } {
+        let compared: u64 = 0
+        for len in 0u64..=256 {
+            assert Primitives.sha256(data[0..len]) == std.crypto.sha256(data[0..len])
+            compared += 1
+        }
+        std.sys.Stdio.eprintln("SHA-256: $compared lengths agree with std.crypto")
+    }
+}
+
+test "constant_time_equal finds a difference in every byte position and in the length" {
+    let a: [u8; 65] = [0x5au8; 65]
+    let flips: u64 = 0
+    provide { std.sys.SystemStdio, Sys, AwsLc } {
+        assert Primitives.constant_time_equal(b"", b"")
+        assert !Primitives.constant_time_equal(b"", b"\0")
+        assert !Primitives.constant_time_equal(b"\0", b"")
+        for len in 1u64..=65 {
+            assert Primitives.constant_time_equal(a[0..len], a[0..len].to_vec())
+            assert !Primitives.constant_time_equal(a[0..len], a[0..len - 1])
+            assert !Primitives.constant_time_equal(a[0..len - 1], a[0..len])
+            for i in 0u64..len {
+                for bit in [0x01u8, 0x80u8] {
+                    let b = a
+                    b[i] = b[i] ^ bit
+                    assert !Primitives.constant_time_equal(a[0..len], b[0..len])
+                    flips += 1
+                }
+            }
+        }
+        std.sys.Stdio.eprintln("constant_time_equal: $flips single-byte differences found")
+    }
+}
+
+test "HKDF-SHA-256 matches RFC 5869, appendix A.1 to A.3" {
+    let cases: Vec<(str, str, str, str, str)> = [
+        (
+            "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+            "000102030405060708090a0b0c",
+            "f0f1f2f3f4f5f6f7f8f9",
+            "077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5",
+            "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865",
+        ),
+        (
+            "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f",
+            "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+            "b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+            "06a6b88c5853361a06104c9ceb35b45cef760014904671014a193f40c15fc244",
+            "b11e398dc80327a1c8e7f78c596a49344f012eda2d4efad8a050cc4c19afa97c59045a99cac7827271cb41c65e590e09da3275600c2f09b8367793a9aca3db71cc30c58179ec3e87c14c01d5c1f3434f1d87",
+        ),
+        (
+            "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+            "",
+            "",
+            "19ef24a32c717b167f33a91d6f648bdf96596776afdb6377ac434c1c293ccb04",
+            "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8",
+        ),
+    ]
+    provide { Sys, AwsLc } {
+        for (ikm, salt, info, want_prk, want_okm) in cases {
+            let prk: [u8; 32] = [0u8; 32]
+            Primitives.hkdf_sha256_extract(hex(salt), hex(ikm), mut prk)?
+            assert std.enc.hex_str(prk) == want_prk
+            let okm = std.Vec.zeroed_u8(want_okm.len() / 2)
+            Primitives.hkdf_sha256_expand(prk, hex(info), mut okm)?
+            assert std.enc.hex_str(okm) == want_okm
+        }
+    }
+}
+
+test "HKDF-SHA-256 rejects wrong lengths and erases the output" {
+    let key: [u8; 33] = [0x0bu8; 33]
+    provide { Sys, AwsLc } {
+        for len in [0u64, 1, 31, 33, 64] {
+            let prk = Vec.filled(len, 0xffu8)
+            assert (try Primitives.hkdf_sha256_extract(b"salt", b"ikm", mut prk)) is .Err(.InvalidLength)
+            assert is_zero(prk)
+        }
+        for len in [0u64, 31, 33] {
+            let okm = Vec.filled(42, 0xffu8)
+            assert (try Primitives.hkdf_sha256_expand(key[0..len], b"info", mut okm)) is .Err(.InvalidLength)
+            assert is_zero(okm)
+        }
+        for len in [0u64, 8161] {
+            let okm = Vec.filled(len, 0xffu8)
+            assert (try Primitives.hkdf_sha256_expand(key[0..32], b"info", mut okm)) is .Err(.InvalidLength)
+            assert is_zero(okm)
+        }
+        let longest = std.Vec.zeroed_u8(8160)
+        Primitives.hkdf_sha256_expand(key[0..32], b"info", mut longest)?
+        assert longest == std.crypto.hkdf_sha256_expand(key[0..32], b"info", 8160)?
+    }
+}
+
+test "X25519 matches RFC 7748, section 5.2" {
+    provide { Sys, AwsLc } {
+        let out: [u8; 32] = [0u8; 32]
+        Primitives.x25519_shared_secret(
+            hex("a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4"),
+            hex_32("e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c"),
+            mut out,
+        )?
+        assert std.enc.hex_str(out) == "c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552"
+        Primitives.x25519_shared_secret(
+            hex("4b66e9d4d1b4673c5ad22691957d6af5c11b6421e0ea01d42ca4169e7918ba0d"),
+            hex_32("e5210f12786811d3f4b7959d0538ae2c31dbe7106fc03c3efc4cd549c715a493"),
+            mut out,
+        )?
+        assert std.enc.hex_str(out) == "95cbde9476e8907d7aade45cb4b873f88b595a68799fa152e6f8f7647aac7957"
+
+        let k = hex_32("0900000000000000000000000000000000000000000000000000000000000000")
+        let u = k
+        for i in 1u64..=1000 {
+            Primitives.x25519_shared_secret(k, u, mut out)?
+            u = k
+            k = out
+            if i == 1 {
+                assert std.enc.hex_str(k) == "422c8e7a6227d7bca1350b3e2bb7279f7897b87bb6854b783c60e80311ae3079"
+            }
+        }
+        assert std.enc.hex_str(k) == "684cf59ba83309552800ef566f2f4d3c1c3887c49360e3875f2eb94d99532c51"
+    }
+}
+
+test "X25519 matches RFC 7748, section 6.1" {
+    let alice = hex("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a")
+    let bob = hex("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb")
+    provide { Sys, AwsLc } {
+        let alice_public = Primitives.x25519_public_key(alice)?
+        let bob_public = Primitives.x25519_public_key(bob)?
+        assert std.enc.hex_str(alice_public) == "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a"
+        assert std.enc.hex_str(bob_public) == "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f"
+        let shared: [u8; 32] = [0u8; 32]
+        Primitives.x25519_shared_secret(alice, bob_public, mut shared)?
+        assert std.enc.hex_str(shared) == "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742"
+        std.mem.volatile_zero(mut shared)
+        Primitives.x25519_shared_secret(bob, alice_public, mut shared)?
+        assert std.enc.hex_str(shared) == "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742"
+    }
+}
+
+test "X25519 rejects points of small order and wrong lengths, and erases the output" {
+    let key: [u8; 33] = [0x77u8; 33]
+    // The points whose order divides 8, from https://cr.yp.to/ecdh.html#validate.
+    let small_order: Vec<str> = [
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0100000000000000000000000000000000000000000000000000000000000000",
+        "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800",
+        "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157",
+        "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    ]
+    provide { Sys, AwsLc } {
+        for point in small_order {
+            let shared: [u8; 32] = [0xffu8; 32]
+            assert (try Primitives.x25519_shared_secret(key[0..32], hex_32(point), mut shared)) is .Err(.AllZeroSharedSecret)
+            assert is_zero(shared)
+        }
+        let peer = Primitives.x25519_public_key(key[0..32])?
+        for len in [0u64, 31, 33] {
+            assert (try Primitives.x25519_public_key(key[0..len])) is .Err(.InvalidLength)
+            let shared: [u8; 32] = [0xffu8; 32]
+            assert (try Primitives.x25519_shared_secret(key[0..len], peer, mut shared)) is .Err(.InvalidLength)
+            assert is_zero(shared)
+            let wrong = Vec.filled(len, 0xffu8)
+            assert (try Primitives.x25519_shared_secret(key[0..32], peer, mut wrong)) is .Err(.InvalidLength)
+            assert is_zero(wrong)
+        }
+    }
+}
+
+priv const XCHACHA_KEY: str = "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+priv const XCHACHA_NONCE: str = "404142434445464748494a4b4c4d4e4f5051525354555657"
+priv const XCHACHA_AAD: str = "50515253c0c1c2c3c4c5c6c7"
+priv const XCHACHA_PLAIN: str = "4c616469657320616e642047656e746c656d656e206f662074686520636c617373206f66202739393a204966204920636f756c64206f6666657220796f75206f6e6c79206f6e652074697020666f7220746865206675747572652c2073756e73637265656e20776f756c642062652069742e"
+
+test "XChaCha20-Poly1305 matches draft-irtf-cfrg-xchacha-03 and libsodium" {
+    let cases: Vec<(str, str, str)> = [
+        // https://datatracker.ietf.org/doc/html/draft-irtf-cfrg-xchacha-03#appendix-A.3.1
+        (
+            XCHACHA_NONCE,
+            XCHACHA_AAD,
+            "bd6d179d3e83d43b9576579493c0e939572a1700252bfaccbed2902c21396cbb731c7f1b0b4aa6440bf3a82f4eda7e39ae64c6708c54c216cb96b72e1213b4522f8c9ba40db5d945b11b69b982c1bb9e3f3fac2bc369488f76b2383565d3fff921f9664c97637da9768812f615c68b13b52ec0875924c1c7987947deafd8780acf49",
+        ),
+        // https://github.com/jedisct1/libsodium/blob/1.0.20-RELEASE/test/default/aead_xchacha20poly1305.c
+        // and aead_xchacha20poly1305.exp in the same directory, with and without associated data.
+        (
+            "07000000404142434445464748494a4b4c4d4e4f50515253",
+            XCHACHA_AAD,
+            "f8ebea4875044066fc162a0604e171feecfb3d20425248563bcfd5a155dcc47bbda70b86e5ab9b55002bd1274c02db35321acd7af8b2e2d25015e136b7679458e9f43243bf719d639badb5feac03f80a19a96ef10cb1d15333a837b90946ba3854ee74da3f2585efc7e1e170e17e15e563e77601f4f85cafa8e5877614e143e68420",
+        ),
+        (
+            "07000000404142434445464748494a4b4c4d4e4f50515253",
+            "",
+            "f8ebea4875044066fc162a0604e171feecfb3d20425248563bcfd5a155dcc47bbda70b86e5ab9b55002bd1274c02db35321acd7af8b2e2d25015e136b7679458e9f43243bf719d639badb5feac03f80a19a96ef10cb1d15333a837b90946ba3854ee74da3f2585efc7e1e170e17e15e563e7e096e033d91b63f7ac92e9972e0d43e5",
+        ),
+    ]
+    let key = hex(XCHACHA_KEY)
+    let plain = hex(XCHACHA_PLAIN)
+    provide { Sys, AwsLc } {
+        for (nonce, aad, want) in cases {
+            let sealed = Primitives.xchacha20_poly1305_seal(key, hex_24(nonce), hex(aad), plain)?
+            assert std.enc.hex_str(sealed) == want
+            assert Primitives.xchacha20_poly1305_open(key, hex_24(nonce), hex(aad), sealed)? == plain
+        }
+    }
+}
+
+test "XChaCha20-Poly1305 rejects every changed byte, short input, and wrong key lengths" {
+    let key = hex(XCHACHA_KEY)
+    let nonce = hex_24(XCHACHA_NONCE)
+    let aad = hex(XCHACHA_AAD)
+    let plain = hex(XCHACHA_PLAIN)
+    provide { Sys, AwsLc } {
+        let sealed = Primitives.xchacha20_poly1305_seal(key, nonce, aad, plain)?
+        for i in 0u64..sealed.len() {
+            let bad = sealed.clone()
+            bad[i] = bad[i] ^ 1
+            assert (try Primitives.xchacha20_poly1305_open(key, nonce, aad, bad)) is .Err(.AuthFailed)
+        }
+        for i in 0u64..aad.len() {
+            let bad = aad.clone()
+            bad[i] = bad[i] ^ 1
+            assert (try Primitives.xchacha20_poly1305_open(key, nonce, bad, sealed)) is .Err(.AuthFailed)
+        }
+        for i in 0u64..24 {
+            let bad = nonce
+            bad[i] = bad[i] ^ 1
+            assert (try Primitives.xchacha20_poly1305_open(key, bad, aad, sealed)) is .Err(.AuthFailed)
+        }
+        for i in 0u64..32 {
+            let bad = key.clone()
+            bad[i] = bad[i] ^ 1
+            assert (try Primitives.xchacha20_poly1305_open(bad, nonce, aad, sealed)) is .Err(.AuthFailed)
+        }
+        for len in 0u64..sealed.len() {
+            assert (try Primitives.xchacha20_poly1305_open(key, nonce, aad, sealed.view_of()[0..len])) is .Err(.AuthFailed)
+        }
+        for len in [0u64, 16, 31, 33] {
+            let bad = Vec.filled(len, 0x80u8)
+            assert (try Primitives.xchacha20_poly1305_seal(bad, nonce, aad, plain)) is .Err(.InvalidLength)
+            assert (try Primitives.xchacha20_poly1305_open(bad, nonce, aad, sealed)) is .Err(.InvalidLength)
+        }
+        let tag = Primitives.xchacha20_poly1305_seal(key, nonce, aad, b"")?
+        assert tag.len() == 16
+        assert Primitives.xchacha20_poly1305_open(key, nonce, aad, tag)?.len() == 0
+        tag[15] = tag[15] ^ 1
+        assert (try Primitives.xchacha20_poly1305_open(key, nonce, aad, tag)) is .Err(.AuthFailed)
+    }
+}
