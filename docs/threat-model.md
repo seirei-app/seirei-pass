@@ -125,7 +125,7 @@ These goals assume that the cryptography is sound and that the device is not com
 - **G7. Revocation.** After a device learns of a revocation, the revoked device cannot read anything new that the device writes, even with the server's help.
 - **G8. Independence.** Losing the server never stops a person from opening or editing the vault on an enrolled device, or from restoring a backup file.
 - **G9. Safe failure.** When a check fails, the app stops that operation, keeps the last good state, and tells the person.
-- **G10. Visible device changes.** When a device accepts an operation from another device that adds or revokes a device, it tells the person. A server can delay or hide the operation, so this goal does not promise when.
+- **G10. Visible device changes.** When a device accepts an operation that adds or revokes a device, and it did not make that change itself, it tells the person. A server can delay or hide the operation, so this goal does not promise when.
 
 ## Non-goals
 
@@ -179,7 +179,7 @@ A self-host operator gets no more trust than any other server. Self-hosting chan
 | T18 | An attacker enrolls their own device. | An enrolled device approves the new one through a QR code. The approval must cover the new device's public keys, so that the server cannot replace them. The person must enter the master password for each approval, and every other enrolled device shows a notice (both decided). | A person can be tricked into approving an attacker's code, and then enters the password themselves. Only the app enforces the password, so malware that can use the device key can approve a device without it. The server can hide the notice. |
 | T19 | A revoked or stolen device keeps reading or writing. | Revocation removes the device from the signed device list and rotates the vault keys. It requires the master password, and every other enrolled device shows a notice (both decided). | The device keeps everything it had. Rotating only the vault keys is not enough, because the device may also have the account key and the item keys. See TM1. The server can delay the news of a revocation. Until another device learns of it, that device uses the old keys and accepts the revoked device's operations. Devices that know of the revocation list those that have not confirmed it. |
 | T20 | Someone replaces the local vault file with an older copy. | AEAD and signatures reject altered data. | The old copy is valid, so the app cannot detect this from the file alone. Sync can reveal it if the server is honest. |
-| T21 | The person loses every enrolled device. | The person restores a backup file with the Secret Key from the Emergency Kit and the master password, and then starts a new sync log (decided). Setup does not complete until the person proves that they saved the kit. | Changes after the last backup are lost. Without a backup file, the Secret Key, or the master password, the vault is lost for good, even if the server still has a copy. The lost devices stay members of the old log, because no device is left to revoke them. |
+| T21 | The person loses every enrolled device. | The person restores a backup file with the Secret Key from the Emergency Kit and the master password, and can then enroll to sync again (decided). The sync protocol does this with a new log. Setup does not complete until the person proves that they saved the kit. | Changes after the last backup are lost. Without a backup file, the Secret Key, or the master password, the vault is lost for good, even if the server still has a copy. The lost devices stay members of the old log, because no device is left to revoke them. |
 
 ### Recovery
 
@@ -248,7 +248,7 @@ The [design principles](design-principles.md#verify-beyond-example-tests-where-f
 | An attacker who controls the server and the network never learns a vault key, the master password, or the Secret Key. | ProVerif or Tamarin | G1 |
 | A device enrolls only after approval of that exact device. | ProVerif or Tamarin | G6 |
 | The app signs a device addition or revocation only after the person enters the master password for that change. | TLA+ for the rule, and ordinary tests for the app | G6 |
-| A device that accepts a device addition or revocation from another device stores a notice, also after a crash. | TLA+, and simulation tests with crashes | G10 |
+| A device that accepts a device addition or revocation that it did not make stores a notice, also after a crash. | TLA+, and simulation tests with crashes | G10 |
 | A revoked device that cooperates with the server cannot read data that a device writes after it learns of the revocation. | ProVerif or Tamarin | G7 |
 | The server's records and backup files do not let an attacker test a password guess without the Secret Key. | ProVerif or Tamarin | G1, G5 |
 | Both sides produce and accept the same bytes, including Ed25519 edge cases. | Shared test vectors | G2 |

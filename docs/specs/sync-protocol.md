@@ -37,7 +37,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 | Epoch | The period in which one vault key encrypts new data |
 | Item version | One saved state of one item, or its deletion |
 | Device change | A `device_add` operation, or an `epoch_change` operation that revokes at least one device |
-| Approval | One entry of the master password for one device change. See [Approval](#approval). |
+| Approval | One entry of the master password to add one device or to revoke a set of devices. See [Approval](#approval). |
 | Emergency Kit | The printable PDF with the Secret Key that the app makes during setup |
 | Backup file | An encrypted copy of the vaults that the app writes to a folder that the user chose. It is not a backup of the server or an old copy of the app's own files. |
 
@@ -56,7 +56,7 @@ This protocol is secure only if `docs/specs/vault-format.md` provides the follow
 - **VF-5.** The associated data of an encrypted change set covers the vault ID, the epoch, and the author's device ID. It does not cover `seq` or `prev_hash`, because a client signs a change set again when it loses a race.
 - **VF-6.** Local storage can commit new log entries, merged items, notices, and the sync state in one atomic write.
 - **VF-7.** A backup file opens only with both the Secret Key and the master password. An app detects any change to the file.
-- **VF-8.** A backup file holds no device private key, vault key, or sync state. A restore creates new vaults, each with a new `vault_id` and a new vault key, and new device keys.
+- **VF-8.** A backup file holds no device private key, vault key, or sync state. A restore creates new vaults, each with a new `vault_id` and a new vault key. On a device without an account, it also creates new device keys.
 - **VF-9.** An app can check the master password on the device at any time, without a server, even while the vault is unlocked.
 
 ## Roles and trust
@@ -498,7 +498,7 @@ The user has three ways to continue:
 
 - **Restore the server's log.** This is allowed only when the server's head is an ancestor of the verified head. After the user approves, the client appends the missing operations again, byte for byte. This repairs a server that was restored from a backup. A device that joined after the backup is not in the restored log, so an older member has to do it.
 - **Resume.** This is allowed only when a new fetch returns a log that extends the verified head and passes every check, including the checks against all stored statements and evidence. Other devices use it after one device restored the server's log.
-- **Start a new log.** The user picks one device. That device creates a new vault ID and a new `genesis`, then enrolls the other devices again. The app MUST NOT merge the branches of a fork without the user's decision. This choice leaves out every device that the user does not enroll again, so it needs an [approval](#approval) before the `genesis`, and each enrollment needs its own. A device that is left out gets no notice, because nothing in its log mentions the new one. The app MUST show which members of the old log have not joined the new one.
+- **Start a new log.** The user picks one device. That device creates a new vault ID, a new random vault key, and a new `genesis`, then enrolls the other devices again. The app MUST NOT merge the branches of a fork without the user's decision. This choice leaves out every device that the user does not enroll again, so it needs an [approval](#approval) before the `genesis`, and each enrollment needs its own. A device that is left out gets no notice, because nothing in its log mentions the new one. The app MUST list the members of the old log, and MUST say that each of them stops syncing until the user enrolls it again.
 
 A new log carries the complete version history. The first device appends every version that it knows, parents first, with the original `change_id`, `timestamp`, and `parents`. It MAY set the body of a replaced version to `omitted`. Another device then appends, in the same way, only the versions whose `change_id` is missing from the new log. Because replaced versions keep their IDs, an old version cannot come back as a conflict.
 
@@ -509,7 +509,7 @@ A server that shows two devices different histories, and never lets one see the 
 The client therefore MUST provide two aids:
 
 - **Last seen.** A list of devices with the `seq` and `issued_at` of the newest statement from each one.
-- **Direct comparison.** A screen that shows the device's signed head statement as a QR code, for the other device to scan. This compares the full hash, so the app SHOULD offer it first. For a device without a camera, the screen shows a 40-digit code: `SHA-256(enc("head-code", vault_id, seq, head_hash))`, read as a big-endian integer, modulo 10^40. It is longer than the enrollment codes because a hostile member could prepare both branches and search for two that share a code. If the devices are at different `seq` values, the one that is ahead shows the code for the lower `seq`.
+- **Direct comparison.** A screen that shows the device's signed head statement as a QR code, for the other device to scan. This compares the full hash, so the app SHOULD offer it first. For a device without a camera, the screen shows a 40-digit code: `SHA-256(enc("head-code", vault_id, seq, head_hash))`, read as a big-endian integer, modulo 10^40. It is longer than the enrollment codes because a hostile member could prepare both branches and search for two that share a code. If the devices are at different `seq` values, the one that is ahead shows the code for the lower `seq`. A match then proves only that the older parts are equal. The app on the device that is ahead MUST say that the other device is behind, and MUST name every device change that the other device has not seen.
 
 A device with no stored state has nothing to compare against. Enrollment gives it a verified starting point. A device whose own files came from an old copy, such as a disk image, accepts any valid extension of that copy, so it can miss a rollback to a later point. A device restored from a backup file starts a new log. [Recovery](#what-a-restored-device-cannot-detect) lists what it cannot detect.
 
@@ -519,14 +519,16 @@ Any member can add or revoke a device, and version 1 has no roles. Each device c
 
 ### Approval
 
-An approval is the master password, typed for one device change into the device that makes the change. An unlocked session is not an approval.
+An approval is the master password, typed into the device that makes the change, to add one device or to revoke a set of devices. An unlocked session is not an approval.
 
-- The client MUST first show the exact change: which device it adds, or which devices it revokes. Then it asks for the master password.
+- The client MUST first show the exact change: which device it adds or which devices it revokes, and in which vaults. Then it asks for the master password.
 - The client MUST NOT accept an unlocked session, an earlier entry of the password, a biometric check, or an operating system prompt instead.
 - The client checks the password on the device, as `docs/specs/vault-format.md` defines. It MUST NOT send the password, a value derived from it, or the result of the check to the server or to another device.
 - The client MUST NOT sign a device change before the check succeeds. After a wrong password or a cancelled prompt, it signs and sends nothing.
-- One approval covers one change. The client MUST keep the approval only in memory. It MUST discard the approval when the change commits, the user cancels, the app locks, or the app stops.
-- After `head_mismatch`, the client MAY sign the same change again under the same approval. An enrollment is the same change if it adds the same new device. A revocation is the same change if it revokes the same devices and leaves the same members. Any other change needs a new approval.
+- One approval covers only the change that the client showed. Each vault has its own log, so the change can need one operation in each listed vault. The client MUST show every listed vault in which the operation has not committed.
+- The client MUST keep the approval only in memory. It MUST discard the approval when the change commits in every listed vault, the user cancels, the app locks, or the app stops.
+- If the user cancels, the client MUST delete every signed operation of the change that it never sent. If it may have sent one, it MUST find out whether the operation committed. If it did, the client MUST tell the user, and MUST offer to revoke an added device.
+- After `head_mismatch`, the client MAY sign the same change again under the same approval. An enrollment is the same change if it adds the same new device. A revocation is the same change if it revokes the same devices and leaves the same members. Any other change needs a new approval. If the log now contains the change because another member made it, the client drops its own operation and tells the user.
 - The client MAY send stored signed bytes again without a new approval. This applies to a retry and to [restoring the server's log](#what-the-client-does).
 
 An `epoch_change` that revokes no device is not a device change. It needs no approval and causes no notice.
@@ -537,11 +539,12 @@ The approval is a rule for the app and not a part of [log validity](#log-validit
 
 The signed operation in the log is the notification. The server cannot forge one, because a member must sign it, but the server can delay or hide it.
 
-- When a device change by another member enters the verified log, the client MUST store one notice for it. It MUST do so in the same atomic write that advances the verified head.
+- When a device change that this client did not make itself enters the verified log, the client MUST store one notice for it. It MUST do so in the same atomic write that advances the verified head.
 - The client MUST show the notice as soon as the app is unlocked. It MUST keep showing the notice until the user dismisses it on that device, also after a restart. One device MUST NOT dismiss a notice for another.
 - The notice MUST say whether devices were added or revoked, which ones, and which device made the change. Members choose their own names, so two devices can have the same name. The notice MUST therefore let the user see the full `device_id`, and it MUST work when a name is missing.
 - An operation holds no time. The notice MAY show when this device learned of the change. It MUST NOT present that as the time of the change.
 - The notice SHOULD offer to revoke a device that the user does not recognize. That is a new device change with its own approval.
+- If the operation names this device as the author but this client did not make it, the notice MUST say that someone else may have this device's signing key.
 - The client MUST NOT create a notice from anything except a verified operation. An error code or an extra response field is only a claim.
 - A new device creates notices only for changes after its own `device_add`. It MUST show the current member list when enrollment ends.
 
@@ -549,12 +552,12 @@ The signed operation in the log is the notification. The server cannot forge one
 
 A device that is off, offline, or frozen gets no notices. An online device gets none if the server hides the change. It cannot tell a hidden change from no change.
 
-Until such a device learns of a revocation, it keeps the old member list. It accepts operations from the revoked device, and it encrypts new data with a key that the revoked device has. The hash chain limits how well the server can hide this: every later operation commits to the change, so the server must hide all of them too. The two devices are then on a fork, and the [limits above](#what-clients-cannot-detect) apply.
+Until such a device learns of a revocation, it keeps the old member list. It accepts operations from the revoked device, and it encrypts new data with a key that the revoked device has. The hash chain limits how well the server can hide this: every later operation commits to the change, so the server must hide all of them too. At first, the device is only behind. When it accepts an operation that is not on the other branch, the logs are a fork, and the [limits above](#what-clients-cannot-detect) apply.
 
 The client MUST therefore do the following:
 
 - **On each device that knows of the change**, list the members that have not confirmed it. A member confirms a change when it signs a head statement or an operation that commits to a verified log containing the change. The list MUST say that a missing confirmation can mean a device that is off or a server that hides something. After a revocation, it MUST also say that the revoked device may still read what an unconfirmed device sends.
-- **On every device**, show the [last seen](#what-clients-cannot-detect) list. A device that knows of the change signs only statements that commit to it. If the server delivers such a statement without the operations, the client reaches the status Incomplete. If the server hides the statements too, the last seen entry for that device gets old. That is the only sign on the device that missed the change.
+- **On every device**, show the [last seen](#what-clients-cannot-detect) list. A device that knows of the change signs only statements that commit to it. If the server delivers such a statement without the operations, the client reaches the status Incomplete, or Frozen if its own log already has another operation at that `seq`. If the server hides the statements too, the last seen entry for that device gets old. That is the only sign on the device that missed the change.
 - **On both**, offer the [direct comparison](#what-clients-cannot-detect), which does not depend on the server.
 
 A confirmation proves that the app on that device verified the change. It does not prove that a person read the notice. Whether the app should also warn after a fixed time is open as [SY-12](#open-questions).
@@ -878,8 +881,8 @@ A scripted server attacks the real client. Each scenario states the status that 
 | HS-16 | Sends endless bodies, deep JSON, or no answer | A bounded error, and the app stays usable |
 | HS-17 | Is restored from a backup | Frozen. One client sends the operations again, and the others resume. |
 | HS-18 | Is honest and has a log of several pages, or answers late | Current |
-| HS-19 | Hides a device change, and everything after it, from one client | Current on that client, with no notice and an old "last seen" for the author. The author's device lists that client as unconfirmed. The direct comparison shows the fork. |
-| HS-20 | Hides a device change but delivers a later head statement | Incomplete, with no notice until the operation arrives |
+| HS-19 | Hides a device change, and everything after it, from one client | Current on that client, with no notice and an old "last seen" for the author. The author's device lists that client as unconfirmed. The direct comparison shows that the client is behind and names the change, or shows the fork if the client accepted other operations. |
+| HS-20 | Hides a device change but delivers a later head statement | Incomplete, with no notice until the operation arrives. Frozen, fork, if the client's log already has another operation at that `seq`. |
 | HS-21 | Claims a device change in an error or an extra field, with no operation | No notice, and no change to the verified state |
 | HS-22 | Offers the old log, or claims about it, to a client that was restored from a backup file | No operation of the old log enters the new vault |
 
@@ -901,6 +904,10 @@ These scenarios test the client's own rules, with an honest server or none.
 | CL-10 | Restore with a wrong Secret Key, a wrong master password, or a changed file | An error, and nothing is imported |
 | CL-11 | A restored device turns on sync | New vault ID, `genesis`, and device ID. A lost device gets `404` for the new vault. |
 | CL-12 | Setup, approval, restore, and sync with planted secrets | No request contains the master password, the Secret Key, or a value derived from them |
+| CL-13 | The user cancels a device change that is signed but not sent, and then the network returns | The change is never sent |
+| CL-14 | Another member makes the same device change first | The client drops its own operation and does not report a bug |
+| CL-15 | The log contains a device change that names this device as the author, but this client did not make it | A notice that says that someone else may have the signing key |
+| CL-16 | A revocation covers two vaults, and the server refuses the operation for one | One prompt. The app shows the vault in which the device is still a member. |
 
 ### Keep the tests honest
 
@@ -928,15 +935,15 @@ The model has at least three devices. One can be revoked, and one more can be ad
 | INV-12 | **One winner.** With an honest server, at most one append commits for each head, and the log never forks. |
 | INV-13 | **No false alarm.** With an honest server that never loses data, no device freezes. |
 | INV-14 | **Outbox safety.** A user's change is in the outbox or in the verified log from the moment it is saved, unless the device is revoked or lost. |
-| INV-15 | **No unannounced device change.** If the verified log of a device contains a device change that another device signed after the first one joined, the first device has stored a notice for it. |
-| INV-16 | **Approved changes only.** Each device change that a correct device signs matches one approval for exactly that change. In one verified log, no approval matches two device changes. |
+| INV-15 | **No unannounced device change.** If the verified log of a device contains a device change from after that device joined, and the device did not make the change itself, the device has stored a notice for it. |
+| INV-16 | **Approved changes only.** Each device change that a correct device signs matches one approval for exactly that change. In one verified log, each approval matches at most one device change. |
 | INV-17 | **Recovery starts apart.** No operation of an old log is in the new log, and no device is a member of the new log unless its `genesis` or a `device_add` in it says so. |
 
 INV-3 depends on the signed `prev_hash`. INV-13 needs a separate run with an honest server. INV-15 says nothing about a change that the server hides.
 
 ### Liveness
 
-With an honest server, fair scheduling, and an end to new edits, every member reaches the same verified log and an empty outbox. By INV-15, it then has a notice for every device change that INV-15 covers. Nothing can be promised with a hostile server.
+With an honest server, fair scheduling, and an end to new edits, every member that is not lost reaches the same verified log and an empty outbox. By INV-15, it then also has its notices. Nothing can be promised with a hostile server.
 
 ### What the model must show and cannot show
 
@@ -951,7 +958,7 @@ Only Guilherme can close these. The IDs `V`, `S`, and `P` refer to the [project 
 | ID | Question | What this page does until then |
 | --- | --- | --- |
 | SY-1 | Does the first version include sync (V1), and will the project run a hosted server (V2)? | The protocol works in every case. A hosted server also needs quotas, abuse handling, and an account system, which are not designed. |
-| SY-2 | Answered in [issue #12](https://github.com/seirei-app/seirei-pass/issues/12). The person restores a backup file with the Emergency Kit and the master password, and then starts a new log. | See [Recovery](#recovery). |
+| SY-2 | Answered in [issue #12](https://github.com/seirei-app/seirei-pass/issues/12). The person restores a backup file with the Emergency Kit and the master password, and can then enroll to sync again. This page does that with a new log. | See [Recovery](#recovery). |
 | SY-3 | What does the user see when two devices edited one item offline (V3)? | Every version is kept, and one is displayed by a fixed rule. The screen and field-level merging are open. |
 | SY-4 | Should an edit win over a deletion that happened at the same time? | Yes, because the other choice can lose data. |
 | SY-5 | Which cryptographic library does the app use (S2)? | The Ed25519 rule works with both BLOOD options. The wrapper is different for each. |
@@ -975,6 +982,6 @@ The facts below support the [Ed25519 rule](#ed25519-verification-rule), the D1 w
 - **Measured: the D1 warning is real.** In SQLite, an unconditional insert followed by a conditional `UPDATE` left an orphan row, and the next valid append failed. The conditional insert did not. This ran in Node's SQLite, not in D1.
 - **Measured: the merge rules hold in simulation.** 4,000 random runs with three devices, wrong clocks, and lost replies found no divergence, lost edit, or false alarm. Versions of the rules without compare-and-swap, with last-writer-wins, and with deletions that win by time all failed. These runs did not cover revocation, crashes, or head statements.
 - **Measured: a review broke the first draft, and the corrected rules resist the same attacks.** A second model covers missing parents, parent cycles, logs of several pages, late replies, a fork hidden behind newer statements, and the repair of a restored server. All scenarios pass. Five variants, each with one rule removed, fail. Enrollment, revocation races, and bad key packages were corrected in the text but not modeled again.
-- **Measured: the approval and notice rules hold in a small search.** A script visited every state with two correct devices, one stolen member, up to three signed operations, and up to two approvals. It included crashes, lost replies, and a server that shows each device any valid branch. INV-15 and INV-16 held in all 287,871 states. A device that missed a revocation and then accepted an operation from the revoked device was reachable, as HS-19 describes. Three variants failed: no approval, an approval that covers any change, and a notice in a later write. The script did not cover restores, `epoch_change` without a revocation, or the enrollment messages.
+- **Measured: the approval and notice rules hold in a small search.** A script visited every state with two correct devices, one stolen member, up to three signed operations, and up to two approvals. It included crashes, lost replies, and a server that shows each device any valid branch. INV-15 and INV-16 held in all 287,871 states. A device that missed a revocation and then accepted an operation from the revoked device was reachable, as HS-19 describes. Three variants failed: no approval, an approval that covers any change, and a notice in a later write. The script did not cover restores, several vaults, a cancelled change, a stolen signing key, `epoch_change` without a revocation, or the enrollment messages.
 - **Sourced: `webcrypto_ed25519_spec_verify`.** The name, date, and effect come from the [Cloudflare documentation](https://developers.cloudflare.com/workers/configuration/compatibility-flags/#ed25519-cryptosubtleverify-returns-false-for-small-order-points-and-wrong-length-signatures) and the [`workerd` source](https://github.com/cloudflare/workerd/blob/main/src/workerd/io/compatibility-date.capnp).
 - **Not tested.** `crypto.awslc` in BLOOD, deployed Cloudflare Workers, deployed Vercel Functions, and real D1.
