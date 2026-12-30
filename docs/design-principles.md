@@ -21,6 +21,19 @@ In practice:
 - A deadline is not a reason to merge a change to cryptography, the vault format, or sync without its checks.
 - Secrets never appear in logs, error messages, crash reports, or test fixtures. Tests use generated data, never a real vault.
 
+## The app does not need a server or trust one with secrets
+
+The desktop app is local-first. Every feature except sync works on the device with no server. If the sync server is slow, offline, or gone, people can still open and edit their vaults.
+
+The optional sync server never sees plaintext or keys. The app encrypts vault data before the data leaves the device, and it never sends a key. If a feature needs the server to read vault data, do not build that feature.
+
+The app is written in BLOOD and the server is written in TypeScript, so they share no code. They share two things instead:
+
+- A written protocol specification says what each side sends and accepts.
+- Byte-level test vectors give exact inputs and the exact bytes that each side must produce or accept.
+
+Test both sides against the same vectors. If the two sides disagree about a byte, a test must fail before a vault is damaged. When you change the protocol, change the specification and the vectors in the same pull request.
+
 ## Shift left: turn rules into checks
 
 A rule in a document works only when someone remembers it. A check works every time. When you want to write a rule down, first look for the earliest place that can enforce it:
@@ -50,6 +63,7 @@ These rules are prose today because the repository has no tooling. Replace each 
 | --- | --- |
 | The repository contains no secrets, personal data, or real vault data. | Secret scan before each commit and in CI |
 | Secrets never reach logs or error messages. | A type that cannot be printed, if BLOOD allows one, or else a lint rule |
+| The app works with no server. | Test run in CI with the network disabled |
 | Relative links in the documentation resolve. | Link check in CI |
 
 ## Verify beyond example tests where failure costs most
@@ -66,7 +80,7 @@ These methods take time to build and maintain. Use them where a bug would harm p
 | --- | --- | --- |
 | Cryptography | Output matches published test vectors. Decryption rejects data that someone altered. A nonce is never reused with the same key when the algorithm forbids reuse. | Published test vectors, generated inputs, and formal verification of protocols and key handling |
 | Vault format | Reading a vault that the app wrote returns the same data. Malformed input produces an error and never a crash or partial data. A crash during a save leaves the old vault or the new vault, never a mixture. | Generated inputs and simulated disk faults |
-| Sync | Devices that receive the same changes reach the same state. No accepted edit disappears without a notice to the user. Repeating an interrupted sync is safe. | A model checker for the design and simulation testing for the code |
+| Sync | Devices that receive the same changes reach the same state. No accepted edit disappears without a notice to the user. Repeating an interrupted sync is safe. The server never receives plaintext or keys. | A model checker for the design, simulation testing for the code, and the shared test vectors for the protocol |
 
 The properties are starting points. The final list depends on a threat model and on designs that do not exist yet.
 

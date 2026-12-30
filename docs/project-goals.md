@@ -2,16 +2,32 @@
 
 ## Goal
 
-Seirei Pass is a desktop password manager that is intended to replace 1Password. It will be written entirely in BLOOD, a new language from Guilherme Quental.
+Seirei Pass is a desktop password manager that is intended to replace 1Password. The desktop app will be written entirely in [BLOOD](https://github.com/anomalyco/blood). An optional sync server will be written in TypeScript.
 
 The [design principles](design-principles.md) say how we build it. Security and correctness come before speed.
 
 ## What is decided
 
-- The product is a desktop app.
-- It is intended to replace 1Password.
-- All of its code will be written in BLOOD.
+[Pull request #2](https://github.com/seirei-app/seirei-pass/pull/2) records these decisions.
+
+### Desktop app
+
+- The product is a desktop app that is intended to replace 1Password.
+- The app is written entirely in BLOOD.
+- The app is local-first. It works fully on the device with no server.
+
+### Sync server
+
+- Sync is optional.
+- The sync server is written in TypeScript so that it runs on Cloudflare Workers, Vercel, and Docker. It is the only approved exception to BLOOD.
+- People can host the server themselves on popular providers.
+- The server is zero-knowledge, which here means that it never sees plaintext or keys.
+- The app and the server share a written protocol specification and byte-level test vectors. They do not share code.
+
+### Repository
+
 - The repository is public. It never contains secrets, credentials, personal data, or real vault data.
+- The MIT license is planned. A separate change will add the license file.
 
 Everything else is open, including which 1Password features the first version needs.
 
@@ -23,9 +39,9 @@ To close a question, replace it with the answer and a link to where Guilherme ga
 
 ### BLOOD
 
-- **B1.** Where are the language's specification and documentation? Can this public repository link to them?
+- **B1.** Answered. The [BLOOD repository](https://github.com/anomalyco/blood) is public and contains the documentation.
 - **B2.** How do contributors get the compiler, and which version should this project use?
-- **B3.** What does "written entirely in BLOOD" cover? Does it include build scripts, tests, verification models, and installers?
+- **B3.** Must the desktop app's build scripts, tests, verification models, and installers also be written in BLOOD?
 - **B4.** Can the app call operating system libraries or code in other languages? If it can, which uses are acceptable?
 - **B5.** What can the type system enforce? For example, can it prevent a secret from being printed or copied?
 - **B6.** What control does the language give over memory? Can the app erase a secret and know that no copy remains?
@@ -47,7 +63,7 @@ To close a question, replace it with the answer and a link to where Guilherme ga
 
 ### Security
 
-- **S1.** What is the threat model? For example, does it include malware on an unlocked computer, a stolen disk, or a hostile sync server?
+- **S1.** What is the threat model? For example, does it include malware on an unlocked computer, a stolen disk, or a sync server that withholds changes or returns old data?
 - **S2.** Where do cryptographic primitives come from? Is an audited implementation available to BLOOD code?
 - **S3.** How does a person unlock the vault, and what happens if they forget the secret that unlocks it?
 - **S4.** Who reviews the cryptography and the vault format before the app holds real passwords?
@@ -55,14 +71,14 @@ To close a question, replace it with the answer and a link to where Guilherme ga
 
 ### Vault and sync
 
-- **V1.** Does the first version sync between devices, or does it work on one device only?
-- **V2.** If it syncs, who runs the service that stores the data?
+- **V1.** Does the first version include sync, or does sync come later?
+- **V2.** Will the project also run a hosted sync server, or must people host their own?
 - **V3.** What should happen when two devices edit the same item while offline?
 - **V4.** Is the vault format a public, documented format that other tools can read?
 - **V5.** How do people back up and export their data?
 
 ### Project
 
-- **O1.** Which license applies? The repository has no license file.
+- **O1.** Answered. The MIT license is planned. See [the repository decisions](#repository).
 - **O2.** Does the project accept outside contributions?
 - **O3.** How are releases signed, distributed, and updated?

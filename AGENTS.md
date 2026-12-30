@@ -1,6 +1,8 @@
 # Agent guide
 
-Seirei Pass is a desktop password manager that will be written entirely in BLOOD. Read these documents before you change anything:
+Seirei Pass is a local-first desktop password manager. The desktop app is written entirely in [BLOOD](https://github.com/anomalyco/blood). The optional zero-knowledge sync server is written in TypeScript, and it never sees plaintext or keys. The app and the server share a written protocol specification and byte-level test vectors, not code.
+
+Read these documents before you change anything:
 
 - [Design principles](docs/design-principles.md): how to make engineering decisions here.
 - [Project goals](docs/project-goals.md): what is decided, and the open questions for Guilherme.
