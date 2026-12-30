@@ -1,0 +1,68 @@
+# Project goals
+
+## Goal
+
+Seirei Pass is a desktop password manager that is intended to replace 1Password. It will be written entirely in BLOOD, a new language from Guilherme Quental.
+
+The [design principles](design-principles.md) say how we build it. Security and correctness come before speed.
+
+## What is decided
+
+- The product is a desktop app.
+- It is intended to replace 1Password.
+- All of its code will be written in BLOOD.
+- The repository is public. It never contains secrets, credentials, personal data, or real vault data.
+
+Everything else is open, including which 1Password features the first version needs.
+
+## Open questions for Guilherme
+
+Only Guilherme can close these questions. Do not fill a gap with an assumption, and do not infer an answer from another language or product.
+
+To close a question, replace it with the answer and a link to where Guilherme gave it. If the answer depends on evidence, also add an entry to the [research log](empirical-research.md). Keep the other IDs unchanged so that links to them stay correct.
+
+### BLOOD
+
+- **B1.** Where are the language's specification and documentation? Can this public repository link to them?
+- **B2.** How do contributors get the compiler, and which version should this project use?
+- **B3.** What does "written entirely in BLOOD" cover? Does it include build scripts, tests, verification models, and installers?
+- **B4.** Can the app call operating system libraries or code in other languages? If it can, which uses are acceptable?
+- **B5.** What can the type system enforce? For example, can it prevent a secret from being printed or copied?
+- **B6.** What control does the language give over memory? Can the app erase a secret and know that no copy remains?
+- **B7.** Which lint, format, and test tools exist? Which ones must this project build?
+- **B8.** How does a project declare, pin, and review dependencies, if it can have any?
+- **B9.** Can formal verification or simulation testing run on BLOOD code directly, or only on a separate model of the design?
+- **B10.** Which operating systems and processor types can the compiler target?
+- **B11.** How does a BLOOD program draw a desktop interface and support assistive technology?
+
+### Product
+
+- **P1.** What must the app do before Guilherme can stop using 1Password?
+- **P2.** Who is the first version for: one person, a family, or a team?
+- **P3.** Which operating systems come first?
+- **P4.** Does the first version need browser autofill? If it does, how does that fit with an app written entirely in BLOOD?
+- **P5.** Which item types come first: passwords, passkeys, one-time codes, notes, or files?
+- **P6.** Must the app import data from 1Password? Which export format should it read?
+- **P7.** Are mobile apps, a web app, or a command-line tool out of scope?
+
+### Security
+
+- **S1.** What is the threat model? For example, does it include malware on an unlocked computer, a stolen disk, or a hostile sync server?
+- **S2.** Where do cryptographic primitives come from? Is an audited implementation available to BLOOD code?
+- **S3.** How does a person unlock the vault, and what happens if they forget the secret that unlocks it?
+- **S4.** Who reviews the cryptography and the vault format before the app holds real passwords?
+- **S5.** How should people report a vulnerability privately?
+
+### Vault and sync
+
+- **V1.** Does the first version sync between devices, or does it work on one device only?
+- **V2.** If it syncs, who runs the service that stores the data?
+- **V3.** What should happen when two devices edit the same item while offline?
+- **V4.** Is the vault format a public, documented format that other tools can read?
+- **V5.** How do people back up and export their data?
+
+### Project
+
+- **O1.** Which license applies? The repository has no license file.
+- **O2.** Does the project accept outside contributions?
+- **O3.** How are releases signed, distributed, and updated?

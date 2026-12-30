@@ -1,0 +1,91 @@
+# Design principles
+
+Seirei Pass holds people's passwords. A bug here can expose every account a person owns, or lock them out of all of them. These principles say how we build with that in mind.
+
+They are based on the engineering philosophy of Lauren Tan ([@poteto](https://x.com/poteto)). The wording and the application to this project are ours. [Sources](#sources) lists the public material we read.
+
+The project has no code and no automated checks yet. Everything below describes how to work once they exist. [Project goals](project-goals.md) lists what is still undecided.
+
+## Security and correctness come before speed
+
+When two goals conflict, use this order:
+
+1. Keep secrets confidential, and keep vault data intact.
+2. Behave correctly, including after a crash, a full disk, or an interrupted sync.
+3. Be fast, and ship soon.
+
+In practice:
+
+- If the app cannot confirm that an operation is safe, it stops and reports an error. It does not guess.
+- A faster design must keep every security and correctness property of the design it replaces. Record the evidence in the [research log](empirical-research.md).
+- A deadline is not a reason to merge a change to cryptography, the vault format, or sync without its checks.
+- Secrets never appear in logs, error messages, crash reports, or test fixtures. Tests use generated data, never a real vault.
+
+## Shift left: turn rules into checks
+
+A rule in a document works only when someone remembers it. A check works every time. When you want to write a rule down, first look for the earliest place that can enforce it:
+
+1. **Types.** Make the wrong program impossible to write.
+2. **Lint.** Reject a forbidden pattern before anything runs.
+3. **Tests.** Fail when the behavior is wrong.
+4. **Merge checks.** Run all of the above, plus checks on the repository itself, before a change reaches `main`.
+
+Use prose only for a rule that needs judgment, and include an example of the failure it prevents. After a check enforces a rule, delete the prose copy.
+
+When you fix a bug, add the check that would have caught it. When a reviewer gives the same correction twice, turn the correction into a check.
+
+Which of these BLOOD can support is an [open question](project-goals.md#blood). Do not assume that a type feature, a linter, or a test runner exists.
+
+### Where merge checks run
+
+Run the checks on your own computer before you merge. In the pull request, list the checks that passed and the machine type you used. This project does not run CI on GitHub Actions.
+
+### Rules that still need a check
+
+These rules are prose today because the repository has no tooling. Replace each one with a check when you can.
+
+| Rule | Candidate check |
+| --- | --- |
+| The repository contains no secrets, personal data, or real vault data. | Secret scan before each commit and merge |
+| Secrets never reach logs or error messages. | A type that cannot be printed, if BLOOD allows one, or else a lint rule |
+| Relative links in the documentation resolve. | Link check before merge |
+
+## Verify beyond example tests where failure costs most
+
+An example test covers a case that someone thought of. The worst bugs in a password manager are in cases that nobody thought of, such as a sync that stops halfway through a write. For those areas, use a method that explores many cases:
+
+- **Formal verification** checks every case within a stated scope. The scope can be a model of the design or the code itself.
+- **Simulation testing** runs the real code against a simulated disk, network, and clock, and injects faults. A recorded seed makes each failure repeatable.
+- **Generated-input testing** runs the real code on many random or malformed inputs.
+
+These methods take time to build and maintain. Use them where a bug would harm people and example tests are unlikely to find it. Start with these three areas:
+
+| Area | Example properties to check | Methods to consider first |
+| --- | --- | --- |
+| Cryptography | Output matches published test vectors. Decryption rejects data that someone altered. A nonce is never reused with the same key when the algorithm forbids reuse. | Published test vectors, generated inputs, and formal verification of protocols and key handling |
+| Vault format | Reading a vault that the app wrote returns the same data. Malformed input produces an error and never a crash or partial data. A crash during a save leaves the old vault or the new vault, never a mixture. | Generated inputs and simulated disk faults |
+| Sync | Devices that receive the same changes reach the same state. No accepted edit disappears without a notice to the user. Repeating an interrupted sync is safe. | A model checker for the design and simulation testing for the code |
+
+The properties are starting points. The final list depends on a threat model and on designs that do not exist yet.
+
+For every such check:
+
+- State the property in one plain sentence, and say what harm follows if it breaks.
+- Break the code on purpose and confirm that the check fails. A check that nobody has seen fail proves nothing.
+- Say what the check does not cover. A verified model says nothing about code that differs from the model.
+- When the code changes, confirm that the check still describes it.
+
+A login form or a settings screen rarely needs this work. Ordinary tests are enough there unless the code handles secrets.
+
+## Decide from evidence
+
+Record a decision in the [research log](empirical-research.md) when it depends on a claim that could be wrong, such as a performance number, a security property, or the behavior of another product. If nobody has the evidence, write the question down as open.
+
+Verify the real thing before you call work done. Run the feature, read the stored bytes, or inspect the diff. A successful build is not proof that the feature works.
+
+## Sources
+
+- [pstack](https://github.com/cursor/plugins/blob/69cc6836c79e0fe9ec02748f638d76b2caf0f554/pstack/README.md), Lauren Tan's published engineering skills
+- [Encode Lessons in Structure](https://github.com/cursor/plugins/blob/69cc6836c79e0fe9ec02748f638d76b2caf0f554/pstack/skills/principle-encode-lessons-in-structure/SKILL.md), on replacing instructions with checks
+- [Verify and ship](https://github.com/cursor/plugins/blob/69cc6836c79e0fe9ec02748f638d76b2caf0f554/pstack/docs/guide/06-verify-and-ship.md), on when and how to use formal verification
+- [Issue #1](https://github.com/seirei-app/seirei-pass/issues/1), which states the three principles this project starts from
