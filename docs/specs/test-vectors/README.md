@@ -1,10 +1,10 @@
 # Test vectors
 
-This directory will hold byte-level test vectors for the [vault format](../vault-format.md). The BLOOD app and the TypeScript code share no source code, so these files are how we know that both produce and accept the same bytes.
+This directory holds byte-level test vectors for the [vault format](../vault-format.md) and the [sync protocol](../sync-protocol.md). The BLOOD app and the TypeScript code share no source code, so these files are how we know that both produce and accept the same bytes.
 
-There are no vectors yet. They arrive with the first implementation. This page defines their file format and lists the cases that they must cover. The key words "MUST", "MUST NOT", and "SHOULD" have the meaning that the vault format gives them.
+Only [`ed25519-verify.json`](ed25519-verify.json) exists so far. The vault format vectors arrive with its first implementation. This page defines their file format and lists the cases that they must cover. The key words "MUST", "MUST NOT", and "SHOULD" have the meaning that the vault format gives them.
 
-The [sync protocol](../sync-protocol.md) adds its own groups here in the same format, including the edge cases of Ed25519 in `ed25519-verify.json`.
+The sync protocol adds its own groups here in the same format, including the edge cases of Ed25519 in `ed25519-verify.json`.
 
 ## Rules
 
@@ -17,7 +17,7 @@ The [sync protocol](../sync-protocol.md) adds its own groups here in the same fo
 
 ## When the vectors run
 
-Seirei Pass does not use GitHub Actions. All checks run locally with [`scripts/check`](../../../scripts/check), as the [design principles](../../design-principles.md#where-merge-checks-run) describe. So far, that script runs vectors only for the primitives in [`crypto/`](../../../crypto/README.md#tests). The first implementation of the format MUST add these checks to it:
+Seirei Pass does not use GitHub Actions. All checks run locally with [`scripts/check`](../../../scripts/check), as the [design principles](../../design-principles.md#where-merge-checks-run) describe. So far, that script runs vectors for the primitives in [`crypto/`](../../../crypto/README.md#tests), and `ed25519-verify.json` against the [sync server](../../../server/README.md#checks). The first implementation of the format MUST add these checks to it:
 
 - Every vector in this directory, against each implementation that exists.
 - The [Wycheproof](https://github.com/C2SP/wycheproof) vectors, against the app's crypto provider, `crypto.awslc`.
@@ -106,8 +106,12 @@ This example shows the shape. Its values are placeholders, not a vector.
 | `open_backup` | File bytes, normalized password, and Secret Key | Content |
 | `qr_payload` | Secret Key | The text in the QR code, its mode, and the smallest version at level Q |
 | `derive_device` | Ed25519 seed and X25519 private key | Both public keys and the device ID |
+| `ed25519_check_key` | `public_key` | `key_valid`, the result of the [key check](../sync-protocol.md#key-check) |
+| `ed25519_verify` | `public_key`, `message`, and `signature` | `key_valid`, and `signature_valid`, the result of the [signature check](../sync-protocol.md#signature-check) |
 
 Outputs include the intermediate values, so that a failure shows which step differs. `seal`, `seal_object`, `make_key_package`, `seal_change_set`, and `seal_backup` take their random values as inputs. Only a test build may offer those inputs.
+
+The two `ed25519` operations always succeed, because "invalid" is their result and not an error. An implementation that throws for one of these cases fails it.
 
 For each `encode` case, the runner MUST also decode the output and compare it with the input. For each successful `decode` case, it MUST encode the result again and compare the bytes.
 
@@ -118,6 +122,8 @@ Every key, ID, salt, and seed in a vector is the start of this hash:
 ```text
 SHA-256("seirei-pass test vector" || 0x00 || case id || 0x00 || field name)
 ```
+
+In `ed25519-verify`, the fields are `seed` for the signing key, `nonce` for the scalar of `R` (little-endian, modulo `L`), and `message`. A case that needs a special `k` appends a 4-byte counter to the message. `ed-02-4` also uses `other seed`.
 
 Anyone can therefore confirm that a value is test data. An input that must have a special form, such as an all-zero ID or a low-order point, is written out and explained in `comment`. A password in a vector MUST start with `test `, unless the case tests how a password starts.
 

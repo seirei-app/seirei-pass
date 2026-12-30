@@ -1,0 +1,1117 @@
+{
+	"schema": 1,
+	"format_version": 1,
+	"group": "ed25519-verify",
+	"cases": [
+		{
+			"id": "ed-01-1",
+			"comment": "ED-01. RFC 8032 section 7.1, TEST 1 with an empty message",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+				"message": "",
+				"signature": "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": true
+			}
+		},
+		{
+			"id": "ed-01-2",
+			"comment": "ED-01. RFC 8032 section 7.1, TEST 2",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+				"message": "72",
+				"signature": "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": true
+			}
+		},
+		{
+			"id": "ed-01-3",
+			"comment": "ED-01. RFC 8032 section 7.1, TEST 3",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025",
+				"message": "af82",
+				"signature": "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": true
+			}
+		},
+		{
+			"id": "ed-01-4",
+			"comment": "ED-01. RFC 8032 section 7.1, TEST 1024",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "278117fc144c72340f67d0f2316e8386ceffbf2b2428c9c51fef7c597f1d426e",
+				"message": "08b8b2b733424243760fe426a4b54908632110a66c2f6591eabd3345e3e4eb98fa6e264bf09efe12ee50f8f54e9f77b1e355f6c50544e23fb1433ddf73be84d879de7c0046dc4996d9e773f4bc9efe5738829adb26c81b37c93a1b270b20329d658675fc6ea534e0810a4432826bf58c941efb65d57a338bbd2e26640f89ffbc1a858efcb8550ee3a5e1998bd177e93a7363c344fe6b199ee5d02e82d522c4feba15452f80288a821a579116ec6dad2b3b310da903401aa62100ab5d1a36553e06203b33890cc9b832f79ef80560ccb9a39ce767967ed628c6ad573cb116dbefefd75499da96bd68a8a97b928a8bbc103b6621fcde2beca1231d206be6cd9ec7aff6f6c94fcd7204ed3455c68c83f4a41da4af2b74ef5c53f1d8ac70bdcb7ed185ce81bd84359d44254d95629e9855a94a7c1958d1f8ada5d0532ed8a5aa3fb2d17ba70eb6248e594e1a2297acbbb39d502f1a8c6eb6f1ce22b3de1a1f40cc24554119a831a9aad6079cad88425de6bde1a9187ebb6092cf67bf2b13fd65f27088d78b7e883c8759d2c4f5c65adb7553878ad575f9fad878e80a0c9ba63bcbcc2732e69485bbc9c90bfbd62481d9089beccf80cfe2df16a2cf65bd92dd597b0707e0917af48bbb75fed413d238f5555a7a569d80c3414a8d0859dc65a46128bab27af87a71314f318c782b23ebfe808b82b0ce26401d2e22f04d83d1255dc51addd3b75a2b1ae0784504df543af8969be3ea7082ff7fc9888c144da2af58429ec96031dbcad3dad9af0dcbaaaf268cb8fcffead94f3c7ca495e056a9b47acdb751fb73e666c6c655ade8297297d07ad1ba5e43f1bca32301651339e22904cc8c42f58c30c04aafdb038dda0847dd988dcda6f3bfd15c4b4c4525004aa06eeff8ca61783aacec57fb3d1f92b0fe2fd1a85f6724517b65e614ad6808d6f6ee34dff7310fdc82aebfd904b01e1dc54b2927094b2db68d6f903b68401adebf5a7e08d78ff4ef5d63653a65040cf9bfd4aca7984a74d37145986780fc0b16ac451649de6188a7dbdf191f64b5fc5e2ab47b57f7f7276cd419c17a3ca8e1b939ae49e488acba6b965610b5480109c8b17b80e1b7b750dfc7598d5d5011fd2dcc5600a32ef5b52a1ecc820e308aa342721aac0943bf6686b64b2579376504ccc493d97e6aed3fb0f9cd71a43dd497f01f17c0e2cb3797aa2a2f256656168e6c496afc5fb93246f6b1116398a346f1a641f3b041e989f7914f90cc2c7fff357876e506b50d334ba77c225bc307ba537152f3f1610e4eafe595f6d9d90d11faa933a15ef1369546868a7f3a45a96768d40fd9d03412c091c6315cf4fde7cb68606937380db2eaaa707b4c4185c32eddcdd306705e4dc1ffc872eeee475a64dfac86aba41c0618983f8741c5ef68d3a101e8a3b8cac60c905c15fc910840b94c00a0b9d0",
+				"signature": "0aab4c900501b3e24d7cdf4663326a3a87df5e4843b2cbdb67cbf6e460fec350aa5371b1508f9f4528ecea23c436d94b5e8fcd4f681e30a6ac00a9704a188a03"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": true
+			}
+		},
+		{
+			"id": "ed-01-5",
+			"comment": "ED-01. RFC 8032 section 7.1, TEST SHA(abc)",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "ec172b93ad5e563bf4932c70e1245034c35467ef2efd4d64ebf819683467e2bf",
+				"message": "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
+				"signature": "dc2a4459e7369633a52b1bf277839a00201009a3efbf3ecb69bea2186c26b58909351fc9ac90b3ecfdfbc7c66431e0303dca179c138ac17ad9bef1177331a704"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": true
+			}
+		},
+		{
+			"id": "ed-01-6",
+			"comment": "ED-01. Valid signature over an empty message, with derived inputs",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "6af34bb6dd0d613f05184687cea06edb22890ee08dd34291a31d446a5309f60b",
+				"message": "",
+				"signature": "5a597238bc346039a79991ad712166652fb97fa3c19bc0dd250c7d824769c731fe6e6f4cba9ab5b692c4ab5faaf0afe2e31a6eba70c446c9d236d9d33374c007"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": true
+			}
+		},
+		{
+			"id": "ed-01-7",
+			"comment": "ED-01. Valid signature over a 32-byte message, with derived inputs",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "c366609c16fd6d015b6171d771b88c77cd95dcb9985f93d810ae5e675da6a52c",
+				"message": "56bd616cfd117c9e523659b0c910e8b3583cfc927a25707f5351c0195b47301f",
+				"signature": "e6add1768ee307bfdcaf024a1d6609a3be8a1211bd90be30c6eb810f4e0c3e4c8aee592f1f7bab954ef8c1d9d95daa578e8558656f0eaf0a1a0bced91e4b5401"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": true
+			}
+		},
+		{
+			"id": "ed-02-1",
+			"comment": "ED-02. The first byte of the message changed",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "3e78d8ed3e4ff8a403e3a5c49213421533f201391e3be87bb9f48204bf1a9ac2",
+				"message": "78c217749e46645634c5213beeea6e0bc892dce8783376d0eea00d7ba0e33912",
+				"signature": "62cccfd23384b9be16e144504029aa0cd4f24757360e32427d992a6d048ae4f9cc443011872ffa6e4ab13ef477b5571eecf9b347718d802ad0036e0e509b060d"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-02-2",
+			"comment": "ED-02. `R` replaced by another valid point, `R + B`",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "cbdd24209e5889b88beac08f68e0f21ba3aa9f59d3bd717810fdaea022e40fd3",
+				"message": "4197d6f111d15f07a8de4931cc5445ed95372468c795079133f259403e93e72c",
+				"signature": "fdae275dd4398d1fdea30063b55a58ff827284cf1482b2f1308e3f9f9af7029040ac40c49d64c18011c25f95380a82b5b439f45d250353bcd769b208af531c01"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-02-3",
+			"comment": "ED-02. `S` replaced by `S + 1 mod L`",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "10e8b3ccb68bc007be2277977a3e811e88a8f1f0031a64f916285d2a07d5dae3",
+				"message": "00ed00864427557bef0d16fa6b88b9b1d8058f0aa125b20e8521c9377f4d893f",
+				"signature": "04a88ba2856e0fc7cc23f7eb4a4abe65dc5af8545e2f77915107a252e6a9cdeb7b6242c4004807bac6874964f02159ae8bf93c5a5b291272f120637d0991e904"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-02-4",
+			"comment": "ED-02. Another valid public key",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "fc6644a12f9227b49e4e4f01bd1a3a275615ea37515eddfb843af358acda2d00",
+				"message": "4eaec64e9789b1b0af5c1353e4986aeda2c9e4328abbfa2ef6ec260a3cc58a13",
+				"signature": "f942679582ea117907671d2032564a617b4eb332c6d26397b1058eb4a00f8da62f741dcf730ca67e2bd49527e6e4b595e0729a8497e683c07b6bae3966166508"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-03-1",
+			"comment": "ED-03. `S = L`. No `R` that anyone can compute makes the equation hold as well.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "26fce81f4da432f6232293c9449000c30a11096905c10289bd2bb56f49d76db5",
+				"message": "26dc9b35d8609b844688079b097967dd04707dd23f0dd68875446cd41ffefbd7",
+				"signature": "db4529a1fd31d2ca2d7f0dc1e1b9c134feba99443980ac9b9a615ac9bc5bacb8edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-03-2",
+			"comment": "ED-03. A valid `S` plus `L`",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "23f03f81dc7472ed4ed5632af722eaa9993e443fbb1092cc6e5e4751e895f5e4",
+				"message": "8060cc36eb051509cfcaa18da3fd8053aeb97c1db37166603b56d626ee146663",
+				"signature": "cec20d891dee03493255321a3d45bc23dd853241aea416158cb98c6faa9ed7278f96409a9229738de9a51c90d9ad882a611e4d750265a8894a832cf438f14d15"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-03-3",
+			"comment": "ED-03. A valid `S` plus `8L`",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "10dc95c7051049d37614b29c46eed13d061f7c327510a3d2fc01989fcf530471",
+				"message": "d075ff670eac21eab4a85585b1ebb38530271a00bc416106561d1824cd890df7",
+				"signature": "4794e8f62666ae908fbf1b02915d040ab4719622c492745e29925718901f2561ab1367fb84658e8391854fa105181686cbc11f9bdab25bf3f585d1d71ac2928c"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-03-4",
+			"comment": "ED-03. A valid `S` with bit 255 set",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "2450ae9b3e202a77902a2b524f94804fea05f9e90b9e66c2c0f63e93c8a23709",
+				"message": "de7974ec4711b3421d30617dce63bff2f546ecf5b7a758d3844f091adcfd8876",
+				"signature": "21e0465ed098d54c8da4ebb35446bfd98ec9040bb93ec4c3b7c82d9bd1451cbc5241c65a1593231350704ce7ed650e74217e61e61d3dcac28d06ae941119498b"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-04-1",
+			"comment": "ED-04. Small-order `A` of order 1. `R` has prime order and S6 holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "0100000000000000000000000000000000000000000000000000000000000000",
+				"message": "a7bdf4c9eaf3acc1539301ab45602c20b954efc15b18d48e10ee472af1b8b7ff00000000",
+				"signature": "42910a8fa852aaf05910f39c6501222241634bd5e21d4bf8c15103b3aefc4a2708190633fd5a3ff12bad8501d2cf015bc6ed9632fe6a24107a5e11f06ed95508"
+			},
+			"output": {
+				"key_valid": false,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-04-2",
+			"comment": "ED-04. Small-order `A` of order 2. `R` has prime order and S6 holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+				"message": "04022395f83685a962c3e733796b413576c076f158452453d1303a36ee6b3bd400000006",
+				"signature": "b45659c664b49a3b124aca08d99c55df3bad1dfb7e37f1ade15cfaf03947a987614de98e9c002e39f374e4e30314d9e5bae4106cd276cf0d7600ea68d7592805"
+			},
+			"output": {
+				"key_valid": false,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-04-3",
+			"comment": "ED-04. Small-order `A` of order 4. `R` has prime order and S6 holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "0000000000000000000000000000000000000000000000000000000000000000",
+				"message": "62d6d441db35e629098f1893aeee3b0d5e688cf36648b1caee5cf95b72b8349300000000",
+				"signature": "5d7f1b8e7b0b7719e942e281c10a8c71879655b3e0f01d61e6a337dd913d79290e034925db31a0647539b59887ed31a84f03069818787d61f3271cf5fb08b50f"
+			},
+			"output": {
+				"key_valid": false,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-04-4",
+			"comment": "ED-04. Small-order `A` of order 4. `R` has prime order and S6 holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "0000000000000000000000000000000000000000000000000000000000000080",
+				"message": "b5d972681b90b48f740d395588875cc86382c3db1b124a43802ace51445b24120000003d",
+				"signature": "487b5f1a53c453ec65ceccf310f32f0b8546555e52016c443b2b9a52b6ca699f3077f0bf5e1982caadff4170fbcd52bbf4ae780f567b8537ae1806a480fb9800"
+			},
+			"output": {
+				"key_valid": false,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-04-5",
+			"comment": "ED-04. Small-order `A` of order 8. `R` has prime order and S6 holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+				"message": "7256a5a49cf17ef2140cfa0f1097f30d12fa9a0882a4ed6e85a07a7b21022d7700000007",
+				"signature": "8002f043fa67526f4fd58c507585791b7bab1f974f6ab2969f2a894ce475eb8c22d936b2e5940fd98df8a067d44f0f4fe6c873756d7a5472ffe686dbe79e910a"
+			},
+			"output": {
+				"key_valid": false,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-04-6",
+			"comment": "ED-04. Small-order `A` of order 8. `R` has prime order and S6 holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+				"message": "35f9eda9410e5cef2222c015d295b1c470b22b3b2dbe3c2d10f1c1a7240854c300000042",
+				"signature": "a7851e817b8bc484052deb2c90ed372d72f48eec5ed851cf6eab07b111627d398e2925defdb1a9b1cc80687abff23ced320d7468fd4d3267530466886f363905"
+			},
+			"output": {
+				"key_valid": false,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-04-7",
+			"comment": "ED-04. Small-order `A` of order 8. `R` has prime order and S6 holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+				"message": "d7504ac14d3f257ed3948af61410b1742fbfa1b59ff9cc46e47344744d5264f200000097",
+				"signature": "2a83ec5daf6bf63f048fffb54aad713c7ccc682864dc7eaaf6902cd6205445f47ff3943c53c3552e17d1cbb563fd3203e8921cd8f4bcd7e1afac5631f80fac06"
+			},
+			"output": {
+				"key_valid": false,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-04-8",
+			"comment": "ED-04. Small-order `A` of order 8. `R` has prime order and S6 holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+				"message": "51047193a6495647d32131f3971108f681accf0404d75d6d8693667936c5247000000013",
+				"signature": "115e9d15b91042fbe889358b7a46c786cb2796e020145052ad3f2c6e2ae01bc0259b4bc87d3b18d52332895c92c6664db89c6ad240d56acd25bad350da025603"
+			},
+			"output": {
+				"key_valid": false,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-05-1",
+			"comment": "ED-05. Non-canonical small-order `A` of order 1. `R` has prime order and S6 holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "0100000000000000000000000000000000000000000000000000000000000080",
+				"message": "a07ec677c166c31b177fe697cca4a440cc69686665e19cd191ec848ef00bb30600000000",
+				"signature": "b3fc097259a161761a57519e5ee52cdb862d190894fb693a51e04c953bcfec148ae0cdb08648b78c8732a6ad9a8d2a8bae8c44c3d77b7a415d7ba6e1d6b7db0a"
+			},
+			"output": {
+				"key_valid": false,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-05-2",
+			"comment": "ED-05. Non-canonical small-order `A` of order 2. `R` has prime order and S6 holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+				"message": "0348ebc3947e309f375efb5fd4f7dd790b4273e8be1b0bf7e67212dcedf5a0ad00000001",
+				"signature": "8981096b390a331d917a0185d7ec7618a776a6accfe06046fd324c0de00e87ebc6c4995fe0320f7d422b973d20b24a43a9fe9852aff51867f1e668d557b1540f"
+			},
+			"output": {
+				"key_valid": false,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-05-3",
+			"comment": "ED-05. Non-canonical small-order `A` of order 4. `R` has prime order and S6 holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+				"message": "d0de7ecec51e52f9f340d2f72ae02b74bbaecc63d8cc60cea0edebf7747509fb0000000f",
+				"signature": "14db9744b0fb3b4473796951d82564d0c1bca58ec8f3be879a99e5b62791069810ede08b3c028e3b75ecc5436e1a04c1166ecdaec778561f6f22acf7eff8b106"
+			},
+			"output": {
+				"key_valid": false,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-05-4",
+			"comment": "ED-05. Non-canonical small-order `A` of order 4. `R` has prime order and S6 holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+				"message": "18357562f6026ac4f30b3629046462cdb87532a1104bf8196dd2518fcc1295760000000e",
+				"signature": "847619dcc4ed19dfa388913af68027adae1ed870f7ae52aa260aec3f4fde06a8b0b7bca72d7bc05125a0a68a62fc0e2d13831c1c529e52623ec4ea313eb9c509"
+			},
+			"output": {
+				"key_valid": false,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-05-5",
+			"comment": "ED-05. Non-canonical small-order `A` of order 1. `R` has prime order and S6 holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+				"message": "36a4920b90a5250f11211df0c6a97b1a8bd868ce569c4c6a47d8cec425aaea1400000000",
+				"signature": "71c4ea09655a4e3949e0e804ed53b241b7a069d2a330791b8fe530bf6a851a0179e8dbe9620ac5b7dad2b42755b40d452b90eba8e7ff15f90d9299b55076c000"
+			},
+			"output": {
+				"key_valid": false,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-05-6",
+			"comment": "ED-05. Non-canonical small-order `A` of order 1. `R` has prime order and S6 holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+				"message": "85f0037b7e371101e600718c4fd6ddbb8e0e0979e73558039332a8c20d5c8e8d00000000",
+				"signature": "368312f93010fc0379c280995f0f90342b3b9a894c42683c5f1672a6de84b90120a513710a3df1d23ac771d9d356b1c91c78c72e8a86d076870e4058e52ca20c"
+			},
+			"output": {
+				"key_valid": false,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-06-1",
+			"comment": "ED-06. `R` is the identity and `S = k * a`, so S6 holds",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "9b125ee3066b71502c5591fd24b8cd7e7443ca4631437d47cdbae7ebf4b230ca",
+				"message": "12fe948ebda5d11ffae79d112bf90733dfc7e65249d809e0cb02f7dfadd08bf6",
+				"signature": "0100000000000000000000000000000000000000000000000000000000000000b24e1bcf81e687abce9e160f9bab52e031970952696a65f28e06761c0331230f"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-07-1",
+			"comment": "ED-07. Small-order `R` of order 2. Only the cofactored equation holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "4eb6f6d1c9695166cf9c12a60dd0d2dd939322969e30fa2c167107bb3e0c56d9",
+				"message": "761455e6dbcbc9c5a9a49d9ed962d6b1fa249581c0c3ea5be5f6dd0d91488b44",
+				"signature": "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7fe17429d4d73f44e24a971113f831feb7abf43ed7fd8076c0936ff3b538f81507"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-07-2",
+			"comment": "ED-07. Small-order `R` of order 4. Only the cofactored equation holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "e19524d5f4dc29c4ae87e42c99701b264f98fe794d69d5de35432002d59df262",
+				"message": "48ae16bbc19d26160a416295a34940802e4471d004cfd7bf5e69bc0e9b21f81b",
+				"signature": "000000000000000000000000000000000000000000000000000000000000000038df5f8e5a75585fe6d079978838c05e4911b41518e4545c92a151cda907000c"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-07-3",
+			"comment": "ED-07. Small-order `R` of order 4. Only the cofactored equation holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "7ff4cd1a7981dc0a67303d2ec557b93efb9938b52c37f9ac262e8f303dfd57e2",
+				"message": "021013dd600548d3b8abcc884274758cc35136f3a42c713c34fb7d673f17b246",
+				"signature": "0000000000000000000000000000000000000000000000000000000000000080688911df58200a3023a838d734b642cb74b398701a5ee06809ec2c95ccf04e0d"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-07-4",
+			"comment": "ED-07. Small-order `R` of order 8. Only the cofactored equation holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "381f67a2edf17e618a5b4cfb02ef3ba6ef89c50d79cc53941caf5f478e836592",
+				"message": "5ac72abc42bd0db996f7af24801e7c3f3cc2da6706aab14be2663220e76afd6e",
+				"signature": "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc0567be635cecb2fdddfa294c2fcc8a3a521482bdb8451e76ad1e77648a40ad4d0f"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-07-5",
+			"comment": "ED-07. Small-order `R` of order 8. Only the cofactored equation holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "640102f181c80d139399a05c96a020f44a7f768ef81c7dc6779731d9d1283c9f",
+				"message": "eb0167c878d03cfd2e17d239c11e1d4bbb3806ccc4bd03bcb56fb287f8418541",
+				"signature": "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85061871537f0a3c7d2aea1d3ed933375ebe014155dacb31cbda6768658668c20e"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-07-6",
+			"comment": "ED-07. Small-order `R` of order 8. Only the cofactored equation holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "4d291431a026a0ad5a474ae75cc7d0d0dc84f60d744e860c8972d3c2b28e1401",
+				"message": "65f39abd243f9fa8e986273628928046efadc804959975f11325abb75c51f221",
+				"signature": "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037ad2ec9d863af0cacbd1977db6040100cc049c085592eaeede73d01323eeb7d50e"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-07-7",
+			"comment": "ED-07. Small-order `R` of order 8. Only the cofactored equation holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "de1ea926b38bf51953ac82f79c24a60101ac92c4f8faa87b70963a433898a779",
+				"message": "4ee42bf9088cf81dc0aef6677ff5f684b3783a9dfdb8e130c2da50ef0158ae2b",
+				"signature": "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa54df14ea6ad047971ef979ff5138c556a79fc87ccddf3014f63ba96ced7d1306"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-08-1",
+			"comment": "ED-08. Non-canonical small-order `R` of order 1, with `S = k * a`",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "1988ce141d8b9facaf7a20a27e5d9ae3dfe256ea2ec36c80fabdd1b2e7eaeca5",
+				"message": "7c66d721e077c9ba638ce7cf77de353eee4a11e54f100a52007c0d4303bd8d2b",
+				"signature": "010000000000000000000000000000000000000000000000000000000000008014eb7575a5a1526ec5351cc0ba07c2bb1536b45c76785ac6717450cbfa84e103"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-08-2",
+			"comment": "ED-08. Non-canonical small-order `R` of order 2, with `S = k * a`",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "833192f48f41f0e4874751627090290a867be71c2e70fc2255b2d4ddbf57c4b2",
+				"message": "b8d9a9652dcd133efe9b5d8a57f849fbca9900d92190447752ed77f5761ba9b8",
+				"signature": "ecfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff36b879d89f15b3b5685e8c2c6192bcda85c74693100208e1090430b08fe5300"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-08-3",
+			"comment": "ED-08. Non-canonical small-order `R` of order 4, with `S = k * a`",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "1a35542274d750c4b7788335937be1ddb5230bb4f056c99391af0a3854569a0e",
+				"message": "405895620983ea1b0c6cb493806981005cd14bd62cd3ec55b258a5743bc225f7",
+				"signature": "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f36ede1f5b4ae0a91d2ceafa1c77c292026a5d0277d26622cd50e97d091f42409"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-08-4",
+			"comment": "ED-08. Non-canonical small-order `R` of order 4, with `S = k * a`",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "d8439f6db13dfc36351b28ea556c6ceea0be869b86fe1c03f37747ffd80f9b75",
+				"message": "b23f5c4176715c37347780944551165c3bfeae7a3e49d9f2cb77216acc3eddea",
+				"signature": "edfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff83ab47c28a13dc861a81588a3cb6d39308d9e1ac4bf71093c5881ca181ee30b"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-08-5",
+			"comment": "ED-08. Non-canonical small-order `R` of order 1, with `S = k * a`",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "de2a38ea19085ff45771c15358b3181cff53b4046f85868cefd1a63a4a62929b",
+				"message": "6b5a02f0a4bb17a0cc571e5f1b34da344d58db1486180781ee1ce88204f0bba5",
+				"signature": "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7fda800dbc7dea3390ac49d08febb633d2b1d8f5c0be6b51c81e1bcc14adfb7d0c"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-08-6",
+			"comment": "ED-08. Non-canonical small-order `R` of order 1, with `S = k * a`",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "67f97ea0851deffe500397bf66fdb8f9a30eeda51b30fa5740b6c4fe88db1ed5",
+				"message": "84e3c0168da42896d261d564d3a232b7f246c64806c9df3964a077a9d645e25b",
+				"signature": "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff91678ddf34010d48977904101416567fd2d11bf02f58c5d23c98d1d3eb8f5701"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-09-1",
+			"comment": "ED-09. Mixed-order `A = [a]B + T` with `T` of order 8. `k` is a multiple of 8, so S6 holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "f997dd29c4a3e390d070b578a45bb77cff9295f994262c4b0a481d49d7715188",
+				"message": "9b1135b0d69f867b1888750d938b514992071e3a7cec9df7146d4f6c654957a100000036",
+				"signature": "788ac4f93646c67dd60a36f188c9c6d810a5c84f990f3c715a1c6a0c14193e98e19ead654201348922395e590f2a92dbb813c5929a4d6333013258c3d50bfb07"
+			},
+			"output": {
+				"key_valid": false,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-09-2",
+			"comment": "ED-09. Mixed-order `A = [a]B + T`. S6 holds for the reduced `k` and fails for the unreduced one.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "fd9a567a976317f30cdf1a8585fd34d5fa5a8c56670b48db46194b925ddcd0b2",
+				"message": "88b09650ad49f3367e7dba175e051924452af3e008283ba518bdf1f7ad53dd4c00000001",
+				"signature": "684395dedece489359e8ad3538e01ff5299aa2e08742217a57a2c0c461ca10e9071f26a264a42416867a29eba7ca8a1948fe207b9746a882e74051c88b3cae05"
+			},
+			"output": {
+				"key_valid": false,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-10-1",
+			"comment": "ED-10. Mixed-order `A = [a]B + T`. Only the unreduced `k` satisfies the equation.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "3f10625bb8ba7f60f0fb32d92c79e679501a2eeed6a0f469a6e913578155667e",
+				"message": "9aa01975f3574e0ae9b21908b14aa20ac629cfcf34f3848cea649e538349544500000004",
+				"signature": "bb637bf258637aa66510f824cb391dc9856e4d142ff8e1e70ae5cfaff0fd51ea3c849e3722611083ea4ae1728c3868cf0020d5c7efe8573286399fd7a10a7703"
+			},
+			"output": {
+				"key_valid": false,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-11-1",
+			"comment": "ED-11. Mixed-order `A = [a]B + T` and `R = [r]B - T`. The torsion parts cancel, so S6 holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "d367b2c63b869443420c8524ed1144a7920bf2aac7ded10d32dfb766a5f95d4c",
+				"message": "898d3e290d029dd1ca47645f866b0c459c3b83cab212b5dadaa87156e67b79de0000002a",
+				"signature": "4dea7e7936238953c8b359b59a8e195371ea597b34717304b8277ffddb570729ad3d43b691454282d1b133ff4123a4c834cae885b6b63bbf2d568e9c4605a804"
+			},
+			"output": {
+				"key_valid": false,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-12-1",
+			"comment": "ED-12. Mixed-order `R = [r]B + T` with `T` of order 2. Only the cofactored equation holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "25d2752e0fa3997c1f6037c89d21ad44006678adcb08c2b9153a3868a9b5538d",
+				"message": "750e17a00f02330652ed98424e7f7cdfc094733e2629b880bb657a255df80555",
+				"signature": "ba4214f1fb4ffc5307c6f8c4f4f054e9ebcd091ac8fe222358d93d5dfb4cd66208e87d5305b2aed8409748654018b7516c5bc11193113f7659f50e18dd865d05"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-12-2",
+			"comment": "ED-12. Mixed-order `R = [r]B + T` with `T` of order 4. Only the cofactored equation holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "0e8bfee8b59aa55839cbca9bb54efa6089e406f986a78dd56fc18f52c21ca9d0",
+				"message": "8dbaac273242a8e879314b36be4958dc0184ad666adcd575c4bb06faa0f098a4",
+				"signature": "808cae4ab6e34884e09f9970381189b770d0927b07549703d4310363541b607e5fc5e546f4177297db7a4784abd696211d72e560cddf43691a439a5e5e2d530f"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-12-3",
+			"comment": "ED-12. Mixed-order `R = [r]B + T` with `T` of order 8. Only the cofactored equation holds.",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "f708e3c70c2ee52336b2e30bf17e8053c29b312e09f42e66b63e9468aecbd83b",
+				"message": "feea7fbfac2ac8772ae15b858e2c345883f9cd9d4a8fc6ab418f5d337a76be1b",
+				"signature": "bac3d1bc08e501c24562fc6cec93ed68881be245eeb5a53949e604cbff5d1cf61fb57f1e44812d48401da9106afaf96fc74d38ea7bff1a58d6b05665be0f350c"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-13-1",
+			"comment": "ED-13. `A` is `y = 2`, which is not on the curve",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "0200000000000000000000000000000000000000000000000000000000000000",
+				"message": "83711cdc5af458bb99a9759d0e46e44e535711c3b2e3017c2143e8b0eb133ab3",
+				"signature": "1c2a499c37df3d75b93df3f8176dd8f77256e9eae8fdeffbea45884a76b82387755fa14205294b5cd0db7945f430fecfaa8363635eddba6b60a09b85fad83309"
+			},
+			"output": {
+				"key_valid": false,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-13-2",
+			"comment": "ED-13. The `R` half is `y = 2`, which is not on the curve",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "580d6aac1f3e22d9721b50d40b89b8e7d3199e792b9466795ef5b56b659b90ef",
+				"message": "0966b32498bd4af3597e647102c3d7f139090ba64d11798edd2cfadf165f656f",
+				"signature": "0200000000000000000000000000000000000000000000000000000000000000b253de9ef490d8f9d62355f109957ce6cfee3017cdc98065acd62bcb35a40002"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-14-1",
+			"comment": "ED-14. Non-canonical `y + p` for `y = 3` with sign bit 0",
+			"section": "sync-protocol.md#key-check",
+			"operation": "ed25519_check_key",
+			"input": {
+				"public_key": "f0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+			},
+			"output": {
+				"key_valid": false
+			}
+		},
+		{
+			"id": "ed-14-2",
+			"comment": "ED-14. Non-canonical `y + p` for `y = 3` with sign bit 1",
+			"section": "sync-protocol.md#key-check",
+			"operation": "ed25519_check_key",
+			"input": {
+				"public_key": "f0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+			},
+			"output": {
+				"key_valid": false
+			}
+		},
+		{
+			"id": "ed-14-3",
+			"comment": "ED-14. Non-canonical `y + p` for `y = 4` with sign bit 0",
+			"section": "sync-protocol.md#key-check",
+			"operation": "ed25519_check_key",
+			"input": {
+				"public_key": "f1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+			},
+			"output": {
+				"key_valid": false
+			}
+		},
+		{
+			"id": "ed-14-4",
+			"comment": "ED-14. Non-canonical `y + p` for `y = 4` with sign bit 1",
+			"section": "sync-protocol.md#key-check",
+			"operation": "ed25519_check_key",
+			"input": {
+				"public_key": "f1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+			},
+			"output": {
+				"key_valid": false
+			}
+		},
+		{
+			"id": "ed-14-5",
+			"comment": "ED-14. Non-canonical `y + p` for `y = 5` with sign bit 0",
+			"section": "sync-protocol.md#key-check",
+			"operation": "ed25519_check_key",
+			"input": {
+				"public_key": "f2ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+			},
+			"output": {
+				"key_valid": false
+			}
+		},
+		{
+			"id": "ed-14-6",
+			"comment": "ED-14. Non-canonical `y + p` for `y = 5` with sign bit 1",
+			"section": "sync-protocol.md#key-check",
+			"operation": "ed25519_check_key",
+			"input": {
+				"public_key": "f2ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+			},
+			"output": {
+				"key_valid": false
+			}
+		},
+		{
+			"id": "ed-14-7",
+			"comment": "ED-14. Non-canonical `y + p` for `y = 6` with sign bit 0",
+			"section": "sync-protocol.md#key-check",
+			"operation": "ed25519_check_key",
+			"input": {
+				"public_key": "f3ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+			},
+			"output": {
+				"key_valid": false
+			}
+		},
+		{
+			"id": "ed-14-8",
+			"comment": "ED-14. Non-canonical `y + p` for `y = 6` with sign bit 1",
+			"section": "sync-protocol.md#key-check",
+			"operation": "ed25519_check_key",
+			"input": {
+				"public_key": "f3ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+			},
+			"output": {
+				"key_valid": false
+			}
+		},
+		{
+			"id": "ed-14-9",
+			"comment": "ED-14. Non-canonical `y + p` for `y = 9` with sign bit 0",
+			"section": "sync-protocol.md#key-check",
+			"operation": "ed25519_check_key",
+			"input": {
+				"public_key": "f6ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+			},
+			"output": {
+				"key_valid": false
+			}
+		},
+		{
+			"id": "ed-14-10",
+			"comment": "ED-14. Non-canonical `y + p` for `y = 9` with sign bit 1",
+			"section": "sync-protocol.md#key-check",
+			"operation": "ed25519_check_key",
+			"input": {
+				"public_key": "f6ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+			},
+			"output": {
+				"key_valid": false
+			}
+		},
+		{
+			"id": "ed-14-11",
+			"comment": "ED-14. Non-canonical `y + p` for `y = 10` with sign bit 0",
+			"section": "sync-protocol.md#key-check",
+			"operation": "ed25519_check_key",
+			"input": {
+				"public_key": "f7ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+			},
+			"output": {
+				"key_valid": false
+			}
+		},
+		{
+			"id": "ed-14-12",
+			"comment": "ED-14. Non-canonical `y + p` for `y = 10` with sign bit 1",
+			"section": "sync-protocol.md#key-check",
+			"operation": "ed25519_check_key",
+			"input": {
+				"public_key": "f7ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+			},
+			"output": {
+				"key_valid": false
+			}
+		},
+		{
+			"id": "ed-14-13",
+			"comment": "ED-14. Non-canonical `y + p` for `y = 14` with sign bit 0",
+			"section": "sync-protocol.md#key-check",
+			"operation": "ed25519_check_key",
+			"input": {
+				"public_key": "fbffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+			},
+			"output": {
+				"key_valid": false
+			}
+		},
+		{
+			"id": "ed-14-14",
+			"comment": "ED-14. Non-canonical `y + p` for `y = 14` with sign bit 1",
+			"section": "sync-protocol.md#key-check",
+			"operation": "ed25519_check_key",
+			"input": {
+				"public_key": "fbffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+			},
+			"output": {
+				"key_valid": false
+			}
+		},
+		{
+			"id": "ed-14-15",
+			"comment": "ED-14. Non-canonical `y + p` for `y = 15` with sign bit 0",
+			"section": "sync-protocol.md#key-check",
+			"operation": "ed25519_check_key",
+			"input": {
+				"public_key": "fcffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+			},
+			"output": {
+				"key_valid": false
+			}
+		},
+		{
+			"id": "ed-14-16",
+			"comment": "ED-14. Non-canonical `y + p` for `y = 15` with sign bit 1",
+			"section": "sync-protocol.md#key-check",
+			"operation": "ed25519_check_key",
+			"input": {
+				"public_key": "fcffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+			},
+			"output": {
+				"key_valid": false
+			}
+		},
+		{
+			"id": "ed-14-17",
+			"comment": "ED-14. Non-canonical `y + p` for `y = 16` with sign bit 0",
+			"section": "sync-protocol.md#key-check",
+			"operation": "ed25519_check_key",
+			"input": {
+				"public_key": "fdffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+			},
+			"output": {
+				"key_valid": false
+			}
+		},
+		{
+			"id": "ed-14-18",
+			"comment": "ED-14. Non-canonical `y + p` for `y = 16` with sign bit 1",
+			"section": "sync-protocol.md#key-check",
+			"operation": "ed25519_check_key",
+			"input": {
+				"public_key": "fdffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+			},
+			"output": {
+				"key_valid": false
+			}
+		},
+		{
+			"id": "ed-14-19",
+			"comment": "ED-14. Non-canonical `y + p` for `y = 18` with sign bit 0",
+			"section": "sync-protocol.md#key-check",
+			"operation": "ed25519_check_key",
+			"input": {
+				"public_key": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+			},
+			"output": {
+				"key_valid": false
+			}
+		},
+		{
+			"id": "ed-14-20",
+			"comment": "ED-14. Non-canonical `y + p` for `y = 18` with sign bit 1",
+			"section": "sync-protocol.md#key-check",
+			"operation": "ed25519_check_key",
+			"input": {
+				"public_key": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+			},
+			"output": {
+				"key_valid": false
+			}
+		},
+		{
+			"id": "ed-15-1",
+			"comment": "ED-15. A valid signature cut to 0 bytes",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "f930cd05f22aae32840dfd4e8af2dd85c1e18f89908cbb59ca32e0dffd5ca06b",
+				"message": "3b45039e6624eb347523b08ccbd02a9802faf1d1c1fe3fed5d7e0563ff49f358",
+				"signature": ""
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-15-2",
+			"comment": "ED-15. A valid signature cut to 63 bytes",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "e68173154efb88d79ea5524240580735b2ff82317a994e2bd4ade31ba192ed2e",
+				"message": "d3d39c19b2c05a8159da107212f582d101f1c8ce035a8c61edeb139ffd1f7bd1",
+				"signature": "5da93b9227dab82db6f5e3faee63cf71387eb8d918b7cb8e91822493b25a46f65238a1811d5466bd05f861225b4e7d96679e9371883a4e3e3f1df213ac53ed"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-15-3",
+			"comment": "ED-15. A valid signature extended with a zero byte to 65 bytes",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "ffe7d8f08b031c492564f484e36256f9422ef618f75c324b8b2e99b7139a837d",
+				"message": "edff17162e51fe41cd5cc7d94437860b13e56f0f2a9470cfdf5abe14cffebba9",
+				"signature": "59d8d4d2e2c8dc9027ed07655a6a2cebf81be20e22120d9c86fac324882b9e50985999d3ac25a29d915f8704a3b6bf2706f97a43da06345155e0fa53c19d240000"
+			},
+			"output": {
+				"key_valid": true,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-15-4",
+			"comment": "ED-15. `A` cut to 0 bytes",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "",
+				"message": "d149ba8695075397413dea6ec131ae28aa5fc31931e8c9f4d8cf64e45e33099c",
+				"signature": "f46f245b8079c027cfc600fa869eddd0393f02a717337ef60e86e10f44afc9023f6af1036adc54ae97c1185e78ab50ba92e80a5914eeff95fa41e133e4278708"
+			},
+			"output": {
+				"key_valid": false,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-15-5",
+			"comment": "ED-15. `A` cut to 31 bytes",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "5cef30ff7d92942cfcc5f850ace422d0a9790e53fc4984aac52f03175d0026",
+				"message": "e4b207a5c25c8566782d3c251f8a83e502ccdbff8370ffed6f300db80a67318b",
+				"signature": "892c99d6a4d6df86420bb040f1a457b9bacda187dbe58592a57eedb31e3bcbfb3e483562528f42b7a29d722a51146a9298705b41d3fcce82af0b43e46dc14108"
+			},
+			"output": {
+				"key_valid": false,
+				"signature_valid": false
+			}
+		},
+		{
+			"id": "ed-15-6",
+			"comment": "ED-15. `A` extended with a zero byte to 33 bytes",
+			"section": "sync-protocol.md#signature-check",
+			"operation": "ed25519_verify",
+			"input": {
+				"public_key": "7b23f73953ed702a3a34cc1a7d83a5307b1c6d62b9bceeb5249662626fbf6a1200",
+				"message": "f90665c3662f00037fedf22e3c435b3b11619587319084c3e218754454891958",
+				"signature": "302f0e461d0c1f842016f9bde05eba92da4be20cf1c69258e1c5362edf0084af130abd10388f4bdf181eb37b7797011b7d375cab845b9da673211cfec4882606"
+			},
+			"output": {
+				"key_valid": false,
+				"signature_valid": false
+			}
+		}
+	]
+}
