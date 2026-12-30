@@ -88,7 +88,7 @@ The decisions have these consequences:
 - The app MUST reach all cryptography through one small interface, so that the provider can change without a change to the format.
 - `scripts/check` MUST run the [Wycheproof vectors](test-vectors/README.md#when-the-vectors-run) against `crypto.awslc`, because BLOOD's own run does not cover it.
 - The app MUST add the public key check that `crypto.awslc` leaves out. See [Signature validation](#signature-validation).
-- `crypto.awslc` does not expose X25519, HKDF, SHA-256, or a constant-time comparison. Where they come from is open. See [F7](#open-questions-for-guilherme).
+- `crypto.awslc` does not expose X25519, HKDF, SHA-256, or a constant-time comparison. They come from our own binding to the same AWS-LC. See [F7](#open-questions-for-guilherme).
 
 ### Notation for HKDF
 
@@ -1101,4 +1101,4 @@ Other parts of BLOOD that this format depends on:
 - **F4. Are 256 MiB and 3 passes the right cost for Argon2id?** This is part of TM10. The values are a proposal. They need a measurement on the slowest computer that the app will support, with an entry in the [research log](../empirical-research.md), before the first release.
 - **F5. Should the app keep the Secret Key in the operating system's credential store?** This is part of TM4. BLOOD 0.0.28 can use the macOS Keychain, but no store on Windows or Linux. With the file, any process that runs as the same user can read the Secret Key.
 - **F6. Which backup defaults does the app use?** This is part of V5 and SY-11. The proposal is a backup within 24 hours of a change, 10 files kept, and a warning after 7 days. Each device writes its own backups. The app asks for a folder during setup, but it does not require one.
-- **F7. Where do X25519, HKDF, SHA-256, and constant-time comparison come from?** `crypto.awslc` does not expose them, although its native archive contains them. The app can extend the C binding, which adds C code to review, or use the unaudited `std.crypto` for them. HKDF can also be built from the HMAC in `crypto.awslc`. The answer does not change any byte of this format.
+- **F7.** Answered. X25519, HKDF, SHA-256, and constant-time comparison come from [`crypto/`](../../crypto/README.md), our own binding to the AWS-LC archive that `crypto.awslc` pins. [Issue #16](https://github.com/seirei-app/seirei-pass/issues/16) records the decision. The answer does not change any byte of this format.
