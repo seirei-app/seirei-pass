@@ -38,7 +38,9 @@ Which of these BLOOD can support is an [open question](project-goals.md#blood). 
 
 ### Where merge checks run
 
-Run the checks on your own computer before you merge. In the pull request, list the checks that passed and the machine type you used. This project does not run CI on GitHub Actions.
+Merge checks run in CI on GitHub Actions for every pull request. A pull request cannot be merged unless those checks pass.
+
+The CI workflow does not exist yet, and GitHub does not block merges to `main` yet. A separate change will add the workflow. When it lands, make its checks required on `main` so that GitHub enforces this rule.
 
 ### Rules that still need a check
 
@@ -46,9 +48,9 @@ These rules are prose today because the repository has no tooling. Replace each 
 
 | Rule | Candidate check |
 | --- | --- |
-| The repository contains no secrets, personal data, or real vault data. | Secret scan before each commit and merge |
+| The repository contains no secrets, personal data, or real vault data. | Secret scan before each commit and in CI |
 | Secrets never reach logs or error messages. | A type that cannot be printed, if BLOOD allows one, or else a lint rule |
-| Relative links in the documentation resolve. | Link check before merge |
+| Relative links in the documentation resolve. | Link check in CI |
 
 ## Verify beyond example tests where failure costs most
 
