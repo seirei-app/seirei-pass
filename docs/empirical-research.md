@@ -737,7 +737,7 @@ Browsers:
 - Not verified: the folders of Vivaldi and Arc come from [KeePassXC](https://github.com/keepassxreboot/keepassxc-browser/wiki/Troubleshooting-guide). We found no page of the makers.
 - Sourced, vendor: [Arc for macOS and Windows](https://arc.net/) stopped working on 2026-12-22, nine days before EX-15 named it as an example.
 - Sourced, vendor: Edge can install extensions [from the Chrome Web Store](https://support.microsoft.com/en-us/edge/add-turn-off-or-remove-extensions-in-microsoft-edge). An extension that is also in the store of Edge needs [both IDs](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/native-messaging) in the manifest of the host.
-- Sourced, vendor: if another extension already uses a shortcut, Chrome [does not register it](https://developer.chrome.com/docs/extensions/reference/api/commands) for the second one.
+- Sourced, vendor: if another extension already uses a shortcut, Chrome [does not register it](https://developer.chrome.com/docs/extensions/reference/api/commands) for the second one. Edge on Windows uses [`Ctrl+Shift+L` itself](https://support.microsoft.com/en-us/microsoft-edge/keyboard-shortcuts-in-microsoft-edge-50d3edab-30d9-c7e4-21ce-37fe2713cfad), to paste and search. The page does not cover Linux.
 
 Clipboard:
 
@@ -760,7 +760,7 @@ Against the decisions, from R-011: all 11 password managers in Tóth's test fill
 #### Limits
 
 - The folders come from reading. No test shows that a browser starts our host from them. BX-32 is that test.
-- We did not look at Dia, Opera, or a browser from Snap or Flatpak, and did not check whether a browser already uses the shortcut of EX-13.
+- We did not look at Dia, Opera, or a browser from Snap or Flatpak, and did not test whether the shortcut of EX-13 works in each browser.
 - The search did not handle upper and lower case, accents, or the order of results, and it built no answer.
 - The limits for saves and searches are guesses. No use of the product stands behind them.
 

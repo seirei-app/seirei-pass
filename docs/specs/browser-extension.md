@@ -198,7 +198,7 @@ The worker MUST ignore a report whose `sender.origin` is the text `"null"`, whic
 
 ### Fill script
 
-The worker adds the fill script with `chrome.scripting.executeScript` and the `documentId` of the report. The script then exists in that one document only. It runs after an `open` report or when the person chooses a login in the popup, and never for a `warm` report.
+The worker adds the fill script with `chrome.scripting.executeScript` and the `documentId` of the report. The script then exists in that one document only. It runs after an `open` report, or when the person chooses a login, **Save this login**, or **Generate a password** in the popup. It never runs for a `warm` report.
 
 - It finds the fields that belong together: those in the same form, or in the same document if there is no form.
 - It places the menu and watches its position while it is open.
@@ -259,7 +259,7 @@ The folders for all users of a computer are listed here for completeness. The ap
 
 These rules apply to every browser:
 
-- The app writes a manifest only for a browser that the person connects under **Settings > Browser**. It MUST NOT write one for each browser that it finds.
+- The app writes a manifest only for a browser that the person connects under **Settings > Browser**. It MUST NOT write one for each browser that it finds. Chrome and Brave on macOS are the exception: they share one file, so connecting one also lets the other start the host. The app still refuses the other one, because it has no [pairing](#pairing).
 - The app removes the manifest when the person disconnects the last browser that uses the file. Chrome and Brave share one file on macOS, so disconnecting one of them MUST NOT break the other.
 - Only the user may write the manifest and the host program. The manifest names the host with an absolute path.
 - On Linux, the app MUST use `$XDG_CONFIG_HOME` instead of `~/.config` if it is set. Chrome and Chromium also read `$CHROME_CONFIG_HOME` first. If the browser runs with other values than the app, it does not find the host, and the popup explains the setup.
@@ -337,6 +337,7 @@ Nobody signs them, so they are only hints. They contain no other data. A false h
 - For an origin that is neither `https` nor `http`, the app MUST answer `match` with nothing before it looks into the index.
 - `origin` is `sender.origin` from Chrome, and `top_origin` comes from `sender.tab.url`. For a request from the popup, both come from the tab or from the report of the frame. The worker MUST NOT take either from the content of a message. `ancestors` comes from `location.ancestorOrigins`, because Chrome offers it to the worker only with another permission. Chrome warns that [content scripts are less trustworthy](https://developer.chrome.com/docs/extensions/develop/concepts/messaging#security-considerations) than the worker.
 - A handle works for one origin, one session, and 2 minutes. The app MUST run the [matching rules](#which-login-belongs-to-a-page) again for `fill`, and decide again whether a confirmation is needed. This is also true for a handle from `search`.
+- On a tab without an `https` or `http` page, such as a new tab, the popup knows no origin. `search` then has none, no result matches the tab, and the handles work only for `copy`.
 - Each `fill` and each `copy` releases one login. There is no request for several.
 - The app calculates the one-time code. The secret behind it never leaves the app.
 - There is no request for all items, for an item by its ID, or for a field that is not a username, a password, or a code.
@@ -350,7 +351,7 @@ Nobody signs them, so they are only hints. They contain no other data. A false h
 - `save` and `generate` have [their own limits](#rules-for-every-write).
 - The app counts in memory, with a clock that never runs backward. A lock does not reset the counts, but it wipes the list of sites behind them, so a site can count twice. A restart of the app resets them. An extension cannot cause one.
 - The app shows the last fills, copies, and saves with time and host. It keeps this list only in memory, and wipes it on lock.
-- A person can mark a login so that every fill and every copy needs a confirmation in the app. This setting is off by default ([EX-6](#decisions)).
+- A person can mark a login so that every fill needs a confirmation in the app. This setting is off by default ([EX-6](#decisions)). It also covers a copy that the browser asks for, which is a proposal, see [EX-24](#open-questions).
 - No request from the extension restarts the timer of the auto-lock ([EX-19](#decisions)). Otherwise the extension could keep the app unlocked forever.
 
 ### When the app is locked, closed, or missing
@@ -389,7 +390,7 @@ The [vault core](../../vault/README.md) keeps saved items encrypted on the disk 
 - For a `search`, the app looks for the text in the titles and hosts of the index, and opens no item. It MUST NOT search in usernames, notes, or other fields, because a result would then reveal them. Vault settings and device names are never results.
 - The app updates the index with each edit. An item that was deleted leaves it at once.
 - A title and a saved website are private. The index MUST be in a type that is wiped, and the app MUST wipe it on lock. It MUST NOT be written to the disk.
-- Until the index is complete, `match` waits. The app builds it outside the thread that draws the interface.
+- Until the index is complete, `match` and `search` wait. The app builds it outside the thread that draws the interface.
 - An item that the app cannot read is not in the index. The app already [reports](vault-format.md#opening-an-account) it.
 - For an item [in conflict](sync-protocol.md#merge-rules), the app uses the displayed version, and the menu says that the login has a conflict.
 
@@ -442,6 +443,12 @@ For `http`, the text MUST say what can happen, for example: "**This page is not 
 
 The app also marks the fill as confirmed in its list. It cannot check a confirmation in the menu or the popup, because a [compromised extension](#what-this-design-does-not-protect) can claim one. Only a confirmation in the app holds against it.
 
+These rules hold for **every** confirmation window that the app opens because of the browser, for a fill, a copy, a reached limit, or a write:
+
+- Only one such window is open at a time. A second request gets the error `busy`. The window closes with the answer "no" after 2 minutes, when the app locks, and when the session ends.
+- The window ignores every key and click in its first 500 ms, and its first focus is on **Cancel**. Otherwise a key that the person pressed for the page could confirm it.
+- For fills, copies, matches, and searches together, the app opens at most 10 windows in a minute for each pairing. After that, it refuses without a window, and the popup says why. Otherwise a compromised extension could open windows until the person agrees to one. The number is a proposal, see [EX-25](#open-questions). Writes have [their own number](#rules-for-every-write).
+
 ## Filling a login
 
 Nothing is ever filled when a page loads. Every fill follows a choice in the menu or the popup, or the shortcut.
@@ -487,9 +494,9 @@ We tested the browser's part in Chrome for Testing 153. A page's overlay turned 
 
 The default is `Command+Shift+L` on macOS and `Ctrl+Shift+L` on Linux ([EX-13](#decisions)). A person can change it in the browser.
 
-The shortcut fills at once if exactly one login matches the top document and no confirmation is needed. Otherwise it opens the menu, or the popup if the focus is in a frame. On an `http` page it therefore never fills at once. The [rate limits](#limits-against-a-compromised-extension) apply. A web page cannot trigger it, because Chrome handles the keys.
+The shortcut fills at once if exactly one login matches the top document, its saved host is the host of the page, and no confirmation is needed. Otherwise it opens the menu, or the popup if the focus is in a frame. On an `http` page it therefore never fills at once. On another host of the same site, the person sees [both hosts](#menu) and picks the login there. This is a choice and not a confirmation, and it is a proposal, see [EX-23](#open-questions). The [rate limits](#limits-against-a-compromised-extension) apply. A web page cannot trigger it, because Chrome handles the keys.
 
-Chrome does not assign the default if [another extension](https://developer.chrome.com/docs/extensions/reference/api/commands) already uses it, and some shortcuts of the browser always win. The popup MUST show the shortcut that `commands.getAll()` reports, and say so if there is none. We did not check whether a supported browser uses these keys itself.
+Chrome does not assign the default if [another extension](https://developer.chrome.com/docs/extensions/reference/api/commands) already uses it, and some shortcuts of the browser always win. The popup MUST show the shortcut that `commands.getAll()` reports, and say so if there is none. In Edge on Windows, [`Ctrl+Shift+L` pastes and searches](https://support.microsoft.com/en-us/microsoft-edge/keyboard-shortcuts-in-microsoft-edge-50d3edab-30d9-c7e4-21ce-37fe2713cfad). That page does not cover Linux, and we did not test which one wins in any browser.
 
 ### One-time codes
 
@@ -553,11 +560,14 @@ A generated password is therefore in the vault before a website can know it. If 
 - An update keeps the password that it replaces, so that a false or failed change does not lock the person out. The item holds the last 5. This is a proposal that needs [XV-8](#vault-format), see [EX-27](#open-questions).
 - The app treats each value as hostile input. A username has at most 1,024 bytes and a password at most 4,096. Both MUST be well-formed UTF-8 without control characters. The app rejects anything else, and never cuts a value. The window shows all text as plain text, and makes characters visible that change the direction of writing.
 - The app refuses a write if the account is read-only, and an update if the item is [in conflict](sync-protocol.md#merge-rules) or has a field kind that the app does not know. The person then uses the app itself.
-- Only one confirmation window is open at a time. A second request gets the error `busy`. The window closes without a change after 2 minutes, when the app locks, and when the session ends.
-- The window ignores every key and click in its first 500 ms, and its first focus is on **Cancel**. Otherwise a key that the person pressed for the page could confirm it.
+- The rules for [every confirmation window](#confirmations) apply.
 - The app opens this window at most 5 times in a minute and 50 times in a day for each pairing. After that, it refuses further requests without a window, and the popup says why. These numbers are a proposal, see [EX-25](#open-questions). The limits of [EX-7](#decisions) do not fit here, because their answer to too many requests is a confirmation, and each write has one already.
 - A request does not restart the auto-lock. The person's own input in the window does, like any other input in the app.
-- One commit saves all open edits of the app, because the vault core has one commit for all changes. If the commit fails or is not confirmed, the app says so, and `generate` returns no password.
+- One commit saves all open edits of the app, because the vault core has one commit for all changes. The [vault core](../../vault/account.blood) reports how a commit ended:
+  - **Success.** The new state is on the disk. The app answers.
+  - **`Rejected` or `Failed`.** The old state stands. The app undoes this one edit in memory, and says that nothing was saved.
+  - **Unconfirmed.** The new state is visible, but a power loss can undo it. The app calls `save` again. If that does not confirm it, the app says that the login may already be changed, and shows it in the app. The answer to the extension is an error, and `generate` MUST NOT return the password. The old password of an update is still in the item.
+  - **`Lost`.** The state on the disk is unknown, and the account becomes read-only. The app says so, and the answer is an error without a password.
 
 ## Passkeys
 
@@ -664,7 +674,7 @@ A change to a page changes the numbers, so it needs the results before and after
 4. **Main-thread time** is the CPU time (`tdur`) of the outermost tasks on the main thread of every process that draws a part of the page, from a trace. CPU time changes less than elapsed time when other programs run.
 5. **A task of the extension** is an outermost task that contains an event with the address of an extension script. EB-9 uses the CPU time of the longest one of each load.
 6. **A difference** is the median over all rounds of B minus A in the same round. The check calculates a 95% confidence interval with 10,000 bootstrap samples and a fixed seed.
-7. **Focus to suggestion** starts at the time stamp of the `keyup` of the Tab key that moved the focus into the field, and ends after the first frame in which the menu shows all 5 matches. 100 warm runs and 40 cold runs. For the popup search, the time starts at the time stamp of the `keydown` in the search field, and ends after the first frame that shows the results for the new text. 100 warm runs.
+7. **Focus to suggestion** starts at the time stamp of the `keyup` of the Tab key that moved the focus into the field, and ends after the first frame in which the menu shows all 5 matches. 100 warm runs and 40 cold runs. For the popup search, the time starts at the time stamp of the `keydown` in the search field, and ends after the first frame that shows the results for the new text. 100 warm runs, spread over two pairings, so that the [limit on searches](#limits-against-a-compromised-extension) does not stop them.
 8. For a **cold** run, the check stops the worker, and waits until the extension's process and the host are gone. Without this wait, the process sometimes survives and the result looks faster than it is.
 9. **Round trip** starts when the worker sends an encrypted `match` for an origin with the scheme `ftp`, and ends when it has decrypted the empty answer. The app answers such a request without the index. 1,000 requests. EB-23 is measured inside the app: 1,000 `match` requests for different sites, and 1,000 `search` requests with texts that match no item, one item, and all items, in a vault of 5,000 generated logins, after the index is complete. **Wake** starts when a content script sends a message to a stopped worker, and ends with the reply. 40 runs.
 10. **Memory** is the used JavaScript heap of the page's main frame after a forced garbage collection, B minus A. The check also prints the memory of the extension's process and of the host, without a limit.
@@ -760,9 +770,9 @@ The first implementation MUST turn these into tests. Each test MUST be seen to f
 | BX-27 | A login is saved for `accounts.example.com`. The person opens `blog.example.com`, `example.com:8443`, and a site under another public suffix. Then the same with the mode "Exact host". | "Same site" fills on `blog.example.com` without a confirmation, and the menu shows both hosts. Nothing matches in the other cases. |
 | BX-28 | The person picks a login with a one-time code, on a page with a code field and on one without. Also with a clipboard that the app cannot write, and with a new copy by the person before the delay ends. | The field and the clipboard have the same code. The copy has the mark of the operating system. The app clears its own copy and never the person's. A failed copy is reported and does not stop the fill. |
 | BX-29 | A search for each planted title, host, username, password, and note, and a 61st search in one minute. Then the person picks a result of another site. | Only titles and hosts are found, and answers contain nothing else. The 61st search needs the person's agreement in the app. The page gets nothing, and the copy does not pass through the browser. |
-| BX-30 | A paired client sends `save` and `generate` with values that are too long, not UTF-8, or contain control characters, two at once, and 6 in one minute | Without a confirmation, no byte of the vault changes. Only one window is open at a time, and the sixth request opens none. |
-| BX-31 | During a save, an update, and a generated password, at each step: the page navigates, the worker stops, the app locks, the commit fails, or the power fails | The login is stored completely or not at all. A page never gets a generated password that is not in the vault. An update keeps the old password. |
-| BX-32 | The person connects each supported browser on macOS and Linux, also with `$XDG_CONFIG_HOME` set, and then disconnects Brave while Chrome stays connected | Each browser finds the host. Chrome still works afterward. A browser that the person did not connect has no manifest. |
+| BX-30 | A paired client sends `save` and `generate` with values that are too long, not UTF-8, or contain control characters, two at once, and 6 in one minute. In another run, it asks 11 times in one minute for a login that needs a confirmation in the app. The person types all the time. | Without a confirmation, no byte of the vault changes and no login is released. Only one window is open at a time. The sixth save and the eleventh fill open none. No key from the first 500 ms confirms anything. |
+| BX-31 | During a save, an update, and a generated password, at each step: the page navigates, the worker stops, the app locks, the commit fails, the commit stays unconfirmed, or the power fails | The login is stored completely or not at all. A page never gets a generated password that is not in the vault. An update keeps the old password. |
+| BX-32 | The person connects each supported browser on macOS and Linux, also with `$XDG_CONFIG_HOME` set, and then disconnects Brave while Chrome stays connected | Each browser finds the host. Chrome still works afterward. A browser that the person did not connect has no manifest, except for Chrome and Brave on macOS. There, the app refuses the one without a pairing. |
 | BX-33 | A session has no request for 2 minutes, and another one waits for a confirmation in the app | The first link closes and the host exits. The second stays open until the answer. |
 
 ## Required changes to other specs
@@ -773,7 +783,7 @@ This page changes no other specification. The changes below are needed before an
 
 - **XV-1. Websites.** Add a field kind for a website. Its `value` holds exactly `origin: str`, at most 300 bytes, and `mode: u8`, 1 for exact host, 2 for same site, and 3 for never. A new website has the mode 2. The origin has the scheme `https` or `http`. The [decoder rules](vault-format.md#decoder-rules) apply to it. Today the format has only two kinds, 1 for shown and 2 for hidden text, and both hold plain UTF-8.
 - **XV-2. Login fields.** Add field kinds for the username, the password, and the secret of a one-time code with its algorithm, digits, and period. The app MUST NOT guess them from the label of a text field. An item that has only the kinds 1 and 2 therefore never matches a page. These kinds work in an item of type 1, so the extension needs no new `item_type`. The app also writes them when it saves a login from the browser. This is a part of question P5.
-- **XV-3. Confirmation.** Add a field kind for "ask in the app before each fill", with one `u8` as its value. [EX-6](#decisions) decides this. An item without the field does not ask.
+- **XV-3. Confirmation.** Add a field kind for "confirm in the app before filling", which also covers a `copy`, with one `u8` as its value. [EX-6](#decisions) decides this. An item without the field does not ask.
 
   An app that does not know a kind treats the whole item as [read-only](vault-format.md#item-type-numbers). Every device needs XV-1 to XV-3 and XV-8 before the first login uses them.
 - **XV-4. Pairing object.** Add an object type and a sealed box purpose, with the account key as the key.
@@ -794,7 +804,7 @@ The code in [`vault/`](../../vault/README.md) follows the format, so the changes
 - **XC-2.** `Account` needs functions to add, list, use, and remove a pairing. The signing seed SHOULD stay inside: the app passes the bytes to sign and gets the signature.
 - **XC-3.** The [index](#index-of-websites) needs no new function. `items` and `with_item` are enough, also for the titles that the search needs.
 - **XC-4.** Add a function that generates a password from `std.sys.Random`, with every allowed character equally likely. The result MUST be in a type that is wiped.
-- **XC-5.** Saving needs no new function to write: `add_item`, `update_item`, and `save` exist. The app needs a way to undo an edit that is not saved, for a commit that failed. A later `save` would otherwise store a login that the person believes was not saved.
+- **XC-5.** Saving needs no new function to write: `add_item`, `update_item`, and `save` exist. The app needs a way to undo one edit that is not saved, for a commit that ended with `Rejected` or `Failed`. A later `save` would otherwise store a login that the person believes was not saved. This does not help after `Unconfirmed`, because the item then counts as saved. The app calls `save` again there.
 
 ### Sync protocol
 
@@ -865,9 +875,9 @@ Only Guilherme can close these. The decisions above leave these details open. Ea
 | EX-20 | Arc for macOS [stopped working on 2026-12-22](https://arc.net/), and its maker points to Dia. Which browsers does version 1 support? | Chrome, Edge, Brave, Chromium, and Vivaldi, each in its stable release and not from Snap or Flatpak. Arc stays in the table of folders for the record. Dia joins only if someone finds its folder for the host and it passes the [scenarios](#browsers-and-host-manifests). We have not looked at Dia or Opera. |
 | EX-21 | Is the Chrome Web Store the only store, and must the budgets hold in every browser? | One store, and budgets in Chrome for Testing only. The Edge store would make the installation in Edge easier, with a second account, a second review, and a second ID in the host manifest. A slow result that only one browser has would stay unnoticed. |
 | EX-22 | May a login that was saved for `https` be filled on an `http` page of the same site? | Yes, because EX-3 makes no exception, with a stronger warning. This is the case that a network attacker wants: they send the person to an `http` copy of a site that has `https`. Offering only logins that were saved for `http` would stop this, and routers and local servers would still work. |
-| EX-23 | What does "Exact host" do on other hosts of the site, and does "Same site" include other ports? | "Exact host" offers nothing elsewhere. Before, other hosts were one confirmation away. "Same site" covers only the standard ports and the saved port, because another port can belong to another program. |
-| EX-24 | What happens when a person picks a search result that does not belong to the page, and how many searches are allowed? | The app copies the chosen field, and the extension never fills it. A person can then still paste it into a wrong page. At most 20 results for each search and 60 searches in a minute. Lower numbers slow down fast typing. No number prevents a list of the vault. |
-| EX-25 | How many saves may the browser ask for? | 5 windows in a minute and 50 in a day for each pairing. More are refused. Someone who moves many accounts by hand could reach the daily number. |
+| EX-23 | What does "Exact host" do on other hosts of the site, does "Same site" include other ports, and does the shortcut fill at once on another host of the site? | "Exact host" offers nothing elsewhere. Before, other hosts were one confirmation away. "Same site" covers only the standard ports and the saved port, because another port can belong to another program. The shortcut opens the menu there instead of filling, because the person would otherwise not see that the host is a different one. The cost is one more key press. |
+| EX-24 | What happens when a person picks a search result that does not belong to the page, and how many searches are allowed? | The app copies the chosen field, and the extension never fills it. A person can then still paste it into a wrong page. The setting of EX-6 covers such a copy too, because it would otherwise be a way around it. At most 20 results for each search and 60 searches in a minute. Lower numbers slow down fast typing. No number prevents a list of the vault. |
+| EX-25 | How many confirmation windows may the browser cause? | For saves, 5 in a minute and 50 in a day for each pairing. For everything else, 10 in a minute. More are refused. Someone who moves many accounts by hand could reach the daily number. Without a number for the others, a compromised extension could ask until the person gives in. |
 | EX-26 | Should the extension offer to save a login by itself after the person sent a form? | Not in version 1. Other password managers do this, and people may expect it. It needs a script that watches forms, new rules, and its own budget. |
 | EX-27 | Does an update from the browser keep the old password? | Yes, the last 5 in the item. It protects against a wrong or false update, and it needs a change of the vault format. Old passwords then stay in the vault, and in its backups. |
 | EX-28 | How is the signing key protected on the MacBook, and does the store account use a hardware security key? | The key is encrypted with a passphrase that only Guilherme types, for each release. The account uses a hardware security key. Both were not part of the answer to EX-18. They make theft of a file or a password useless, and do not stop malware that waits for the next release. |
