@@ -1,0 +1,768 @@
+-------------------------------- MODULE Sync --------------------------------
+(***************************************************************************)
+(* The protocol of docs/specs/sync-protocol.md: devices, one server, and   *)
+(* the network between them.                                               *)
+(*                                                                         *)
+(* Hashes and signatures are perfect.  An operation is a record that       *)
+(* contains the previous operation, so two operations are equal exactly    *)
+(* when their operation_hash is equal, and an operation commits to its     *)
+(* whole history.                                                          *)
+(*                                                                         *)
+(* `sent` holds every operation that ever left a device.  It never         *)
+(* shrinks, so it stands for a network that loses, repeats, delays, and    *)
+(* reorders messages, and for a server that keeps everything it ever saw.  *)
+(*                                                                         *)
+(* A hostile server offers any device anything from `sent`, any older      *)
+(* head, and any head statement that a device could have signed.  The      *)
+(* model does not filter these offers.  Only the client's checks do.       *)
+(***************************************************************************)
+EXTENDS Merge
+
+CONSTANTS
+  Founders,         \* Members from the start.  They share one founding operation.
+  Newcomers,        \* Devices that a member can enroll
+  Restorers,        \* New devices that can restore the backup file
+  Editors,          \* Devices whose user edits items
+  Approvers,        \* Devices whose user adds and revokes devices
+  Revocable,        \* Devices that a user can revoke
+  Compromised,      \* Devices whose signing key the adversary also has
+  Stolen,           \* Founders that only the adversary uses.  They run no client.
+  Server,           \* "honest" or "hostile"
+  Bodies,           \* What an edit can save: "content", "deleted", "oversized"
+  ForgedKinds,      \* Kinds of operation that the adversary signs
+  MaxEdits,         \* Bound on edits by all users together
+  MaxApprovals,     \* Bound on approvals by all users together
+  MaxForged,        \* Bound on operations that the adversary signs
+  MaxRotations,     \* Bound on epoch_change operations that revoke nobody
+  MaxLost,          \* Bound on lost devices
+  StatementSigners, \* Whose statements a client checks: "member" or "everMember"
+  StatementCap,     \* Statements above the head that a client keeps per signer
+  RecordIgnored     \* Whether the ghost field `ignored` is recorded
+
+VARIABLES
+  dev,      \* The state of each device, see NewDevice
+  sent,     \* Every operation that ever left a device
+  server,   \* Honest server: the last operation of its log
+  commits,  \* Honest server, ghost: every operation that it ever committed
+  granted,  \* Ghost: every approval that a user ever gave
+  backup    \* The backup file, or NoBackup
+
+vars == <<dev, sent, server, commits, granted, backup>>
+
+Devices == Founders \union Newcomers \union Restorers
+
+Min(a, b) == IF a < b THEN a ELSE b
+Last(s) == s[Len(s)]
+IsPrefix(s, t) == Len(s) <= Len(t) /\ \A i \in 1..Len(s) : s[i] = t[i]
+
+----------------------------------------------------------------------------
+(* Operations *)
+
+NoOp == [seq |-> 0]
+NoId == <<0, 0>>
+
+\* `over` is a ghost: the oversized versions whose place this version took.
+NoVersion == [id |-> NoId, item |-> 0, stamp |-> <<0, 0>>, parents |-> {},
+              body |-> "none", over |-> {}]
+BaseVersion == [NoVersion EXCEPT !.id = <<0, 1>>, !.item = 1, !.body = "content"]
+
+FirstVault == 0
+
+\* `target` holds the devices that the operation adds or revokes.  `enc` is the
+\* epoch whose key encrypted the payload.  `approval` and `forged` are ghosts:
+\* the approval that the user gave, and whether the adversary signed it.
+Genesis(vault, author, members, version) ==
+  [vault |-> vault, seq |-> 1, prev |-> NoOp, kind |-> "genesis",
+   author |-> author, epoch |-> 1, enc |-> 1, target |-> members,
+   change |-> version, approval |-> NoId, forged |-> FALSE]
+
+\* The enrollment of the founders is over before the model starts, so their
+\* genesis and device_add operations are one operation here.
+Base == Genesis(FirstVault, CHOOSE d \in Founders : TRUE, Founders, BaseVersion)
+
+\* The next operation after log l, by an author that follows the header rules.
+NextOp(l, kind, author, target) ==
+  [vault |-> Last(l).vault, seq |-> Len(l) + 1, prev |-> Last(l), kind |-> kind,
+   author |-> author, target |-> target, enc |-> 0,
+   epoch |-> IF kind = "epoch_change" THEN Last(l).epoch + 1 ELSE Last(l).epoch,
+   change |-> NoVersion, approval |-> NoId, forged |-> FALSE]
+
+RECURSIVE LogOf(_)
+LogOf(o) == IF o = NoOp THEN <<>> ELSE Append(LogOf(o.prev), o)
+
+IsDeviceChange(o) ==
+  o.kind = "device_add" \/ (o.kind = "epoch_change" /\ o.target # {})
+
+\* A payload from the adversary does not decrypt, so clients skip it.
+IsReadable(o) == o.change # NoVersion
+
+----------------------------------------------------------------------------
+(* Membership and log validity.  The invariants use Added and Members. The *)
+(* clients use MembersSeen and PassesValidity, which a run can break.      *)
+
+Added(l) == UNION {o.target : o \in {p \in Range(l) : p.kind \in {"genesis", "device_add"}}}
+Revoked(l) == UNION {o.target : o \in {p \in Range(l) : p.kind = "epoch_change"}}
+\* A device_id never returns after its revocation, so the difference is enough.
+Members(l) == Added(l) \ Revoked(l)
+
+Epoch(l) == Last(l).epoch
+
+MembersSeen(l) == IF Rule("revocation-removes-members") THEN Members(l) ELSE Added(l)
+
+\* Log validity for the operation after log l, without the check of prev_hash.
+PassesValidity(l, o) ==
+  /\ o.vault = Last(l).vault
+  /\ o.seq = Len(l) + 1
+  /\ o.epoch = Epoch(l) + (IF o.kind = "epoch_change" THEN 1 ELSE 0)
+  /\ Rule("author-is-member") => o.author \in MembersSeen(l)
+  /\ CASE o.kind = "data" -> TRUE
+       [] o.kind = "device_add" ->
+            Cardinality(o.target) = 1 /\ o.target \intersect Added(l) = {}
+       [] o.kind = "epoch_change" ->
+            o.target \subseteq MembersSeen(l) /\ o.author \notin o.target
+       [] OTHER -> FALSE
+
+----------------------------------------------------------------------------
+(* Devices *)
+
+NoApproval == [id |-> NoId, by |-> 0, kind |-> "none", target |-> {}, remaining |-> {}]
+NoBackup == [exists |-> FALSE, versions |-> <<>>, log |-> <<>>]
+
+\* All fields are durable except the two volatile ones.  VF-6 lets a client
+\* change all durable fields in one atomic write, so each action is one write.
+NewDevice ==
+  [life |-> "out",          \* "out" before it joins, then "live", then maybe "lost"
+   log |-> <<>>,            \* The verified log
+   view |-> EmptyView,      \* The merged items
+   status |-> "ok",         \* "ok" or "frozen".  Incomplete means "ok" with `kept` not empty.
+   kept |-> {},             \* Statements above the head, and evidence of a fork
+   outbox |-> <<>>,         \* Unsent changes, in order
+   pending |-> NoOp,        \* The signed batch of a device change
+   notices |-> {},          \* Device changes for which it stored a notice
+   approval |-> NoApproval, \* Volatile
+   replies |-> {},          \* Volatile: heads of the replies that it still accepts
+   edits |-> 0,             \* Ghost: number of changes that its user saved
+   heard |-> {},            \* Ghost: checked commitments that its log does not contain
+   ignored |-> {}]          \* Ghost: commitments that it received but did not check
+
+IsLive(d) == dev[d].life = "live"
+IsSyncing(d) == IsLive(d) /\ dev[d].status = "ok" /\ d \in MembersSeen(dev[d].log)
+
+Set(d, state) == dev' = [dev EXCEPT ![d] = state]
+
+KeptOps(s) == {k.op : k \in s.kept}
+
+\* The clock of a device is the greatest timestamp that it knows.
+Clock(s) ==
+  LET stamps == {o.change.stamp : o \in Range(s.log)}
+                \union {c.version.stamp : c \in Range(s.outbox)}
+  IN CHOOSE t \in stamps : \A u \in stamps : ~After(u, t)
+
+OutboxVersions(s) == [i \in DOMAIN s.outbox |-> s.outbox[i].version]
+
+\* What the user sees: the merged log with the unsent changes on top.
+LocalView(s) == MergeAll(s.view, OutboxVersions(s))
+
+\* Whether approval a still covers its change on log l.
+StillSameChange(l, a) ==
+  /\ a.by \in MembersSeen(l)
+  /\ IF a.kind = "device_add"
+     THEN a.target \intersect Added(l) = {}
+     ELSE /\ a.target \subseteq MembersSeen(l)
+          /\ Rule("approval-covers-one-change") => MembersSeen(l) \ a.target = a.remaining
+
+\* The state of device d after its verified log grew by operation o.  Without
+\* the rule "notice-in-same-write", a crash comes before the later write.
+Extended(d, s, o) ==
+  LET l == Append(s.log, o)
+      madeHere == o.author = d /\ ~o.forged
+  IN [s EXCEPT
+        !.log = l,
+        !.view = IF IsReadable(o) THEN MergeVersion(@, o.change) ELSE @,
+        !.kept = {k \in @ : k.op # o},
+        !.heard = @ \ {o},
+        !.ignored = @ \ {o},
+        !.outbox = IF Rule("drop-logged-changes")
+                   THEN SelectSeq(@, LAMBDA c : c.version.id # o.change.id)
+                   ELSE @,
+        \* The batch is now in the log, or the head moved and it is stale.
+        !.pending = NoOp,
+        !.approval = IF @ # NoApproval /\ o.approval # @.id /\ StillSameChange(l, @)
+                     THEN @ ELSE NoApproval,
+        !.notices = IF /\ IsDeviceChange(o) /\ ~madeHere
+                       /\ Rule("notice-in-same-write")
+                    THEN @ \union {o} ELSE @]
+
+\* The state after a rollback, a fork, or an invalid log.
+Frozen(s, evidence) ==
+  [s EXCEPT !.status = "frozen",
+            !.kept = @ \union {[from |-> 0, op |-> o] : o \in evidence},
+            !.heard = @ \union evidence,
+            !.replies = {}]
+
+\* The client can compare two commitments only when they have the same seq.
+ContradictsKept(s, o) == \E k \in KeptOps(s) : k.seq = o.seq /\ k # o
+
+\* A client checks the next operation before it applies it.
+Received(d, s, o) ==
+  LET linked == Rule("check-prev-hash") => o.prev = Last(s.log)
+      valid == PassesValidity(s.log, o)
+      \* An operation commits to its own hash and to its prev_hash.  An invalid
+      \* operation on the client's own head is in no valid log, so it proves nothing.
+      commitments == IF o.vault # Last(s.log).vault \/ (o.prev = Last(s.log) /\ ~valid)
+                     THEN {} ELSE {o, o.prev} \ {NoOp}
+  IN IF linked /\ valid /\ ~ContradictsKept(s, o)
+     THEN Extended(d, s, o)
+     ELSE Frozen(s, commitments \ Range(s.log))
+
+----------------------------------------------------------------------------
+(* The user and the local device.  All of this works without a server. *)
+
+SavedIds(d) == {<<d, n>> : n \in 1..dev[d].edits}
+SavedChanges == UNION {SavedIds(d) : d \in Devices}
+
+\* The user of d edits item 1.  `parents` is one version that the user sees, or
+\* all of them, which resolves a conflict.  An unsent version that is too large
+\* leaves the outbox, and the new version takes over its parents.
+Edit(d, body, parents) ==
+  LET s == dev[d]
+      large == {v \in Range(OutboxVersions(s)) : v.body = "oversized" /\ v.id \in parents}
+      version ==
+        [id |-> <<d, s.edits + 1>>, item |-> 1, body |-> body,
+         stamp |-> Tick(Clock(s), 0, 0, MaxEdits + 1),
+         parents |-> (parents \ {v.id : v \in large})
+                       \union UNION {v.parents : v \in large},
+         over |-> {v.id : v \in large} \union UNION {v.over : v \in large}]
+      \* With this rule removed, the client encrypts a change once, when it saves it.
+      entry == [version |-> version,
+                enc |-> IF Rule("encrypt-again") THEN 0 ELSE Epoch(s.log)]
+  IN /\ IsLive(d) /\ Cardinality(SavedChanges) < MaxEdits
+     /\ Set(d, [s EXCEPT
+          !.edits = @ + 1,
+          !.outbox = Append(SelectSeq(@, LAMBDA c : c.version \notin large), entry),
+          !.view = IF Rule("merge-own-from-log") THEN @ ELSE MergeVersion(@, version)])
+     /\ UNCHANGED <<sent, server, commits, granted, backup>>
+
+EditSome(d) ==
+  LET seen == {v.id : v \in LocalView(dev[d]).current}
+  IN \E body \in Bodies, parents \in {{id} : id \in seen} \union {seen} :
+       Edit(d, body, parents)
+
+\* Signing, storing, and sending a data operation are one step.  A stored batch
+\* that was not sent equals an unsigned change, because it is built from the
+\* log and the outbox alone and becomes stale when the log grows.
+SendChange(d) ==
+  LET s == dev[d]
+      ready == SelectSeq(s.outbox, LAMBDA c : c.version.body # "oversized")
+      o == [NextOp(s.log, "data", d, {}) EXCEPT
+              !.change = Head(ready).version,
+              !.enc = IF Rule("encrypt-again") THEN Epoch(s.log) ELSE Head(ready).enc]
+  IN /\ IsSyncing(d) /\ ready # <<>> /\ s.pending = NoOp
+     /\ o \notin sent
+     /\ Rule("sign-again") \/ \A p \in sent : p.change.id # o.change.id
+     /\ sent' = sent \union {o}
+     /\ UNCHANGED <<dev, server, commits, granted, backup>>
+
+\* The user of d sees the exact change, enters the master password, and d signs
+\* and stores the operation.  A crash between the approval and the signature
+\* leaves no trace, so it needs no step of its own.
+Approve(d, kind, target) ==
+  LET s == dev[d]
+      members == MembersSeen(s.log)
+      asked == Rule("require-approval")
+      a == [id |-> <<d, Cardinality({g \in granted : g.by = d}) + 1>>, by |-> d,
+            kind |-> kind, target |-> target,
+            remaining |-> IF kind = "epoch_change" THEN members \ target ELSE {}]
+      o == [NextOp(s.log, kind, d, target) EXCEPT
+              !.approval = IF asked THEN a.id ELSE NoId]
+  IN /\ IsSyncing(d) /\ s.pending = NoOp /\ s.approval = NoApproval
+     /\ Cardinality(granted) < MaxApprovals
+     /\ \/ /\ kind = "device_add"
+           /\ s.kept = {}  \* An approver has the status Current.
+           /\ \E x \in Newcomers : target = {x} /\ dev[x].life = "out"
+           /\ target \intersect Added(s.log) = {}
+        \/ /\ kind = "epoch_change"
+           /\ \E x \in Revocable \ {d} : target = {x}
+           /\ target \subseteq members
+     /\ Set(d, [s EXCEPT !.pending = o, !.approval = IF asked THEN a ELSE @])
+     /\ granted' = IF asked THEN granted \union {a} ELSE granted
+     /\ UNCHANGED <<sent, server, commits, backup>>
+
+ApproveSome(d) ==
+  \E kind \in {"device_add", "epoch_change"}, x \in Newcomers \union Revocable :
+    Approve(d, kind, {x})
+
+\* The first time and every retry send the same stored bytes.
+SendBatch(d) ==
+  LET s == dev[d]
+  IN /\ IsSyncing(d) /\ s.pending # NoOp /\ s.pending \notin sent
+     /\ sent' = sent \union {s.pending}
+     /\ UNCHANGED <<dev, server, commits, granted, backup>>
+
+\* After the head moved, the same change needs no new approval.  Extended has
+\* already dropped an approval that no longer fits.
+SignAgain(d) ==
+  LET s == dev[d]
+      a == s.approval
+      o == [NextOp(s.log, a.kind, d, a.target) EXCEPT !.approval = a.id]
+  IN /\ IsSyncing(d) /\ a # NoApproval /\ s.pending = NoOp
+     /\ Set(d, [s EXCEPT !.pending = o])
+     /\ UNCHANGED <<sent, server, commits, granted, backup>>
+
+\* A batch that may have been sent stays until the log shows its fate.
+Cancel(d) ==
+  LET s == dev[d]
+      after == [s EXCEPT !.approval = NoApproval,
+                         !.pending = IF @ \in sent THEN @ ELSE NoOp]
+  IN /\ IsLive(d) /\ after # s
+     /\ Set(d, after)
+     /\ UNCHANGED <<sent, server, commits, granted, backup>>
+
+\* The app stops at any point between two writes and starts again.
+Crash(d) ==
+  LET s == dev[d]
+      after == [s EXCEPT !.approval = NoApproval, !.replies = {},
+                         !.outbox = IF Rule("store-before-use") THEN @ ELSE <<>>]
+  IN /\ IsLive(d) /\ after # s
+     /\ Set(d, after)
+     /\ UNCHANGED <<sent, server, commits, granted, backup>>
+
+\* An epoch_change that revokes nobody needs no approval and causes no notice.
+Rotate(d) ==
+  LET o == NextOp(dev[d].log, "epoch_change", d, {})
+  IN /\ IsSyncing(d) /\ dev[d].pending = NoOp
+     /\ Cardinality({p \in sent : p.kind = "epoch_change" /\ p.target = {} /\ ~p.forged})
+          < MaxRotations
+     /\ sent' = sent \union {o}
+     /\ UNCHANGED <<dev, server, commits, granted, backup>>
+
+----------------------------------------------------------------------------
+(* Enrollment, loss, and recovery *)
+
+\* The position at which e became a member of its own log.
+JoinedAt(e) ==
+  CHOOSE i \in DOMAIN dev[e].log :
+    dev[e].log[i].kind \in {"genesis", "device_add"} /\ e \in dev[e].log[i].target
+
+Changes(l) == SelectSeq([i \in DOMAIN l |-> l[i].change], LAMBDA v : v # NoVersion)
+
+\* Steps 6 to 9 of an enrollment.  The reply names the head at the device_add
+\* operation that approver a signed, and x starts with the log up to there.
+Join(x, a) ==
+  /\ dev[x].life = "out" /\ IsSyncing(a) /\ x \in MembersSeen(dev[a].log)
+  /\ \E i \in DOMAIN dev[a].log :
+       LET o == dev[a].log[i]
+           l == SubSeq(dev[a].log, 1, i)
+       IN /\ o.kind = "device_add" /\ o.target = {x} /\ o.author = a /\ ~o.forged
+          /\ Set(x, [NewDevice EXCEPT
+                       !.life = "live", !.log = l,
+                       !.view = MergeAll(EmptyView, Changes(l))])
+  /\ UNCHANGED <<sent, server, commits, granted, backup>>
+
+\* The log of a lost device stays, because the server can still deliver the
+\* statements that it published.
+Lose(d) ==
+  /\ IsLive(d)
+  /\ Cardinality({e \in Devices \ Stolen : dev[e].life = "lost"}) < MaxLost
+  /\ Set(d, [NewDevice EXCEPT !.life = "lost", !.log = dev[d].log, !.edits = dev[d].edits])
+  /\ UNCHANGED <<sent, server, commits, granted, backup>>
+
+\* The app writes one backup file, at any time.  VF-8 keeps the sync state out
+\* of it.  With this rule removed, the file also holds the log.
+WriteBackup(d) ==
+  LET s == dev[d]
+      logged == SelectSeq(Changes(s.log), LAMBDA v : v \in s.view.current)
+  IN /\ Restorers # {} /\ IsLive(d) /\ ~backup.exists
+     /\ backup' = [exists |-> TRUE, versions |-> logged \o OutboxVersions(s),
+                   log |-> IF Rule("restore-starts-new-log") THEN <<>> ELSE s.log]
+     /\ UNCHANGED <<dev, sent, server, commits, granted>>
+
+\* After every device is lost, r opens the backup file and starts a new vault.
+Restore(r) ==
+  LET l == IF Rule("restore-starts-new-log")
+           THEN <<Genesis(r, r, {r}, NoVersion)>>
+           ELSE backup.log
+  IN /\ dev[r].life = "out" /\ backup.exists
+     /\ \A d \in Devices : ~IsLive(d)
+     /\ Set(r, [NewDevice EXCEPT
+                  !.life = "live", !.log = l,
+                  !.outbox = [i \in DOMAIN backup.versions |->
+                                [version |-> backup.versions[i], enc |-> 1]]])
+     /\ sent' = sent \union {Last(l)}
+     /\ UNCHANGED <<server, commits, granted, backup>>
+
+----------------------------------------------------------------------------
+(* The adversary's signing key *)
+
+\* The holder of a stolen key signs on top of any operation that it ever saw.
+\* The server cooperates, so that is every operation in `sent`.  The model
+\* leaves out false head statements, which can only freeze a client, and forged
+\* change sets that decrypt, because a member may write any item.
+Forge(x, base, kind, target) ==
+  LET o == [NextOp(LogOf(base), kind, x, target) EXCEPT !.forged = TRUE]
+  IN /\ Cardinality({p \in sent : p.forged}) < MaxForged
+     /\ sent' = sent \union {o}
+     /\ UNCHANGED <<dev, server, commits, granted, backup>>
+
+ForgeSome ==
+  \E x \in Compromised, base \in sent \union {Base}, kind \in ForgedKinds :
+    \E target \in IF kind = "data" THEN {{}}
+                  ELSE {{y} : y \in (Founders \union Newcomers) \ {x}} :
+      Forge(x, base, kind, target)
+
+----------------------------------------------------------------------------
+(* The hostile server *)
+
+\* The next page of a reply starts with operation o.
+DeliverOperation(d, o) ==
+  /\ Server = "hostile" /\ IsSyncing(d)
+  /\ Set(d, Received(d, dev[d], o))
+  /\ UNCHANGED <<sent, server, commits, granted, backup>>
+
+\* The server claims a head with a lower seq than the verified head.
+ClaimOlderHead(d, seq) ==
+  LET s == dev[d]
+  IN /\ Server = "hostile" /\ IsSyncing(d)
+     /\ Set(d, IF Rule("accept-only-extensions") THEN Frozen(s, {})
+               ELSE [s EXCEPT !.log = SubSeq(@, 1, seq)])
+     /\ UNCHANGED <<sent, server, commits, granted, backup>>
+
+\* Device e signed a statement for every head that it verified since it joined.
+Statements(e) ==
+  IF dev[e].life = "out" THEN {}
+  ELSE {dev[e].log[i] : i \in JoinedAt(e)..Len(dev[e].log)}
+
+\* Who signed a kept statement matters only when the limit can be reached.
+Signer(e) == IF StatementCap < 64 THEN e ELSE 0
+
+DeliverStatement(d, e, o) ==
+  LET s == dev[d]
+      checked == e \in (IF StatementSigners = "member"
+                        THEN MembersSeen(s.log) ELSE Added(s.log))
+      above == o.seq > Len(s.log)
+      full == Cardinality({k \in s.kept : k.from = Signer(e)}) >= StatementCap
+  IN /\ Server = "hostile" /\ IsSyncing(d)
+     /\ o.vault = Last(s.log).vault /\ o \notin Range(s.log)
+     /\ Set(d, IF checked /\ ~above THEN Frozen(s, {o})
+               ELSE IF checked /\ ~full
+               THEN [s EXCEPT
+                       !.heard = @ \union {o},
+                       !.kept = IF Rule("keep-statements-above-head")
+                                THEN @ \union {[from |-> Signer(e), op |-> o]} ELSE @]
+               ELSE [s EXCEPT !.ignored = IF RecordIgnored THEN @ \union {o} ELSE @])
+     /\ UNCHANGED <<sent, server, commits, granted, backup>>
+
+\* The user lets a frozen client continue.  A new fetch extends its log, and
+\* nothing that it kept contradicts the log or another kept commitment.
+Resume(d) ==
+  LET s == dev[d]
+      known == KeptOps(s) \union Range(s.log)
+  IN /\ IsLive(d) /\ s.status = "frozen"
+     /\ \A a, b \in known : a.seq = b.seq => a = b
+     /\ Set(d, [s EXCEPT !.status = "ok"])
+     /\ UNCHANGED <<sent, server, commits, granted, backup>>
+
+DeliverSomeOperation(d) == \E o \in sent : DeliverOperation(d, o)
+ClaimSomeOlderHead(d) == \E seq \in 1..(Len(dev[d].log) - 1) : ClaimOlderHead(d, seq)
+DeliverSomeStatement(d, e) == \E o \in Statements(e) : DeliverStatement(d, e, o)
+
+HostileServer ==
+  \E d \in Devices :
+    \/ DeliverSomeOperation(d)
+    \/ ClaimSomeOlderHead(d)
+    \/ \E e \in Devices \ {d} : DeliverSomeStatement(d, e)
+    \/ Resume(d)
+
+----------------------------------------------------------------------------
+(* The honest server *)
+
+\* A request arrives, perhaps late or for the second time.  Only the atomic
+\* swap on the expected head decides whether it commits.
+Commit(o) ==
+  /\ o \in sent /\ o \notin commits
+  \* With this rule removed, the head was right when the server checked it, and
+  \* the write does not compare it again.
+  /\ IF Rule("compare-and-swap") THEN o.prev = server ELSE o.prev \in commits
+  /\ PassesValidity(LogOf(o.prev), o)
+  /\ server' = o
+  /\ commits' = commits \union {o}
+  /\ UNCHANGED <<dev, sent, granted, backup>>
+
+CommitSome == Server = "honest" /\ \E o \in sent : Commit(o)
+
+\* The server answers a fetch with a snapshot of its head.  A fetch that finds
+\* nothing new changes nothing, so it is not a step.
+Fetch(d) ==
+  LET s == dev[d]
+  IN /\ Server = "honest" /\ IsSyncing(d) /\ d \in Members(LogOf(server))
+     /\ server # Last(s.log)
+     /\ IF Rule("discard-late-replies") THEN s.replies = {}
+        ELSE Cardinality(s.replies) < 2 /\ server \notin s.replies
+     /\ Set(d, [s EXCEPT !.replies = @ \union {server}])
+     /\ UNCHANGED <<sent, server, commits, granted, backup>>
+
+\* The client takes one operation from the reply with head h, or finds the end.
+\* Every published statement arrives with the reply.
+Process(d, h) ==
+  LET s == dev[d]
+      n == Len(s.log)
+      next == IF h.seq < n THEN Frozen(s, {})
+              ELSE IF h.seq = n THEN (IF h = Last(s.log) THEN s ELSE Frozen(s, {h}))
+              ELSE Received(d, s, LogOf(h)[n + 1])
+      contradicted ==
+        \E e \in Devices \ {d} : \E o \in Statements(e) :
+          o.seq <= Len(next.log) /\ next.log[o.seq] # o
+  IN /\ IsSyncing(d) /\ h \in s.replies
+     /\ Set(d, IF contradicted THEN Frozen(next, {})
+               ELSE IF Len(next.log) >= h.seq THEN [next EXCEPT !.replies = @ \ {h}]
+               ELSE next)
+     /\ UNCHANGED <<sent, server, commits, granted, backup>>
+
+ProcessSome(d) == \E h \in dev[d].replies : Process(d, h)
+
+\* The reply is lost, or the client stops waiting for it.
+GiveUp(d) ==
+  /\ Rule("discard-late-replies") /\ dev[d].replies # {}
+  /\ Set(d, [dev[d] EXCEPT !.replies = {}])
+  /\ UNCHANGED <<sent, server, commits, granted, backup>>
+
+HonestServer ==
+  \/ CommitSome
+  \/ \E d \in Devices : Fetch(d) \/ ProcessSome(d) \/ GiveUp(d)
+
+----------------------------------------------------------------------------
+
+Init ==
+  /\ dev = [d \in Devices |->
+              IF d \in Founders
+              THEN [NewDevice EXCEPT !.life = IF d \in Stolen THEN "lost" ELSE "live",
+                                     !.log = <<Base>>,
+                                     !.view = MergeVersion(EmptyView, BaseVersion)]
+              ELSE NewDevice]
+  /\ sent = {}
+  /\ server = Base
+  /\ commits = {Base}
+  /\ granted = {}
+  /\ backup = NoBackup
+
+Next ==
+  \/ \E d \in Editors : EditSome(d)
+  \/ \E d \in Approvers : ApproveSome(d) \/ Rotate(d)
+  \/ \E d \in Devices :
+       \/ SendChange(d) \/ SendBatch(d) \/ SignAgain(d)
+       \/ Cancel(d) \/ Crash(d) \/ Lose(d) \/ WriteBackup(d)
+  \/ \E x \in Newcomers, a \in Devices : Join(x, a)
+  \/ \E r \in Restorers : Restore(r)
+  \/ ForgeSome
+  \/ HostileServer
+  \/ HonestServer
+
+Spec == Init /\ [][Next]_vars
+
+\* A device that can act acts, and a request or a reply that is repeated often
+\* enough arrives.  Users, crashes, and lost replies have no fairness.
+Fairness ==
+  /\ WF_vars(CommitSome)
+  /\ \A d \in Devices :
+       /\ WF_vars(SendChange(d))
+       /\ WF_vars(SendBatch(d))
+       /\ WF_vars(SignAgain(d))
+       /\ WF_vars(Fetch(d))
+       /\ SF_vars(ProcessSome(d))
+
+FairSpec == Spec /\ Fairness
+
+----------------------------------------------------------------------------
+(* Safety.  None of these uses a client-side check, so a removed rule      *)
+(* cannot also weaken the property that should notice it.                  *)
+
+LiveDevices == {d \in Devices : IsLive(d)}
+JoinedDevices == {d \in Devices : dev[d].life # "out"}
+
+Diverged(l, m) == \E i \in 1..Min(Len(l), Len(m)) : l[i] # m[i]
+
+TypeOK ==
+  /\ \A o \in sent :
+       /\ o.seq = Len(LogOf(o))
+       /\ o.kind = "genesis" <=> o.prev = NoOp
+  /\ \A d \in Devices :
+       LET s == dev[d]
+       IN /\ s.life \in {"out", "live", "lost"}
+          /\ s.status \in {"ok", "frozen"}
+          /\ s.life = "out" <=> s.log = <<>>
+          /\ s.pending = NoOp \/ s.pending.author = d
+          /\ s.approval = NoApproval \/ s.approval \in granted
+          /\ s.notices \subseteq Range(s.log)
+          /\ Rule("discard-late-replies") => Cardinality(s.replies) <= 1
+          /\ KeptOps(s) \subseteq s.heard
+
+\* INV-1
+NoAcceptedRollback ==
+  [][\A d \in JoinedDevices : IsPrefix(dev[d].log, dev'[d].log)]_vars
+
+\* Device d received commitment o to the branch of e, its own log has another
+\* operation there, and it did not freeze.
+MissedFork(d, e, o) ==
+  LET l == dev[d].log
+      m == dev[e].log
+  IN /\ dev[d].status # "frozen"
+     /\ o.seq <= Len(l) /\ l[o.seq] # o
+     /\ o.seq <= Len(m) /\ m[o.seq] = o
+
+\* INV-2, for operations, and for the statements that the client must check and
+\* has room to keep.
+ForkDetected ==
+  \A d \in LiveDevices, e \in JoinedDevices :
+    \A o \in dev[d].heard : ~MissedFork(d, e, o)
+
+\* INV-2 as the specification states it, for everything that a device receives.
+ForkDetectedLiteral ==
+  \A d \in LiveDevices, e \in JoinedDevices :
+    \A o \in dev[d].heard \union dev[d].ignored : ~MissedFork(d, e, o)
+
+\* INV-3.  o.prev commits to the log that the author had verified when it signed
+\* o.  Logs only grow, so if the logs of the author and of d had diverged by
+\* then, that log also contradicts the log of d now.
+ForksNeverJoin ==
+  \A d \in JoinedDevices : \A i \in DOMAIN dev[d].log :
+    ~Diverged(LogOf(dev[d].log[i].prev), dev[d].log)
+
+\* INV-4
+Convergence ==
+  \A d, e \in LiveDevices :
+    LET s == dev[d]
+        t == dev[e]
+    IN (/\ s.log = t.log /\ s.outbox = <<>> /\ t.outbox = <<>>
+        /\ {d, e} \subseteq Members(s.log))
+       => /\ s.view.current = t.view.current
+          /\ \A i \in ItemsIn(s.view.current) :
+               Shown(s.view.current, i) = Shown(t.view.current, i)
+          /\ MembersSeen(s.log) = MembersSeen(t.log)
+
+\* INV-6
+NoSilentLoss ==
+  \A d \in LiveDevices :
+    LET l == dev[d].log
+    IN \A i \in DOMAIN l : IsReadable(l[i]) =>
+         \/ l[i].change \in dev[d].view.current
+         \/ \E j \in (i + 1)..Len(l) :
+              l[j].change.item = l[i].change.item /\ l[i].change.id \in l[j].change.parents
+
+\* INV-8
+AuthenticOperations ==
+  \A d \in JoinedDevices : \A i \in 2..Len(dev[d].log) :
+    dev[d].log[i].author \in Members(SubSeq(dev[d].log, 1, i - 1))
+
+\* INV-9
+RevocationIsFinal ==
+  \A d \in JoinedDevices :
+    LET l == dev[d].log
+    IN \A i \in DOMAIN l : l[i].kind = "epoch_change" =>
+         \A j \in (i + 1)..Len(l) : l[j].author \notin l[i].target
+
+\* INV-10.  A device that was ever a member at epoch k has every key up to k.
+NewDataUsesNewKey ==
+  \A d \in JoinedDevices :
+    LET l == dev[d].log
+    IN \A i \in DOMAIN l : l[i].kind = "epoch_change" =>
+         \A j \in (i + 1)..Len(l) : IsReadable(l[j]) =>
+           \A x \in l[i].target : \A p \in 1..(i - 1) :
+             x \in Members(SubSeq(l, 1, p)) => l[j].enc > l[p].epoch
+
+\* INV-11, and stronger: the log itself never holds one change_id twice.
+NoDoubledChange ==
+  \A d \in JoinedDevices :
+    LET s == dev[d]
+    IN /\ \A i, j \in DOMAIN s.view.applied :
+            s.view.applied[i] = s.view.applied[j] => i = j
+       /\ \A i, j \in DOMAIN s.log :
+            IsReadable(s.log[i]) /\ s.log[i].change.id = s.log[j].change.id => i = j
+
+\* INV-12, for an honest server
+OneWinner ==
+  /\ \A a, b \in commits : a.prev = b.prev => a = b
+  /\ \A o \in commits : o \in Range(LogOf(server))
+  /\ \A d \in JoinedDevices : IsPrefix(dev[d].log, LogOf(server))
+
+\* INV-13, for an honest server
+NoFalseAlarm == \A d \in Devices : dev[d].status # "frozen"
+
+LoggedIds(s) == {o.change.id : o \in Range(s.log)}
+OutboxIds(s) == {v.id : v \in Range(OutboxVersions(s))}
+
+\* INV-14, also for a revoked device.  A version that was too large to send
+\* counts as kept when a later version of the same user took its place.
+OutboxSafety ==
+  \A d \in LiveDevices :
+    LET s == dev[d]
+        own == Range(OutboxVersions(s)) \union {o.change : o \in Range(s.log)}
+    IN SavedIds(d) \subseteq {v.id : v \in own} \union UNION {v.over : v \in own}
+
+\* INV-14 as the specification states it.
+OutboxSafetyLiteral ==
+  \A d \in LiveDevices : SavedIds(d) \subseteq OutboxIds(dev[d]) \union LoggedIds(dev[d])
+
+\* INV-15
+NoUnannouncedDeviceChange ==
+  \A d \in LiveDevices :
+    LET s == dev[d]
+    IN \A i \in (JoinedAt(d) + 1)..Len(s.log) :
+         (IsDeviceChange(s.log[i]) /\ (s.log[i].author # d \/ s.log[i].forged))
+           => s.log[i] \in s.notices
+
+\* INV-16
+ApprovedChangesOnly ==
+  /\ \A o \in sent \union {dev[d].pending : d \in Devices} :
+       (o # NoOp /\ IsDeviceChange(o) /\ ~o.forged) =>
+         \E a \in granted :
+           /\ a.id = o.approval /\ a.by = o.author
+           /\ a.kind = o.kind /\ a.target = o.target
+           /\ o.kind = "epoch_change" => a.remaining = Members(LogOf(o))
+  /\ \A d \in JoinedDevices : \A i, j \in DOMAIN dev[d].log :
+       (dev[d].log[i].approval # NoId /\ dev[d].log[i].approval = dev[d].log[j].approval)
+         => i = j
+
+\* INV-17
+RecoveryStartsApart ==
+  \A r \in Restorers \intersect JoinedDevices : \A d \in JoinedDevices :
+    r \in Added(dev[d].log) \/ d = r =>
+      /\ \A o \in Range(dev[d].log) : o.vault # FirstVault
+      /\ Members(dev[d].log) \intersect Founders = {}
+
+----------------------------------------------------------------------------
+(* Liveness, for an honest server.  The bounds end the edits. *)
+
+SyncedExcept(allowed) ==
+  \A d \in Devices :
+    (IsLive(d) /\ d \in Members(LogOf(server))) =>
+      /\ dev[d].log = LogOf(server)
+      /\ \A v \in Range(OutboxVersions(dev[d])) : v.body \in allowed
+      /\ dev[d].pending = NoOp
+
+\* A change that is too large stays in the outbox until the user edits the item.
+EventuallySynced == <>[]SyncedExcept({"oversized"})
+
+\* The liveness property as the specification states it.
+EventuallySyncedLiteral == <>[]SyncedExcept({})
+
+----------------------------------------------------------------------------
+(* Limits that the specification accepts.  Each statement below is false,  *)
+(* and a run must find the state that breaks it.                           *)
+
+IsCurrent(d) == IsLive(d) /\ dev[d].status = "ok" /\ dev[d].kept = {}
+
+\* HS-04: two clients on different branches are both Current.
+NoHiddenFork ==
+  \A d, e \in Devices :
+    ~(IsCurrent(d) /\ IsCurrent(e) /\ Diverged(dev[d].log, dev[e].log))
+
+\* HS-19: a client is Current and has no notice of a revocation that another
+\* device verified, and it accepted a later operation of the revoked device.
+NoHiddenDeviceChange ==
+  \A d, e \in Devices :
+    IsCurrent(d) /\ IsCurrent(e) =>
+      \A o \in Range(dev[e].log) \ Range(dev[d].log) :
+        IsDeviceChange(o) => \A p \in Range(dev[d].log) \ Range(dev[e].log) :
+          p.author \notin o.target \/ o \in dev[d].notices
+
+=============================================================================

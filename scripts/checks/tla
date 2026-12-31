@@ -128,10 +128,11 @@ summary_of() {
   awk '
     /^[0-9,]+ states generated/ { generated = $1; distinct = $4 }
     /^The depth of the complete state graph search is/ { depth = $NF; sub(/\.$/, "", depth) }
+    /is violated by the initial state/ { trace = 1 }
     /^State [0-9]+:/ { trace = $2; sub(/:.*/, "", trace) }
     /^Finished in/ { time = $3; if ($4 != "at") time = time " " $4 }
     END {
-      if (trace) printf "violated as expected, counterexample of %s states, %s", trace, time
+      if (trace) printf "violated as expected, counterexample of %s state%s, %s", trace, (trace == 1 ? "" : "s"), time
       else printf "%s states generated, %s distinct, depth %s, %s", generated, distinct, depth, time
     }
   ' "$1"
