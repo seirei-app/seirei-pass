@@ -198,7 +198,7 @@ The worker MUST ignore a report whose `sender.origin` is the text `"null"`, whic
 
 ### Fill script
 
-The worker adds the fill script with `chrome.scripting.executeScript` and the `documentId` of the report. The script then exists in that one document only. It runs after an `open` report, or when the person chooses a login, **Save this login**, or **Generate a password** in the popup. It never runs for a `warm` report.
+The worker adds the fill script with `chrome.scripting.executeScript` and the `documentId` of the report. The script then exists in that one document only. It runs after an `open` report, when the person uses the [shortcut](#shortcut), or when the person chooses a login, **Save this login**, or **Generate a password** in the popup. It never runs for a `warm` report.
 
 - It finds the fields that belong together: those in the same form, or in the same document if there is no form.
 - It places the menu and watches its position while it is open.
@@ -286,7 +286,7 @@ The extension keeps its key pair in IndexedDB as a `CryptoKey` that cannot be ex
 
 The app keeps a **pairing object** in the account: a random `pairing_id`, a name, the extension's public key, the app's signing seed, and the time of the pairing. The account key seals it, like the device keys. [XV-4](#vault-format) lists what the vault format needs for this.
 
-- The app stores a new pairing with one [commit](vault-format.md#commit-protocol), after the person confirmed it and before it tells the extension that the pairing worked. If the commit fails or is not confirmed, the pairing failed. This commit also saves the person's other edits, because the vault core has one commit for all changes.
+- The app stores a new pairing with one [commit](vault-format.md#commit-protocol), after the person confirmed it and before it tells the extension that the pairing worked. If the commit fails, the pairing failed. If it stays `Unconfirmed` after another `save`, the app also reports a failure, and removes the pairing again with the next commit that works. Until then, its list shows the pairing. This commit also saves the person's other edits, because the vault core has one commit for all changes.
 - An account that is open as read-only cannot get a new pairing. Its stored pairings keep working.
 - The app lists every pairing with its name, its day, and its last use since the app started. It MUST NOT write to the disk for a last use, because each write is a full commit.
 - The person can remove a pairing without the master password. The commit removes the object, and the app ends the session at once.
@@ -345,7 +345,7 @@ Nobody signs them, so they are only hints. They contain no other data. A false h
 ### Limits against a compromised extension
 
 - The app releases logins of at most 20 different items in a minute and 120 in a day for each pairing, by `fill` and `copy` together. After that, each further one needs a confirmation in the app ([EX-7](#decisions)).
-- The app answers `match` with logins for at most 20 different sites in a minute and 120 in a day for each pairing. After that, the app asks the person, and answers with nothing until they agree there. An extension can still try as many sites as it likes, but `match` gives it usernames only up to this limit.
+- The app answers `match` with logins for at most 20 different sites in a minute and 120 in a day for each pairing. After that, the app asks the person, and answers with nothing until they agree there, or with `busy` if [another window](#confirmations) is open. An extension can still try as many sites as it likes, but `match` gives it usernames only up to this limit.
 - A `match` that finds nothing does not count ([EX-7](#decisions)). Otherwise a web page could use up the limit, by sending a window through many login pages, and so switch off filling.
 - **These limits do not hide the list of items.** A `search` gives titles and hosts, and an extension can search for each letter in turn. The app answers at most 60 searches in a minute for each pairing, and gives no second page of results. After that, it asks the person. This slows a collector down and does not stop it. The numbers for `search` are a proposal, see [EX-24](#open-questions).
 - `save` and `generate` have [their own limits](#rules-for-every-write).
@@ -404,7 +404,7 @@ A login has a list of websites. Each one is an origin and a mode:
 | Exact host | The same host and port, and nothing else |
 | Never | Nothing. The app remembers that the person does not want this website. |
 
-"Same site" fills on the whole site without a confirmation ([EX-2](#decisions)). A person can choose "Exact host" for a single login. The two details that EX-2 leaves open, other ports and the other hosts of an "Exact host" login, are in [EX-23](#open-questions).
+"Same site" fills on the whole site without a confirmation ([EX-2](#decisions)). A person can choose "Exact host" for a single login. EX-2 leaves three details open: other ports, the other hosts of an "Exact host" login, and the shortcut on another host of the site. They are in [EX-23](#open-questions).
 
 ### Rules
 
@@ -445,7 +445,7 @@ The app also marks the fill as confirmed in its list. It cannot check a confirma
 
 These rules hold for **every** confirmation window that the app opens because of the browser, for a fill, a copy, a reached limit, or a write:
 
-- Only one such window is open at a time. A second request gets the error `busy`. The window closes with the answer "no" after 2 minutes, when the app locks, and when the session ends.
+- Only one such window is open at a time. A second request that needs a window gets the error `busy`. The window closes with the answer "no" after 2 minutes, when the app locks, and when the session ends.
 - The window ignores every key and click in its first 500 ms, and its first focus is on **Cancel**. Otherwise a key that the person pressed for the page could confirm it.
 - For fills, copies, matches, and searches together, the app opens at most 10 windows in a minute for each pairing. After that, it refuses without a window, and the popup says why. Otherwise a compromised extension could open windows until the person agrees to one. The number is a proposal, see [EX-25](#open-questions). Writes have [their own number](#rules-for-every-write).
 
@@ -459,7 +459,7 @@ The menu exists only in the top document. The fill script adds one element to it
 
 The worker makes a random token for each menu and gives it to the fill script, which puts it into the fragment of the frame's address. The menu sends it to the worker once. The worker accepts it once, only from a menu page in the same tab, and connects this frame with the `documentId` that asked. A menu page without a valid token stays empty. The menu MUST ignore window messages, and MUST NOT send any to the page.
 
-- The menu opens under the field after an `open` report, which always follows an action by the person on that field. If a page sets the focus by itself, nothing opens, and the app gets no question. The first click or Down key in the field then opens the menu ([EX-12](#decisions)). There is no icon in the field.
+- The menu opens under the field after an `open` report, which always follows an action by the person on that field, or after the [shortcut](#shortcut). If a page sets the focus by itself, nothing opens, and the app gets no question. The first click or Down key in the field then opens the menu ([EX-12](#decisions)). There is no icon in the field.
 - A page can still arrange such a click, for example with a label. An open menu is therefore no proof that the person wanted it. Only the rules for [clicks](#clicks) protect the login.
 - The menu has a fixed size that does not depend on the number of matches, and scrolls. The page can read the size of its element.
 - If the field is in a modal dialog, the element MUST be inside that dialog. Chrome does not deliver clicks to anything outside it.
@@ -674,7 +674,7 @@ A change to a page changes the numbers, so it needs the results before and after
 4. **Main-thread time** is the CPU time (`tdur`) of the outermost tasks on the main thread of every process that draws a part of the page, from a trace. CPU time changes less than elapsed time when other programs run.
 5. **A task of the extension** is an outermost task that contains an event with the address of an extension script. EB-9 uses the CPU time of the longest one of each load.
 6. **A difference** is the median over all rounds of B minus A in the same round. The check calculates a 95% confidence interval with 10,000 bootstrap samples and a fixed seed.
-7. **Focus to suggestion** starts at the time stamp of the `keyup` of the Tab key that moved the focus into the field, and ends after the first frame in which the menu shows all 5 matches. 100 warm runs and 40 cold runs. For the popup search, the time starts at the time stamp of the `keydown` in the search field, and ends after the first frame that shows the results for the new text. 100 warm runs, spread over two pairings, so that the [limit on searches](#limits-against-a-compromised-extension) does not stop them.
+7. **Focus to suggestion** starts at the time stamp of the `keyup` of the Tab key that moved the focus into the field, and ends after the first frame in which the menu shows all 5 matches. 100 warm runs and 40 cold runs. For the popup search, the time starts at the time stamp of the `keydown` in the search field, and ends after the first frame that shows the results for the new text. 100 warm runs. Each set uses two new pairings with 50 runs each, so that the [limit on searches](#limits-against-a-compromised-extension) does not stop them, also when the check repeats a set.
 8. For a **cold** run, the check stops the worker, and waits until the extension's process and the host are gone. Without this wait, the process sometimes survives and the result looks faster than it is.
 9. **Round trip** starts when the worker sends an encrypted `match` for an origin with the scheme `ftp`, and ends when it has decrypted the empty answer. The app answers such a request without the index. 1,000 requests. EB-23 is measured inside the app: 1,000 `match` requests for different sites, and 1,000 `search` requests with texts that match no item, one item, and all items, in a vault of 5,000 generated logins, after the index is complete. **Wake** starts when a content script sends a message to a stopped worker, and ends with the reply. 40 runs.
 10. **Memory** is the used JavaScript heap of the page's main frame after a forced garbage collection, B minus A. The check also prints the memory of the extension's process and of the host, without a limit.
@@ -783,7 +783,7 @@ This page changes no other specification. The changes below are needed before an
 
 - **XV-1. Websites.** Add a field kind for a website. Its `value` holds exactly `origin: str`, at most 300 bytes, and `mode: u8`, 1 for exact host, 2 for same site, and 3 for never. A new website has the mode 2. The origin has the scheme `https` or `http`. The [decoder rules](vault-format.md#decoder-rules) apply to it. Today the format has only two kinds, 1 for shown and 2 for hidden text, and both hold plain UTF-8.
 - **XV-2. Login fields.** Add field kinds for the username, the password, and the secret of a one-time code with its algorithm, digits, and period. The app MUST NOT guess them from the label of a text field. An item that has only the kinds 1 and 2 therefore never matches a page. These kinds work in an item of type 1, so the extension needs no new `item_type`. The app also writes them when it saves a login from the browser. This is a part of question P5.
-- **XV-3. Confirmation.** Add a field kind for "confirm in the app before filling", which also covers a `copy`, with one `u8` as its value. [EX-6](#decisions) decides this. An item without the field does not ask.
+- **XV-3. Confirmation.** Add a field kind for "confirm in the app before filling", with one `u8` as its value. [EX-6](#decisions) decides this setting. That it also covers a `copy` is a proposal, see [EX-24](#open-questions). An item without the field does not ask.
 
   An app that does not know a kind treats the whole item as [read-only](vault-format.md#item-type-numbers). Every device needs XV-1 to XV-3 and XV-8 before the first login uses them.
 - **XV-4. Pairing object.** Add an object type and a sealed box purpose, with the account key as the key.
