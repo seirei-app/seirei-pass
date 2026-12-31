@@ -82,6 +82,10 @@ priv fn id_in<K>(bytes: [u8]) -> Id<K> fails { Mismatch } {
     Id.from_bytes<K>(bytes) catch { _ => fail Mismatch { what: "not an ID" } }
 }
 
+priv fn flag(v: std.json.Value, name: str) -> bool fails { Mismatch } {
+    match member(v, name)? { .Bool { value } => value, _ => fail Mismatch { what: "$name is not true or false" } }
+}
+
 /// A number of at most 32 bits.
 priv fn number(v: std.json.Value, name: str) -> u64 fails { Mismatch } {
     match member(v, name)? { .Number { value } => decimal(value.text)?, _ => fail Mismatch { what: "$name is not a number" } }
@@ -751,14 +755,33 @@ priv fn stored_key_error(root: str, id: Id<AccountTag>, files: Vec<(str, Vec<u8>
     fail Mismatch { what: "no keyset without a stored key" }
 }
 
+/// "Invalid" is a result of these operations and not an error, so they always succeed.
+priv fn run_ed25519(operation: str, input: std.json.Value, output: Option<std.json.Value>) -> Option<Error>
+    needs { Crypto } fails { Mismatch } {
+    if operation == "ed25519_check_key" {
+        members(input, ["public_key"])?
+        let wanted = flag(expected(output, ["key_valid"])?, "key_valid")?
+        if Crypto.ed25519_key_valid(hex(input, "public_key")?) != wanted { fail Mismatch { what: "key_valid differs" } }
+        return .None
+    }
+    members(input, ["public_key", "message", "signature"])?
+    let out = expected(output, ["key_valid", "signature_valid"])?
+    let key = hex(input, "public_key")?
+    if Crypto.ed25519_key_valid(key) != flag(out, "key_valid")? { fail Mismatch { what: "key_valid differs" } }
+    let valid = Crypto.ed25519_verify(key, hex(input, "message")?, hex(input, "signature")?)
+    if valid != flag(out, "signature_valid")? { fail Mismatch { what: "signature_valid differs" } }
+    .None
+}
+
 // ---- The runner
 
-priv const GROUPS: [str; 14] = [
-    "account", "device-key", "head", "item", "item-version", "kdf", "keyset", "manifest", "padding", "password",
+priv const GROUPS: [str; 15] = [
+    "account", "device-key",
+    "ed25519-verify", "head", "item", "item-version", "kdf", "keyset", "manifest", "padding", "password",
     "sealed-box", "secret-key", "secret-key-file", "vault-key",
 ]
-// These belong to the sync protocol, which this package does not implement.
-priv const OTHER_FILES: [str; 4] = ["README.md", "ed25519-verify.json", "head-statement.json", "operation-header.json"]
+// The JSON files are structures of the sync protocol, which this package does not implement.
+priv const OTHER_FILES: [str; 3] = ["README.md", "head-statement.json", "operation-header.json"]
 
 priv fn vectors_dir() -> str needs { std.sys.Env } fails { Mismatch } {
     let .Some(dir) = std.sys.Env.var("SEIREI_VECTORS_DIR") else {
@@ -798,6 +821,7 @@ priv fn run_case(case: std.json.Value) -> Option<str>
             "seal_object" => run_seal_object(input, output)?,
             "open_object" => run_open_object(input, output)?,
             "check_account" => run_account(input, output)?,
+            "ed25519_check_key" | "ed25519_verify" => run_ed25519(operation, input, output)?,
             _ => fail Mismatch { what: "unknown operation $operation" },
         }
         let found = match error { .Some(e) => e.code(), .None => "success" }
@@ -842,6 +866,12 @@ test "every account vector gives the result that the specification requires" {
 test "every device key vector gives the result that the specification requires" {
     let bytes = provide { std.sys.SystemEnv, std.sys.SystemFs } { std.sys.Fs.read(std.path.join(vectors_dir()?, "device-key.json"))? }
     provide { VectorLayers } { expect_group("device-key", bytes)? }
+}
+
+test "every Ed25519 vector gives the result that the specification requires" {
+    let bytes = provide { std.sys.SystemEnv, std.sys.SystemFs } { std.sys.Fs.read(std.path.join(vectors_dir()?, "ed25519-verify.json"))? }
+    assert cases_of(bytes, "ed25519-verify")?.len() == 78
+    provide { VectorLayers } { expect_group("ed25519-verify", bytes)? }
 }
 
 test "every head vector gives the result that the specification requires" {

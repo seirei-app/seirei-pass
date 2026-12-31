@@ -14,7 +14,7 @@ Callers use the `Primitives` service in [`service.blood`](service.blood), which 
 | `constant_time_equal` | Vault format: the commitment in a [sealed box](../docs/specs/vault-format.md#sealed-boxes) |
 | `hkdf_sha256_extract`, `hkdf_sha256_expand` | Vault format: [unlock key](../docs/specs/vault-format.md#unlock-key), [sealed boxes](../docs/specs/vault-format.md#sealed-boxes), and HPKE in the [key package](../docs/specs/vault-format.md#key-package) |
 | `x25519_public_key` | Vault format: [device key](../docs/specs/vault-format.md#type-4-device-key) and HPKE in the [key package](../docs/specs/vault-format.md#key-package) |
-| `x25519_shared_secret` | Vault format: HPKE in the [key package](../docs/specs/vault-format.md#key-package) |
+| `x25519_shared_secret` | Vault format: HPKE in the [key package](../docs/specs/vault-format.md#key-package). Browser extension: [sessions](../docs/specs/browser-extension.md#session). The vault core offers it through [`Crypto`](../vault/crypto.blood). |
 | `xchacha20_poly1305_seal`, `xchacha20_poly1305_open` | Nothing yet. The vault format [chose AES-256-GCM](../docs/specs/vault-format.md#rationale). [Issue #16](https://github.com/seirei-app/seirei-pass/issues/16) asks for this cipher. |
 
 The caller must erase the secrets that it receives: `prk`, `okm`, `shared`, and an opened plaintext.
@@ -77,5 +77,5 @@ These tests do not cover:
 - **Timing.** The tests check only the result of `constant_time_equal`, not how long it takes.
 - **Linux arm64.** The tests have passed on macOS arm64 with BLOOD 0.0.28, and on Linux x86_64 with BLOOD 0.0.28 and 0.0.29. They have not run on Linux arm64. Its archive is pinned and contains every symbol.
 - **HPKE**, which the app must build from these primitives and AES-256-GCM.
-- **The Ed25519 key check** (K1 to K4 in the [sync protocol](../docs/specs/sync-protocol.md#key-check)). This package does not provide it. BLOOD 0.0.29 has it as `std.crypto.ed25519_public_key_valid`, and `crypto.awslc` runs it before each verification.
+- **The Ed25519 key check** (K1 to K4 in the [sync protocol](../docs/specs/sync-protocol.md#key-check)). This package does not provide it. The vault core does, in [`Crypto`](../vault/crypto.blood), with `std.crypto.ed25519_public_key_valid`.
 - **`Error.Backend`.** Valid input cannot cause it, so no test reaches it.

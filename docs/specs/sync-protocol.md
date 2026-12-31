@@ -196,6 +196,8 @@ With a prime-order `A`, S6 forces `R` into the prime-order subgroup. The only sm
 
 [Evidence](#evidence) says how these results were measured.
 
+Two implementations of the wrapper exist. The server has [`ed25519.ts`](../../server/src/core/ed25519.ts). The app has `ed25519_key_valid` and `ed25519_verify` in the vault core's [`Crypto`](../../vault/crypto.blood) interface. It runs all five steps on every call, and does not cache the key check.
+
 Cloudflare turns the flag on by default for compatibility dates from [2027-01-12](https://developers.cloudflare.com/workers/configuration/compatibility-flags/#ed25519-cryptosubtleverify-returns-false-for-small-order-points-and-wrong-length-signatures). It covers small-order points and signature length, and it does not reject mixed-order keys. The Workers deployment SHOULD set `webcrypto_ed25519_spec_verify` explicitly. The server MUST run the wrapper whether or not the flag is set.
 
 ### Why this rule
@@ -1252,7 +1254,7 @@ Only Guilherme can close these. The IDs `V`, `S`, and `P` refer to the [project 
 | SY-2 | Answered in [issue #12](https://github.com/seirei-app/seirei-pass/issues/12). The person restores a backup file with the Emergency Kit and the master password, and can then enroll to sync again. This page does that with a new log. | See [Recovery](#recovery). |
 | SY-3 | What does the user see when two devices edited one item offline (V3)? | Every version is kept, and one is displayed by a fixed rule. The screen and field-level merging are open. |
 | SY-4 | Should an edit win over a deletion that happened at the same time? | Yes, because the other choice can lose data. |
-| SY-5 | Answered. The app uses `crypto.awslc`, and our own [`seirei.crypto`](../../crypto/README.md) binding for what that package leaves out. [Issue #16](https://github.com/seirei-app/seirei-pass/issues/16) and the [vault format](vault-format.md#decisions) record the decision. | The app needs the `crypto.awslc` row of the [platform table](#how-to-implement-the-rule-on-each-platform). `crypto.awslc` runs the [key check](#key-check) since BLOOD 0.0.29. The app must still run its own. |
+| SY-5 | Answered. The app uses `crypto.awslc`, and our own [`seirei.crypto`](../../crypto/README.md) binding for what that package leaves out. [Issue #16](https://github.com/seirei-app/seirei-pass/issues/16) and the [vault format](vault-format.md#decisions) record the decision. | The app needs the `crypto.awslc` row of the [platform table](#how-to-implement-the-rule-on-each-platform). `crypto.awslc` runs the [key check](#key-check) since BLOOD 0.0.29. The app still runs its own, in [`vault/crypto.blood`](../../vault/crypto.blood). |
 | SY-6 | Answered in [issue #12](https://github.com/seirei-app/seirei-pass/issues/12). Every enrolled device may add and revoke devices, but only after the person enters the master password again for that change. Every other device shows a notice. | See [Device changes](#device-changes). |
 | SY-7 | Is typing a 20-digit code during enrollment acceptable, and how do desktops without a camera enroll (P7)? | The code is required. The QR content is also available as text, with a second code to type. |
 | SY-8 | Are the padding sizes and the upload delay worth their cost? | Both apply as written. |

@@ -347,7 +347,7 @@ These facts come from the BLOOD v0.0.29 sources, read on 2026-12-31:
 | --- | --- | --- | --- |
 | T27 | A primitive gives wrong output or leaks a secret through timing. | Published test vectors on both the app and the server, and an independent review. S2 and S4 are open. | Test vectors do not find timing leaks or every wrong result. |
 | T28 | A nonce repeats under one key and exposes data. | The proposed XChaCha20-Poly1305 has a 192-bit nonce, which is large enough to choose at random. | A broken random generator defeats this. A cipher with a 96-bit nonce needs stricter rules. |
-| T29 | Two implementations disagree about whether a signature is valid, so devices split. | The protocol defines [one validation rule for Ed25519](https://eprint.iacr.org/2020/1244), and shared vectors cover its edge cases. | The rule is not chosen yet. |
+| T29 | Two implementations disagree about whether a signature is valid, so devices split. | The protocol defines [one validation rule for Ed25519](https://eprint.iacr.org/2020/1244), and shared vectors cover its edge cases. The server and the vault core both implement the rule and pass these vectors. | TM7 is open, so the rule can still change. |
 | T30 | One ciphertext decrypts under two keys, which can [help an attacker guess a password](https://eprint.iacr.org/2020/1491). | `docs/specs/vault-format.md` must say whether each use needs a key-committing construction. | Neither XChaCha20-Poly1305 nor AES-GCM commits to its key. |
 
 Until S2 and S4 are answered, this model makes no claim that real passwords are safe in Seirei Pass.
