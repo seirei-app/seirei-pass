@@ -53,6 +53,14 @@ vars == <<dev, sent, server, commits, granted, backup>>
 
 Devices == Founders \union Newcomers \union Restorers
 
+\* Devices whose user can start a new log to leave a warning.  Only the NewLog configs
+\* replace this definition.
+Starters == {}
+
+\* Agents that a user can create.  Only NewLogAgent.cfg replaces this definition.  Their
+\* scopes, bundles, and revocations are in AgentAccess.tla.
+Agents == {}
+
 Min(a, b) == IF a < b THEN a ELSE b
 Last(s) == s[Len(s)]
 IsPrefix(s, t) == Len(s) <= Len(t) /\ \A i \in 1..Len(s) : s[i] = t[i]
@@ -90,8 +98,9 @@ NextOp(l, kind, author, target) ==
 RECURSIVE LogOf(_)
 LogOf(o) == IF o = NoOp THEN <<>> ELSE Append(LogOf(o.prev), o)
 
+\* An agent_set needs an approval and causes a notice, like a device change.
 IsDeviceChange(o) ==
-  o.kind = "device_add" \/ (o.kind = "epoch_change" /\ o.target # {})
+  o.kind \in {"device_add", "agent_set"} \/ (o.kind = "epoch_change" /\ o.target # {})
 
 \* A payload from the adversary does not decrypt, so clients skip it.
 IsReadable(o) == o.change # NoVersion
@@ -104,6 +113,9 @@ Added(l) == UNION {o.target : o \in {p \in Range(l) : p.kind \in {"genesis", "de
 Revoked(l) == UNION {o.target : o \in {p \in Range(l) : p.kind = "epoch_change"}}
 \* A device_id never returns after its revocation, so the difference is enough.
 Members(l) == Added(l) \ Revoked(l)
+
+\* An agent is not a member.
+AgentsIn(l) == UNION {o.target : o \in {p \in Range(l) : p.kind = "agent_set"}}
 
 Epoch(l) == Last(l).epoch
 
@@ -118,6 +130,7 @@ PassesValidity(l, o) ==
   /\ CASE o.kind = "data" -> TRUE
        [] o.kind = "device_add" ->
             Cardinality(o.target) = 1 /\ o.target \intersect Added(l) = {}
+       [] o.kind = "agent_set" -> Cardinality(o.target) = 1
        [] o.kind = "epoch_change" ->
             o.target \subseteq MembersSeen(l) /\ o.author \notin o.target
        [] OTHER -> FALSE
@@ -126,6 +139,7 @@ PassesValidity(l, o) ==
 (* Devices *)
 
 NoApproval == [id |-> NoId, by |-> 0, kind |-> "none", target |-> {}, remaining |-> {}]
+NoArchive == [log |-> <<>>, unsent |-> <<>>]
 NoBackup == [exists |-> FALSE, versions |-> <<>>, log |-> <<>>]
 \* The open request of a direct comparison and its reply.  `seq` is the head in the request,
 \* and `log` is what the reply commits to.
@@ -150,9 +164,13 @@ NewDevice ==
    comparison |-> NoComparison,  \* Volatile: the direct comparison that its user started
    matched |-> {},          \* Devices whose comparison matched since the last new statement
                             \* of an unknown signer
+   archive |-> NoArchive,   \* The log that a new log replaced, and its unsent versions
    \* The ghosts below record what happened to the device.  The actions of the user
    \* and of the server write them, and no client rule reads them.
-   saved |-> {},            \* Each saved change: its id, its body, and what the user edited
+   saved |-> {},            \* Each saved change: its id, its vault, its body, and what the
+                            \* user edited
+   chosen |-> {},           \* The ids of the versions that the user added from the archive
+   own |-> {},              \* Every version of its old log and outbox when it left that log
    heard |-> {},            \* Commitments that it received and that its log does not contain
    dismissals |-> {}]       \* For each dismissal: whether this device had dropped a statement,
                             \* and which operations that it had heard of came from a branch on
@@ -160,6 +178,9 @@ NewDevice ==
 
 IsLive(d) == dev[d].life = "live"
 IsSyncing(d) == IsLive(d) /\ dev[d].status = "ok" /\ d \in MembersSeen(dev[d].log)
+
+\* The logs that device e has or had.
+LogsOf(e) == {dev[e].log, dev[e].archive.log} \ {<<>>}
 
 Set(d, state) == dev' = [dev EXCEPT ![d] = state]
 
@@ -240,6 +261,8 @@ StillSameChange(l, a) ==
   /\ a.by \in MembersSeen(l)
   /\ IF a.kind = "device_add"
      THEN a.target \intersect Added(l) = {}
+     ELSE IF a.kind = "agent_set"
+     THEN a.target \intersect AgentsIn(l) = {}
      ELSE /\ a.target \subseteq MembersSeen(l)
           /\ Rule("approval-covers-one-change") => MembersSeen(l) \ a.target = a.remaining
 
@@ -314,7 +337,8 @@ Edit(d, body, parents) ==
                 enc |-> IF Rule("encrypt-again") THEN 0 ELSE Epoch(s.log)]
   IN /\ IsLive(d) /\ Cardinality(SavedChanges) < MaxEdits
      /\ Set(d, [s EXCEPT
-          !.saved = @ \union {[id |-> id, body |-> body, edited |-> parents]},
+          !.saved = @ \union {[id |-> id, vault |-> Last(s.log).vault, body |-> body,
+                               edited |-> parents]},
           !.outbox = Append(SelectSeq(@, LAMBDA c : c.version \notin large), entry),
           !.view = IF Rule("merge-own-from-log") THEN @ ELSE MergeVersion(@, version)])
      /\ UNCHANGED <<sent, server, commits, granted, backup>>
@@ -341,6 +365,11 @@ SendChange(d) ==
      /\ sent' = sent \union {o}
      /\ UNCHANGED <<dev, server, commits, granted, backup>>
 
+\* Whether x can enroll in log l: a new device, or one that still has another log.
+CanEnter(x, l) ==
+  \/ x \in Newcomers /\ dev[x].life = "out"
+  \/ IsLive(x) /\ dev[x].archive = NoArchive /\ Last(dev[x].log).vault # Last(l).vault
+
 \* The user of d sees the exact change, enters the master password, and d signs
 \* and stores the operation.  A crash between the approval and the signature
 \* leaves no trace, so it needs no step of its own.
@@ -357,17 +386,22 @@ Approve(d, kind, target) ==
      /\ Cardinality(granted) < MaxApprovals
      /\ \/ /\ kind = "device_add"
            /\ ShowsCurrent(s)
-           /\ \E x \in Newcomers : target = {x} /\ dev[x].life = "out"
+           /\ \E x \in Devices : target = {x} /\ CanEnter(x, s.log)
            /\ target \intersect Added(s.log) = {}
         \/ /\ kind = "epoch_change"
            /\ \E x \in Revocable \ {d} : target = {x}
            /\ target \subseteq members
+        \* A new agent has a new key, so its ID is in no log yet.
+        \/ /\ kind = "agent_set"
+           /\ ShowsCurrent(s)
+           /\ \A e \in Devices : \A l \in LogsOf(e) : target \intersect AgentsIn(l) = {}
      /\ Set(d, [s EXCEPT !.pending = o, !.approval = IF asked THEN a ELSE @])
      /\ granted' = IF asked THEN granted \union {a} ELSE granted
      /\ UNCHANGED <<sent, server, commits, backup>>
 
 ApproveSome(d) ==
-  \E kind \in {"device_add", "epoch_change"}, x \in Newcomers \union Revocable :
+  \/ \E x \in Agents : Approve(d, "agent_set", {x})
+  \/ \E kind \in {"device_add", "epoch_change"}, x \in Devices :
     Approve(d, kind, {x})
 
 \* The first time and every retry send the same stored bytes.
@@ -418,24 +452,48 @@ Rotate(d) ==
 ----------------------------------------------------------------------------
 (* Enrollment, loss, and recovery *)
 
-\* The position at which e became a member of its own log.
-JoinedAt(e) ==
-  CHOOSE i \in DOMAIN dev[e].log :
-    dev[e].log[i].kind \in {"genesis", "device_add"} /\ e \in dev[e].log[i].target
+\* The position at which e became a member of its own log l.
+JoinedLogAt(e, l) ==
+  CHOOSE i \in DOMAIN l : l[i].kind \in {"genesis", "device_add"} /\ e \in l[i].target
+
+JoinedAt(e) == JoinedLogAt(e, dev[e].log)
 
 Changes(l) == SelectSeq([i \in DOMAIN l |-> l[i].change], LAMBDA v : v # NoVersion)
 
+\* What a device that leaves its log keeps of it.  A device without a log has nothing to keep.
+ArchiveOf(s) == [log |-> s.log, unsent |-> OutboxVersions(s)]
+
+\* The ghost `own` of a device that leaves its log in state s.
+OwnVersions(s) == Range(Changes(s.log)) \union Range(OutboxVersions(s))
+
+\* Every version in an archive, parents first.
+ArchivedVersions(archive) == Changes(archive.log) \o archive.unsent
+
+Unsent(versions) == [i \in DOMAIN versions |-> [version |-> versions[i], enc |-> 1]]
+
+\* The state of a device that starts a log of its own, with these versions to send.
+StartedLog(genesis, versions) ==
+  [NewDevice EXCEPT !.life = "live", !.log = <<genesis>>, !.outbox = Unsent(versions)]
+
 \* Steps 6 to 9 of an enrollment.  The reply names the head at the device_add
-\* operation that approver a signed, and x starts with the log up to there.
+\* operation that approver a signed, and x starts with the log up to there.  If x still has
+\* the log that this one replaced, the same write moves it to the archive.  Nothing of the
+\* archive enters the new log until the user of x chooses it.
 Join(x, a) ==
-  /\ dev[x].life = "out" /\ IsSyncing(a) /\ x \in MembersSeen(dev[a].log)
+  /\ IsSyncing(a) /\ CanEnter(x, dev[a].log) /\ x \in MembersSeen(dev[a].log)
   /\ \E i \in DOMAIN dev[a].log :
        LET o == dev[a].log[i]
            l == SubSeq(dev[a].log, 1, i)
+           archive == ArchiveOf(dev[x])
+           missing == SelectSeq(ArchivedVersions(archive),
+                                LAMBDA v : \A c \in Range(l) : c.change.id # v.id)
        IN /\ o.kind = "device_add" /\ o.target = {x} /\ o.author = a /\ ~o.forged
           /\ Set(x, [NewDevice EXCEPT
                        !.life = "live", !.log = l,
-                       !.view = MergeAll(EmptyView, Changes(l))])
+                       !.view = MergeAll(EmptyView, Changes(l)),
+                       !.saved = dev[x].saved, !.own = OwnVersions(dev[x]),
+                       !.archive = IF Rule("archive-on-enrollment") THEN archive ELSE NoArchive,
+                       !.outbox = IF Rule("ask-before-adding") THEN <<>> ELSE Unsent(missing)])
   /\ UNCHANGED <<sent, server, commits, granted, backup>>
 
 \* The log of a lost device stays, because the server can still deliver the
@@ -443,7 +501,9 @@ Join(x, a) ==
 Lose(d) ==
   /\ IsLive(d)
   /\ Cardinality({e \in Devices \ Stolen : dev[e].life = "lost"}) < MaxLost
-  /\ Set(d, [NewDevice EXCEPT !.life = "lost", !.log = dev[d].log, !.saved = dev[d].saved])
+  /\ Set(d, [NewDevice EXCEPT !.life = "lost", !.log = dev[d].log, !.saved = dev[d].saved,
+                               !.archive = dev[d].archive, !.own = dev[d].own,
+                               !.chosen = dev[d].chosen])
   /\ UNCHANGED <<sent, server, commits, granted, backup>>
 
 \* The app writes one backup file, at any time.  VF-8 keeps the sync state out
@@ -458,16 +518,12 @@ WriteBackup(d) ==
 
 \* After every device is lost, r opens the backup file and starts a new vault.
 Restore(r) ==
-  LET l == IF Rule("restore-starts-new-log")
-           THEN <<Genesis(r, r, {r}, NoVersion)>>
-           ELSE backup.log
+  LET started == StartedLog(Genesis(r, r, {r}, NoVersion), backup.versions)
+      s == IF Rule("restore-starts-new-log") THEN started ELSE [started EXCEPT !.log = backup.log]
   IN /\ dev[r].life = "out" /\ backup.exists
      /\ \A d \in Devices : ~IsLive(d)
-     /\ Set(r, [NewDevice EXCEPT
-                  !.life = "live", !.log = l,
-                  !.outbox = [i \in DOMAIN backup.versions |->
-                                [version |-> backup.versions[i], enc |-> 1]]])
-     /\ sent' = sent \union {Last(l)}
+     /\ Set(r, s)
+     /\ sent' = sent \union {Last(s.log)}
      /\ UNCHANGED <<server, commits, granted, backup>>
 
 ----------------------------------------------------------------------------
@@ -544,10 +600,10 @@ ClaimOlderHead(d, seq) ==
                ELSE [s EXCEPT !.log = SubSeq(@, 1, seq)])
      /\ UNCHANGED <<sent, server, commits, granted, backup>>
 
-\* Device e signed a statement for every head that it verified since it joined.
+\* Device e signed a statement for every head that it verified since it joined, also in the
+\* log that it left.
 Statements(e) ==
-  IF dev[e].life = "out" THEN {}
-  ELSE {dev[e].log[i] : i \in JoinedAt(e)..Len(dev[e].log)}
+  UNION {{l[i] : i \in JoinedLogAt(e, l)..Len(l)} : l \in LogsOf(e)}
 
 \* The statements of unknown signers among these entries.
 Unknown(l, entries) == {k \in entries : ~IsKnown(l, k.from)}
@@ -606,7 +662,6 @@ Resume(d) ==
      /\ Set(d, [s EXCEPT !.status = "ok"])
      /\ UNCHANGED <<sent, server, commits, granted, backup>>
 
-DeliverSomeOperation(d) == \E o \in sent : DeliverOperation(d, o) \/ DiscardOperation(d, o)
 ClaimSomeOlderHead(d) == \E seq \in 1..(Len(dev[d].log) - 1) : ClaimOlderHead(d, seq)
 DeliverSomeStatement(d, e) ==
   /\ Server = "hostile"
@@ -628,9 +683,17 @@ InventStatement(d) ==
 \* device, and for the comparing one that equals a device that receives nothing more.
 Targets == IF Comparers = {} THEN Devices ELSE Comparers
 
+\* An operation of another vault can only freeze a client, so the same holds for it.
+DeliverSomeOperation(d) ==
+  /\ IsLive(d)
+  /\ \E o \in {p \in sent : d \in Targets \/ p.vault = Last(dev[d].log).vault} :
+       DeliverOperation(d, o) \/ DiscardOperation(d, o)
+
 HostileServer ==
   \/ \E d \in Devices : DeliverSomeOperation(d) \/ Resume(d)
-  \/ \E d \in Targets :
+  \* A bound, not a rule: after a new log, the server only offers operations and invents
+  \* statements.  The other runs check the rest, which is the same in every log.
+  \/ \E d \in {e \in Targets : dev[e].archive = NoArchive} :
        \/ ClaimSomeOlderHead(d)
        \/ \E e \in Devices \ {d} : DeliverSomeStatement(d, e)
 
@@ -649,11 +712,12 @@ HasWarning(s) == Undismissed(s) # {} \/ s.unknownDropped
 \* The logs that the reply of p can commit to.  A nonce makes p sign its log of now.
 \* Without it, any earlier reply of p passes.  Without a check of the signer, someone else
 \* can claim a match in the name of p.  A device that knows of its own revocation does not
-\* reply, and a lost one cannot.
+\* reply, a lost one cannot, and one that left this log does not.
 RepliesOf(p, l) ==
   (IF Rule("check-signer-of-reply") THEN {} ELSE {l})
   \union
-  (IF ~IsLive(p) \/ p \notin MembersSeen(dev[p].log) THEN {}
+  (IF ~IsLive(p) \/ p \notin MembersSeen(dev[p].log) \/ Last(dev[p].log).vault # Last(l).vault
+   THEN {}
    ELSE IF Rule("compare-with-fresh-reply") THEN {dev[p].log}
    ELSE {SubSeq(dev[p].log, 1, i) : i \in JoinedAt(p)..Len(dev[p].log)})
 
@@ -712,6 +776,72 @@ Dismiss(d) ==
      /\ UNCHANGED <<sent, server, commits, granted, backup>>
 
 CompareSome(d) == \E p \in MembersSeen(dev[d].log) \ {d} : Compare(d, p)
+
+----------------------------------------------------------------------------
+(* A new log that replaces the log of a device that still works *)
+
+\* The versions of operations that d received and did not apply, and of their histories.
+OtherBranches(s) ==
+  UNION {{p.change : p \in Range(LogOf(k.op))} : k \in s.kept}
+    \ ({NoVersion} \union Range(Changes(s.log)))
+
+\* The user of d leaves a log in which d does not show Current, or that revoked d.
+\* The master password is entered here, for exactly this change.  The new log starts with
+\* every version of the old verified log and of the outbox.  One atomic write creates the new
+\* vault and closes the old one.  No other device and no server takes part.
+StartNewLog(d) ==
+  LET s == dev[d]
+      asked == Rule("approve-new-log")
+      a == [id |-> <<d, Cardinality({g \in granted : g.by = d}) + 1>>, by |-> d,
+            kind |-> "genesis", target |-> {d}, remaining |-> {}]
+      vault == IF Rule("new-vault-id") THEN d ELSE Last(s.log).vault
+      genesis == [Genesis(vault, d, {d}, NoVersion) EXCEPT
+                    !.approval = IF asked THEN a.id ELSE NoId]
+      copied == Changes(s.log)
+                  \o (IF Rule("copy-unsent-changes") THEN OutboxVersions(s) ELSE <<>>)
+      kept == IF Rule("copy-whole-versions") THEN copied
+              ELSE [i \in DOMAIN copied |-> [copied[i] EXCEPT !.parents = {}]]
+      absorbed == IF Rule("copy-only-own-versions") THEN {<<>>}
+                  ELSE {<<v>> : v \in OtherBranches(s)}
+  IN /\ d \in Starters /\ IsLive(d) /\ s.archive = NoArchive
+     /\ d \in MembersSeen(s.log) => ~ShowsCurrent(s)
+     /\ Cardinality(granted) < MaxApprovals
+     /\ \E extra \in absorbed :
+          Set(d, IF Rule("leave-old-log")
+                 THEN [StartedLog(genesis, kept \o extra) EXCEPT
+                         !.saved = s.saved, !.archive = ArchiveOf(s), !.own = OwnVersions(s),
+                         !.pending = IF Rule("leave-out-agents") \/ AgentsIn(s.log) = {} THEN @
+                                     ELSE [NextOp(<<genesis>>, "agent_set", d, AgentsIn(s.log))
+                                             EXCEPT !.approval = genesis.approval]]
+                 ELSE [s EXCEPT !.status = "ok", !.kept = {}, !.unknownDropped = FALSE])
+     /\ sent' = IF Rule("leave-old-log") THEN sent \union {genesis} ELSE sent
+     /\ granted' = IF asked THEN granted \union {a} ELSE granted
+     /\ UNCHANGED <<server, commits, backup>>
+
+\* The user of d picks one version from the archive that the new log lacks.  The versions that
+\* it is based on come with it, parents first.
+AddFromArchive(d) ==
+  LET s == dev[d]
+      all == ArchivedVersions(s.archive)
+      here == {o.change.id : o \in Range(s.log)} \union {v.id : v \in Range(OutboxVersions(s))}
+      missing == {v \in Range(all) : v.id \notin here}
+      parentsIn(set) == set \union {v \in missing : \E w \in set : v.id \in w.parents}
+  IN /\ IsLive(d)
+     /\ \E v \in missing :
+          \* No graph in these runs is deeper than three versions.
+          LET picked == parentsIn(parentsIn({v}))
+          IN Set(d, [s EXCEPT
+               !.outbox = @ \o Unsent(SelectSeq(all, LAMBDA w : w \in picked)),
+               !.chosen = @ \union {w.id : w \in picked}])
+     /\ UNCHANGED <<sent, server, commits, granted, backup>>
+
+\* The server says that the evidence is void, for example because the log was replaced or
+\* reset.  A correct client ignores this, so it is a step only without that rule.
+ClaimWarningOver(d) ==
+  /\ ~Rule("ignore-server-claims") /\ IsLive(d)
+  /\ dev[d].status = "ok" => HasWarning(dev[d])
+  /\ Set(d, [dev[d] EXCEPT !.status = "ok", !.kept = {}, !.unknownDropped = FALSE])
+  /\ UNCHANGED <<sent, server, commits, granted, backup>>
 
 ----------------------------------------------------------------------------
 (* The honest server *)
@@ -798,13 +928,15 @@ Next ==
   \/ \E d \in Devices :
        \/ SendChange(d) \/ SendBatch(d) \/ SignAgain(d)
        \/ Cancel(d) \/ Crash(d) \/ Lose(d) \/ WriteBackup(d)
-  \/ \E x \in Newcomers, a \in Devices : Join(x, a)
+  \/ \E x, a \in Devices : Join(x, a)
   \/ \E r \in Restorers : Restore(r)
   \/ ForgeSome
   \/ HostileServer
   \/ HonestServer
   \/ \E d \in Targets : InventStatement(d)
   \/ \E d \in Comparers : CompareSome(d) \/ ReadReply(d) \/ Dismiss(d)
+  \/ \E d \in Starters : StartNewLog(d) \/ ClaimWarningOver(d)
+  \/ Starters # {} /\ \E d \in Devices : AddFromArchive(d)
 
 Spec == Init /\ [][Next]_vars
 
@@ -844,9 +976,12 @@ TypeOK ==
           /\ s.notices \subseteq Range(s.log)
           /\ Rule("discard-late-replies") => Cardinality(s.replies) <= 1
 
-\* INV-1
+\* INV-1.  A device leaves a log only when it moves all of it to its archive, which then
+\* never changes.
 NoAcceptedRollback ==
-  [][\A d \in JoinedDevices : IsPrefix(dev[d].log, dev'[d].log)]_vars
+  [][\A d \in JoinedDevices :
+       \/ IsPrefix(dev[d].log, dev'[d].log) /\ dev'[d].archive = dev[d].archive
+       \/ dev[d].archive = NoArchive /\ dev'[d].archive.log = dev[d].log]_vars
 
 \* Commitment h is to the branch of another device, and the log of d has another
 \* operation there.
@@ -855,7 +990,7 @@ IsForkEvidence(d, h) ==
       o == h.op
   IN /\ h.signed /\ o.vault = l[1].vault
      /\ o.seq <= Len(l) /\ l[o.seq] # o
-     /\ \E e \in JoinedDevices : o.seq <= Len(dev[e].log) /\ dev[e].log[o.seq] = o
+     /\ \E e \in Devices : \E m \in LogsOf(e) : o.seq <= Len(m) /\ m[o.seq] = o
 
 \* INV-2, first part.  It covers every operation, and every statement of a device
 \* that the log of d has added by now, if d had room for the statement.
@@ -956,7 +1091,9 @@ OneWinner ==
 \* INV-13, for an honest server
 NoFalseAlarm == \A d \in Devices : dev[d].status # "frozen"
 
-StoredIds(s) == {v.id : v \in Range(OutboxVersions(s))} \union {o.change.id : o \in Range(s.log)}
+ActiveIds(s) == {v.id : v \in Range(OutboxVersions(s))} \union {o.change.id : o \in Range(s.log)}
+ArchivedIds(s) == {v.id : v \in Range(ArchivedVersions(s.archive))}
+StoredIds(s) == ActiveIds(s) \union ArchivedIds(s)
 
 \* INV-14, also for a revoked device.
 OutboxSafety ==
@@ -976,10 +1113,11 @@ NoUnannouncedDeviceChange ==
          (IsDeviceChange(s.log[i]) /\ (s.log[i].author # d \/ s.log[i].forged))
            => s.log[i] \in s.notices
 
-\* INV-16
+\* INV-16.  A restore needs both secrets instead of an approval.
 ApprovedChangesOnly ==
   /\ \A o \in sent \union {dev[d].pending : d \in Devices} :
-       (o # NoOp /\ IsDeviceChange(o) /\ ~o.forged) =>
+       (/\ o # NoOp /\ ~o.forged
+        /\ IsDeviceChange(o) \/ (o.kind = "genesis" /\ o.author \notin Restorers)) =>
          \E a \in granted :
            /\ a.id = o.approval /\ a.by = o.author
            /\ a.kind = o.kind /\ a.target = o.target
@@ -994,6 +1132,29 @@ RecoveryStartsApart ==
     r \in Added(dev[d].log) \/ d = r =>
       /\ \A o \in Range(dev[d].log) : o.vault # FirstVault
       /\ Members(dev[d].log) \intersect Founders = {}
+
+\* INV-17 for a log that replaced another one.
+NewLogStartsApart ==
+  \A d \in JoinedDevices : dev[d].archive # NoArchive =>
+    /\ \A o \in Range(dev[d].log) : o.vault # dev[d].archive.log[1].vault
+    /\ AgentsIn(dev[d].log) \intersect AgentsIn(dev[d].archive.log) = {}
+
+\* INV-19.  Every version in a new log was in the old log or the outbox of the device that
+\* started it, was saved in the new log, or was chosen by the user of the device that sent it.
+NewLogAbsorbsNothing ==
+  \A d \in JoinedDevices :
+  \A o \in {p \in Range(dev[d].log) : p.vault \in Starters /\ IsReadable(p)} :
+    \/ o.change \in dev[o.vault].own
+    \/ \E e \in Devices : \E c \in dev[e].saved : c.id = o.change.id /\ c.vault = o.vault
+    \/ o.change.id \in dev[o.author].chosen
+
+\* INV-20.  A device that leaves its log archives every version unchanged.  The device that
+\* starts the new log also takes every version unchanged into it.
+NewLogKeepsLocalState ==
+  \A d \in LiveDevices :
+    LET s == dev[d]
+    IN /\ s.own \subseteq Range(ArchivedVersions(s.archive))
+       /\ (s.own # {} /\ s.log[1].author = d) => s.own \subseteq OwnVersions(s)
 
 ----------------------------------------------------------------------------
 (* Liveness, for an honest server.  The bounds end the edits. *)
@@ -1046,5 +1207,30 @@ NoDismissal == \A d \in Devices : IsCurrent(d) => dev[d].dismissals = {}
 \* The same after the client dropped a statement for a lack of room.
 NoDismissalOfDrop ==
   \A d \in Devices : IsCurrent(d) => \A c \in dev[d].dismissals : ~c.dropped
+
+\* A new log ends the frozen state: a client is Current in a new log, and the log in its
+\* archive had forked with the log of another device.
+NoNewLogAfterFork ==
+  \A d, e \in Devices : \A m \in LogsOf(e) :
+    LET old == dev[d].archive.log
+    IN ~(IsCurrent(d) /\ old # <<>> /\ m[1] = old[1] /\ Diverged(old, m))
+
+\* The same for a device that was the only member left, and that then enrolled another one.
+NoNewLogAlone ==
+  \A d \in Devices :
+    ~(/\ IsCurrent(d) /\ dev[d].archive # NoArchive /\ Members(dev[d].archive.log) = {d}
+      /\ \E e \in Devices \ {d} : IsCurrent(e) /\ dev[e].log = dev[d].log)
+
+\* The same for a device that its own log had revoked.
+NoNewLogAfterRevocation ==
+  \A d \in Devices : ~(IsCurrent(d) /\ d \in Revoked(dev[d].archive.log))
+
+\* A user can create an agent again in the new log.
+NoAgentInNewLog ==
+  \A d \in Devices : AgentsIn(dev[d].log) = {} \/ AgentsIn(dev[d].archive.log) = {}
+
+\* A device that enrolled again adds a version from its archive, and it enters the new log.
+NoAddedVersion ==
+  \A d \in Devices : \A o \in Range(dev[d].log) : o.change.id \notin dev[o.author].chosen
 
 =============================================================================

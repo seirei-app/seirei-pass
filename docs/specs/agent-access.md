@@ -401,7 +401,7 @@ A revoked device holds no key of another agent, so no other agent needs a new to
 
 ### After a restore or a new log
 
-A [restored vault](sync-protocol.md#recovery) and a [new log](sync-protocol.md#what-the-client-does) have a new `vault_id`. They contain no agents. Every token for the old vault stops getting new data, and the person creates new agents. A backup file holds no agent, no token, and no audit log.
+A [restored vault](sync-protocol.md#recovery) and a [new log](sync-protocol.md#starting-a-new-log) have a new `vault_id`. They contain no agents. No device in the new log makes another bundle for a token of the old vault, and the person creates new agents. A device that is still on the old log does not know about the new one, so it can go on publishing for the old agents. [Agents and the new log](sync-protocol.md#agents-and-the-new-log) has the rules for the app. A backup file holds no agent, no token, and no audit log.
 
 ## What a leaked token can still read
 
@@ -701,7 +701,7 @@ new:     agent agreement key -> scope key (one per bundle) -> displayed versions
 - **VA-4. Structures.** Add the [bundle](#bundle-bytes), its content, the [agent details](#agent-details), the [use record](#use-records) and its content, and the [token](#token). Add their labels: `agent-signing-key`, `agent-agreement-key`, `agent-token-check`, `agent-scope-key`, `agent-bundle`, `agent-details`, `use-record`, `use-record-hash`, `use-record-key`, `use-list`, and `audit-key`, each with the prefix `seirei-pass/v1/`.
 - **VA-5. Object types.** Add type 11, bundle, type 12, use record, and type 13, use log segment. Types 11 and 12 can lie outside the account directory, and the app sends them to the server. Two sentences must change: that the app sends no file to a server, and that type 9 is the only one that belongs outside the account directory.
 - **VA-6. Use log on the device.** Type 13 holds a run of consecutive records of one agent, up to 1 MiB, sealed with the account key under a new purpose 14. Sync records do not fit, because the limit of 100,000 records is shared with sync. The manifest gets a list of segments, sorted by `vault_id || agent_id || first position`. A second list in the same object holds the [exposed versions](#exposure-list) that the log does not hold. A segment also needs the time when the device got each record, and a short form for a [deleted record](#delete-old-records).
-- **VA-7. Local operation log.** A vault with an agent and no server has a log, a sync state, and sync records, and it keeps its old vault keys. The rules for a vault that does not sync must not apply to it. [Starting to sync](vault-format.md#starting-to-sync) must cover a start without a server. Turning sync off creates a new `vault_id`, so it ends every agent of the vault, and the app must say so.
+- **VA-7. Local operation log.** A vault with an agent and no server has a log, a sync state, and sync records, and it keeps its old vault keys. The rules for a vault that does not sync must not apply to it. [Starting to sync](vault-format.md#starting-to-sync) must cover a start without a server. Turning sync off creates a new `vault_id`, so it ends every agent of the vault, and the app must say so. A vault whose log [replaced another one](sync-protocol.md#replace-a-log) keeps its `vault_id` and its agents.
 - **VA-8. Agent store.** Add `agents/` to the [layout](vault-format.md#layout), with its modes. It is outside the lock and the commit protocol. The app rebuilds it from the account, and deletes a bundle whose agent is revoked or unknown at each unlock.
 - **VA-9. Time.** The [encoding](vault-format.md#encoding) forbids any security decision that depends on a `time`. `expires_at`, `max_offline_hours`, and the [deletion of old records](#delete-old-records) depend on a clock on purpose, so the rule needs these three exceptions.
 - **VA-10. Key changes.** A vault key rotation also needs new bundles, because the audit key changes. A change of the master password, the Secret Key, or the account key needs none. If malware ran on a device, the app MUST also offer to revoke every agent.
@@ -724,7 +724,7 @@ new:     agent agreement key -> scope key (one per bundle) -> displayed versions
 - **SA-11. Client storage.** Add to what the client stores for each vault: every agent with its newest `agent_set`, the revoked agent IDs, the checkpoints by author, the ones that a person set aside, and the [pending revocations](#revoke-an-agent).
 - **SA-12. Roles.** Say that an agent is not a member, and that a member approves agents as well as devices.
 
-If the branch `spec/new-log-fork-escape` changes how a new log starts, that text must also say that a new log contains [no agents](#after-a-restore-or-a-new-log).
+The sync protocol already says that a new log contains [no agents](sync-protocol.md#agents-and-the-new-log).
 
 ## Rejected alternatives
 

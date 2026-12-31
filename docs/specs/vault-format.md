@@ -519,7 +519,7 @@ A failure in step 2 or 3 means that the author of the operation made a bad packa
 
 The log of a vault starts at epoch 1. If a vault does not sync yet and its epoch is higher than 1, the app MUST first move its content to a new `vault_id`, with a new vault key and epoch 1. It does this in one commit. Items keep their `item_id` and `change_id`, except that the vault settings item gets the new `vault_id` as its `item_id`.
 
-If the person turns sync off for a vault, they MUST resolve every conflict first. The app then moves the vault to a new `vault_id` in the same way and drops its sync state and sync records. The old `vault_id` stays bound to its log, so it cannot start a second one.
+If the person turns sync off for a vault, [other rules](sync-protocol.md#replace-a-log) apply if the vault has a sync warning, if this device was revoked, or if its log replaced another one. The vault then keeps a log and a sync state on this device. In every other case, the person MUST resolve every conflict first. The app then moves the vault to a new `vault_id` in the same way and drops its sync state and sync records. The old `vault_id` stays bound to its log, so it cannot start a second one.
 
 ### How this format meets the sync protocol's requirements
 
@@ -762,7 +762,7 @@ The kit is not encrypted, so these rules limit its copies:
 
 ### Backup files
 
-A backup file is one file that holds the active items of every vault. The person chooses a folder, which may be on another drive or in a cloud service. The app writes backups there without asking for the master password, because the file holds the current keyset and the unlocked app has the account key.
+A backup file is one file that holds the active items of every vault, except as listed below. The person chooses a folder, which may be on another drive or in a cloud service. The app writes backups there without asking for the master password, because the file holds the current keyset and the unlocked app has the account key.
 
 | Offset | Field | Type |
 | --- | --- | --- |
@@ -798,6 +798,7 @@ A backup leaves out these things:
 - The Secret Key. The app MUST NOT write it to the backup folder.
 - Vault keys, device private keys, and sync state. Someone who opens a backup cannot read later sync data or act as a device.
 - Deleted versions, and items of type 3.
+- Every [archived vault](sync-protocol.md#the-archive). A backup has no mark for an archive, so a restore would otherwise turn it into an active vault.
 
 The size of the file still shows roughly how much data the person has.
 
