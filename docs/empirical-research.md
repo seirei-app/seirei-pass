@@ -32,6 +32,10 @@ An entry has one of these statuses: `Open`, `Decided`, `Inconclusive`, or `Super
 | [R-004](#r-004-does-a-match-with-every-member-close-the-gap) | 2026-12-31 | Does a match with every member close the gap? | Decided | Yes, except for a fork with a revoked device. |
 | [R-005](#r-005-how-can-an-agent-read-chosen-items-without-a-key-to-the-vault) | 2026-12-31 | How can an agent read chosen items without a key to the vault? | Decided | A signed bundle for each agent, with a new key each time. Guilherme accepted it with AG-1 to AG-15. |
 | [R-006](#r-006-can-a-new-log-end-a-fork-warning-without-hiding-the-fork) | 2026-12-31 | Can a new log end a fork warning without hiding the fork? | Decided | Yes, with an approval, a new vault ID, an archive, and no automatic merge. |
+| [R-007](#r-007-do-two-independent-implementations-of-the-vault-format-agree) | 2026-12-31 | Do two independent implementations of the vault format agree? | Decided | Yes, on all 821 vectors, after one rule was added. |
+| [R-008](#r-008-does-a-power-loss-during-a-save-lose-data) | 2026-12-31 | Does a power loss during a save lose data? | Decided | Not on the simulated disk. No real power loss was tested. |
+| [R-009](#r-009-which-argon2id-does-the-vault-core-use) | 2026-12-31 | Which Argon2id does the vault core use? | Decided | The one that `crypto.awslc` links. The cost still needs the measurement in F4. |
+| [R-010](#r-010-what-does-blood-0028-not-do-for-the-vault-core) | 2026-12-31 | What does BLOOD 0.0.28 not do for the vault core? | Decided | Seven limits, each with what we did about it. |
 
 ## Entries
 
@@ -407,6 +411,173 @@ An independent witness that signs log heads is deferred as [SY-17](specs/sync-pr
 #### Revisit when
 
 The app has an enrollment screen that people can test, or Guilherme takes up SY-17.
+
+### R-007: Do two independent implementations of the vault format agree?
+
+- Status: Decided
+- Date: 2026-12-31
+- Author: Claude Opus 5.6, for Guilherme
+- Related: [issue #26](https://github.com/seirei-app/seirei-pass/issues/26), [the vectors](specs/test-vectors/README.md#how-the-vault-vectors-were-made), [vault core](../vault/README.md)
+
+#### Question
+
+Does the text of the vault format give one answer for every byte and every error? If two people read it differently, one of them writes files that the other cannot open.
+
+#### Deciding result
+
+Merge the vectors only if both implementations give every expected result, and each expected result comes from the specification. If they disagree, the specification is wrong or unclear, and it changes.
+
+#### Method
+
+One agent wrote the BLOOD package. Another agent wrote a Python script from the specification alone, without reading the BLOOD code. They shared one file, which fixes the JSON field names and says which operation checks which rule. The test vectors README now contains it.
+
+The script ran with Python 3.14.4, `cryptography` 46.0.3, OpenSSL 3.5.4, and Unicode 16.0.0. The vault core uses AWS-LC 5.19.0 and the reference Argon2 library. Both ran on macOS arm64.
+
+#### Evidence
+
+- Measured: the vault core gives the expected result in all 821 cases.
+- Measured: a second run of the script wrote the same bytes.
+- Measured: when every expected result was changed, the BLOOD test reported all 821 cases.
+- Measured, against the specification: the implementations read one rule differently. Python rejected an `epoch` of 0 in a manifest entry, and BLOOD accepted it. The specification did not say which is right.
+- Observed: the author of the script also found that the specification did not say whether a checksum comes before or after the check for trailing bytes.
+
+#### Limits
+
+Both authors are the same AI model, so they can share a mistake that the text invites. The vectors do not cover sync values and backup files. Agreement does not show that the construction is secure.
+
+#### Decision
+
+The vectors are merged. An `epoch` in a manifest entry is not 0, and checksums come after the trailing bytes.
+
+#### Revisit when
+
+A TypeScript implementation exists, or a person reviews the format for question S4.
+
+### R-008: Does a power loss during a save lose data?
+
+- Status: Decided
+- Date: 2026-12-31
+- Author: Claude Opus 5.6, for Guilherme
+- Related: [commit protocol](specs/vault-format.md#commit-protocol), [`crash_tests.blood`](../vault/crash_tests.blood), [`fault_tests.blood`](../vault/fault_tests.blood)
+
+#### Question
+
+The commit protocol promises the old state or the new state after a crash at any step. Does the code keep that promise?
+
+#### Deciding result
+
+- After a power loss at any step, the account opens without damage in exactly the old or the new state. If the save reported success, it is the new state.
+- A commit that is wrong on purpose must fail the same check. Without that, a passing check means nothing.
+
+#### Method
+
+`std.sim.SimFs` in BLOOD 0.0.28 simulates a disk that loses or tears everything that was not flushed. `sim_fs_cut_sweep` cuts the power before and after each write, flush, rename, and deletion, with 16 random seeds each. The tests sweep the first commit and a later save. They also sweep the open after each interrupted save, which is a second power loss during recovery. Another test makes each call of a save fail once, or fail from then on, and compares the result with the disk.
+
+#### Evidence
+
+- Measured: every sweep passes. The first commit and the later save each have more than 30 steps, and the recovery sweeps ran 32,448 checks.
+- Measured: the sweeps fail for a commit that never flushes a file, for one that never flushes a directory, and for a cleanup that runs before the new head is durable.
+- Measured: a failed save keeps every edit in memory, and a second `save` writes them.
+- Measured: a full disk at any point of a save leaves the old state.
+
+#### Limits
+
+The simulated disk follows a model. It cannot show whether `F_FULLFSYNC` reaches the storage of a real drive, and it has no file modes. Nobody cut the power of a real computer. The tests ran on macOS only.
+
+#### Decision
+
+The commit protocol stays as it is.
+
+#### Revisit when
+
+The app supports another operating system, or someone can test with a real power loss.
+
+### R-009: Which Argon2id does the vault core use?
+
+- Status: Decided
+- Date: 2026-12-31
+- Author: Claude Opus 5.6, for Guilherme
+- Related: [issue #26](https://github.com/seirei-app/seirei-pass/issues/26), [decisions](specs/vault-format.md#decisions), [F4](specs/vault-format.md#open-questions-for-guilherme)
+
+#### Question
+
+Guilherme decided on the reference library in C, pinned by commit and SHA-256. Should the app bind it again, or use the copy inside `crypto.awslc`?
+
+#### Deciding result
+
+Use the copy in `crypto.awslc` if its commit is known, its bytes are pinned, and it gives the result of RFC 9106. Otherwise, build our own.
+
+#### Method
+
+We read `metadata.json` in the macOS arm64 archive that `crypto.awslc` pins (SHA-256 `b9ff7f1cbf1bcceb60e4c78c48d214957379593a1989ffe4d21de87d210dc942`). [`vault/argon2_rfc`](../vault/argon2_rfc/rfc9106_tests.blood) links the same archive and runs the vector of RFC 9106, section 5.3. The `kdf` vectors compare `crypto.awslc` with OpenSSL 3.5.4.
+
+The times come from a release build on a MacBook with an Apple M4 Max and 36 GB of memory, with 256 MiB, 3 passes, and 1 lane. Other work was running at the same time.
+
+#### Evidence
+
+- Sourced: the metadata names `phc-winner-argon2` tag `20190702`, commit `62358ba2123abd17fccf2a108a301d4b52c01a7c`.
+- Measured: the library gives the tag of RFC 9106, with the secret value and the associated data.
+- Measured: `crypto.awslc` and OpenSSL agree on every `kdf` case, also at both bounds of each parameter.
+- Measured: opening an account took 322 to 329 ms in 2 runs. Nearly all of it is Argon2id, which took 328 ms alone in one run. A third run took 987 ms, while many other processes used the computer.
+
+#### Limits
+
+We did not build the library from source and compare it with the archive. The commit is the statement of the archive's author. The Linux archives did not run. This computer is fast, so the times say nothing about the slowest computer that the app will support.
+
+#### Decision
+
+The app uses the copy in `crypto.awslc`. A second binding would link the same code twice. `parallelism` is 1, because `crypto.awslc` computes all lanes on one thread. More lanes would help only an attacker.
+
+Guilherme approved 256 MiB and 3 passes for now. F4 stays open until someone measures the slowest supported computer.
+
+#### Revisit when
+
+`crypto.awslc` pins another archive, or F4 has its measurement.
+
+### R-010: What does BLOOD 0.0.28 not do for the vault core?
+
+- Status: Decided
+- Date: 2026-12-31
+- Author: Claude Opus 5.6, for Guilherme
+- Related: [vault core](../vault/README.md), [secrets in memory](specs/vault-format.md#secrets-in-memory)
+
+#### Question
+
+Which limits of the language and its library can weaken a promise of the vault format, or surprise the next author?
+
+#### Deciding result
+
+If a limit weakens a promise, change the code so that the promise holds, or name the gap in the [README](../vault/README.md#limits).
+
+#### Method
+
+We read the source at tag `v0.0.28` and wrote the vault core with it.
+
+#### Evidence
+
+| Limit | Kind | What we did |
+| --- | --- | --- |
+| `Fs.sync_dir_os` reports success on a filesystem that cannot flush a directory. | Sourced | Each directory is opened and flushed with `Fs.sync`, which reports the error. A test covers it. |
+| `Fs.sync` uses `fsync` if the filesystem has no `F_FULLFSYNC`, and does not say so. | Sourced | Nothing. The README names the gap. |
+| `std` offers no plain `fsync` on macOS, only `F_FULLFSYNC` or a barrier. | Sourced | Every flush is `F_FULLFSYNC`. |
+| `OpenHow` refuses a symbolic link only in the last part of a path. | Sourced | Each directory of the account is checked before its use. The README names the race that remains. |
+| A `str` cannot be the content of a `Secret`. | Sourced | All text of an item is `Vec<u8>` with checked UTF-8. |
+| `std.crypto.SecretStruct` asks for a type that cannot be cloned, but every plain struct can be. | Measured | The item types contain a `Cell`, which has no `clone`. |
+| A package that leaves out `allow_ffi` for a dependency makes the check of that dependency fail. | Measured | Every package in the workspace names it. |
+
+`SimFs` and `pkg/verify` did what the tests needed, so the project has no simulator or property test library of its own.
+
+#### Limits
+
+This list has only what this work met. It is not a review of `std`.
+
+#### Decision
+
+BLOOD 0.0.28 is enough for the vault core on macOS.
+
+#### Revisit when
+
+The project moves to another BLOOD release, or supports another operating system.
 
 ## Template
 

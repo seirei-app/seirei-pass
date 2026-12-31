@@ -195,7 +195,7 @@ The secret scan in `scripts/check` takes these keys for real ones. [`.gitleaks.t
 
 ## How the vault vectors were made
 
-A Python script wrote the 14 files. It implements the vault format from the text of the specification, with its own encoders and strict decoders. Its author did not read the BLOOD code. The primitives come from OpenSSL, and the vault core uses AWS-LC and the reference Argon2 library, so the two share no cryptographic code. [R-005](../../empirical-research.md#r-005-do-two-independent-implementations-of-the-vault-format-agree) records the comparison.
+A Python script wrote the 14 files. It implements the vault format from the text of the specification, with its own encoders and strict decoders. Its author did not read the BLOOD code. The primitives come from OpenSSL, and the vault core uses AWS-LC and the reference Argon2 library, so the two share no cryptographic code. [R-007](../../empirical-research.md#r-007-do-two-independent-implementations-of-the-vault-format-agree) records the comparison.
 
 The script is not in the repository, because TypeScript is the only approved exception to BLOOD. [The pull request that added the files](https://github.com/seirei-app/seirei-pass/pulls?q=is%3Apr+26+in%3Abody) contains it in its comments. To regenerate the files:
 

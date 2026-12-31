@@ -36,7 +36,7 @@ A `for` loop over `fields` works only inside this package, because a `Field` can
 
 ## Choices that the specification leaves open
 
-- **Argon2id** comes from `crypto.awslc`. The archive that it pins by SHA-256 contains the reference library `phc-winner-argon2` `20190702`, commit `62358ba2123abd17fccf2a108a301d4b52c01a7c`. A second binding would link the same code twice. [R-007](../docs/empirical-research.md#r-007-which-argon2id-does-the-vault-core-use) has the evidence.
+- **Argon2id** comes from `crypto.awslc`. The archive that it pins by SHA-256 contains the reference library `phc-winner-argon2` `20190702`, commit `62358ba2123abd17fccf2a108a301d4b52c01a7c`. A second binding would link the same code twice. [R-009](../docs/empirical-research.md#r-009-which-argon2id-does-the-vault-core-use) has the evidence.
 - **Every flush** is `F_FULLFSYNC` on macOS. The format allows `fsync` for some of them, but `std` does not offer it there. If a filesystem cannot flush a directory, a save fails.
 - **An account with a syncing vault** does not open. An edit here could not write the outbox in the same commit, so it could get lost.
 
