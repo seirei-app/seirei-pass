@@ -163,6 +163,7 @@ run "Crypto vectors" scripts/checks/crypto-vectors
 run "Vault core" scripts/checks/vault
 run "Sync server" scripts/checks/server
 run "TLA+ model of the sync protocol" scripts/checks/tla
+run "Extension budgets (placeholder, nothing measured)" scripts/checks/extension-budget
 
 echo "scripts/check at $commit on $host"
 echo
