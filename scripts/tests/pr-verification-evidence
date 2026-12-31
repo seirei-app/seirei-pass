@@ -1,0 +1,330 @@
+#!/usr/bin/env bash
+# Tests which evidence and Markdown scripts/checks/pr-verification accepts.
+# scripts/checks/repository-tooling runs it.
+set -euo pipefail
+
+# shellcheck source=scripts/tests/support
+source "$(dirname "$0")/support"
+
+new_repository pr
+
+claims=(
+  "All tests passed on Linux."
+  "npm test passed"
+  "0 failures"
+  "${fence}
+Tests pass (exit code: 0)
+$fence"
+  "All tests pass ✅"
+  "Works."
+  "scripts/check passed successfully on this branch."
+  "${fence}
+ok 69 tests passed
+$fence"
+  "The result on the branch, which has the fix for the parser:
+
+${fence}text
+# tests 69
+# pass 69
+# fail 0
+$fence"
+  "${fence}
+test result: ok. 69 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+$fence"
+  "${fence}
+69 passed, 0 failed, 0 errors in 1.2s
+$fence"
+)
+for claim in "${claims[@]}"; do
+  tooling
+  after=$claim
+  write_body
+  rejects "a claim as the result: $(tr '\n' ' ' <<< "$claim")" '"### After (branch)" only says that tests pass'
+done
+tooling
+before=${claims[0]}
+write_body
+rejects "a claim as the result on main" '"### Before (main)" only says that tests pass'
+tooling
+before="$fence
+3 tests failed, 66 passed
+$fence"
+after="The server answers the health request:
+
+$fence
+200 ok
+$fence"
+write_body
+accepts "results that contain the words of a claim and a fact"
+
+# Only the search for claims sets the variable claims.
+cat > "$work/bin/awk" << END
+#!/usr/bin/env bash
+[ -z "\${claims:-}" ] || exit 2
+exec "$(command -v awk)" "\$@"
+END
+chmod +x "$work/bin/awk"
+tooling
+rejects "evidence that awk could not read" "the check is incomplete"
+rm "$work/bin/awk"
+
+tooling
+before="$fence
+403 Forbidden
+$fence"
+after="$fence
+200 OK
+$fence"
+write_body
+accepts "the status of an HTTP response as the result"
+
+tooling
+head_before=$head
+add_file scripts/another
+rejects "the head commit from before the last push" "Head commit is $head_before, but the last commit of the pull request is $head"
+tooling
+edit "- Head commit:" "- Head commit: ${head:0:12}"
+rejects "a short head commit" "Head commit is ${head:0:12}, but"
+tooling
+edit "- Base commit:" "- Base commit: $head"
+rejects "a wrong base commit" "Base commit is $head, but the merge base is $main"
+
+for image in "![x](https://example.com/a.png)" "![x](./a.png)" "![x]($assets/placeholder)" "<img alt='x' src='https://example.com/a.png'>" \
+  "![x]($assets/../../a.png)" \
+  "![x](https://github-com/user-attachments/assets/12345678-aaaa-bbbb-cccc-123456789abc)"; do
+  tooling
+  captures=$image
+  write_body
+  rejects "an image that is not attached: $image" "is not attached to GitHub"
+done
+for image in "![x][shot]" "<IMG
+src=\"https://example.com/a.png\">"; do
+  tooling
+  captures=$image
+  write_body
+  rejects "an image without a readable address: ${image%%$'\n'*}" "Write it on one line as: ![text](address)"
+done
+tooling
+captures="![x]($assets/12345678-aaaa-bbbb-cccc-123456789abc \"title\")"
+write_body
+accepts "an attached image with a title"
+captures="The syntax is \`![x](a.png)\`."
+write_body
+accepts "an image in a code span"
+
+for type_and_path in "Repository tooling|scripts/a" "Sync server|server/a.ts" "Crypto or vault format|vault/a.blood"; do
+  start "${type_and_path%|*}" "${type_and_path#*|}"
+  after="![The result]($assets/12345678-aaaa-bbbb-cccc-123456789abc)"
+  write_body
+  rejects "only a capture as the result: $type" "$type needs the output between two lines"
+done
+attachment=$assets/12345678-aaaa-bbbb-cccc-123456789abc
+for address in "$attachment/../../a" "$attachment.png" "https://example.com/?from=$attachment"; do
+  tooling
+  before=$address
+  write_body
+  rejects "an address that only resembles an attachment: $address" '"### Before (main)" needs the output'
+done
+for text in "$attachment" "See $attachment." "[The video]($attachment)" "<$attachment>"; do
+  tooling
+  before=$text
+  write_body
+  accepts "an attachment as the result: $text"
+done
+tooling
+edit "Video, because" "![x]($assets/12345678-aaaa-bbbb-cccc-123456789abc)"
+rejects "an attachment as the text of Not checked" '"### Not checked" is empty'
+start "Extension, Sync server" extension/a.ts server/a.ts
+after="#### Sync server
+
+$fence
+HTTP/1.1 409 Conflict
+$fence
+
+![After, the response]($assets/12345678-aaaa-bbbb-cccc-123456789abc)
+
+#### Extension
+
+All tests pass."
+captures="Chrome for Testing 143.0.7499.40"
+write_body
+rejects "a capture of one change type as the result of another" '"#### Extension" only says that tests pass'
+after=${after/All tests pass./See the capture.}
+write_body
+printf '\n![After, Extension: the popup shows the conflict](%s)\n' "$attachment" >> "$body"
+accepts "a capture at the end that names its change type"
+
+start CLI cli/a.blood
+after="$assets/12345678-aaaa-bbbb-cccc-123456789abc
+
+- Exit code: \`0\`
+- Exit code: \`3\`
+- Exit code: \`4\`"
+write_body
+accepts "a video and the exit codes as the result of a CLI"
+edit "- Exit code: \`4\`" ""
+rejects "a CLI with two of the three results" "CLI needs three results"
+after="$fence
+item outside the scope
+$fence"
+write_body
+rejects "a CLI without an exit code" "CLI needs three results"
+
+start Extension extension/a.ts
+edit "Chrome for Testing" "Chrome for Testing, the newest one."
+rejects "an extension without the browser version" "Extension needs the browser version"
+edit "- Machine:" "- Machine: arch-vm, Chrome for Testing 143.0.7499.40"
+accepts "an extension with the browser version in Machine"
+start Extension extension/a.ts
+captures="![After, the popup in Chrome for Testing 143.0.7499.40]($attachment)"
+write_body
+accepts "an extension with the browser version in the text of a capture"
+
+for name in Before: After:; do
+  start "Desktop UI" desktop/a.blood
+  sed "s/$name/Something:/" "$body" > "$body.new" && mv "$body.new" "$body"
+  rejects "a desktop change without the screenshot: $name" "Desktop UI needs an attached screenshot"
+done
+start "Desktop UI" desktop/a.blood
+captures="$before
+$after"
+before="See the captures."
+after=$before
+write_body
+accepts "a desktop change with every screenshot under Captures"
+printf '\n%s\n' "$captures" >> "$body"
+edit "### Captures" "### Captures
+"
+sed '/^### Captures/,/^### Not checked/{/^[!<]/d;}' "$body" > "$body.new" && mv "$body.new" "$body"
+accepts "screenshots that gh added at the end of the description"
+sed "s/22222222/11111111/" "$body" > "$body.new" && mv "$body.new" "$body"
+rejects "one file as two screenshots" "needs a different file for each screenshot"
+after=
+write_body
+rejects "an empty result with a screenshot under Captures" '"### After (branch)" needs the output'
+start "Desktop UI" desktop/a.blood
+before="Not on main: the window does not exist."
+write_body
+accepts "a new window without screenshots from main"
+after="It opens."
+write_body
+rejects "a new window without a screenshot" 'the alternative text "After: <'
+start "Desktop UI, Sync server" desktop/a.blood server/a.ts
+before="![Before: the window]($assets/11111111-aaaa-bbbb-cccc-123456789abc)"
+after="#### Sync server
+
+$fence
+HTTP/1.1 409 Conflict
+$fence
+
+![After: the response]($attachment)
+
+#### Desktop UI
+
+The window opens."
+write_body
+rejects "a screenshot of the server as the one of the desktop" 'the alternative text "After, Desktop UI: <'
+after="$after
+
+![After: the window]($assets/22222222-aaaa-bbbb-cccc-123456789abc)"
+write_body
+accepts "a screenshot in the part of the desktop"
+
+tooling
+awk '{ printf "%s\r\n", $0 }' "$body" > "$body.new" && mv "$body.new" "$body"
+accepts "a description with CRLF line ends"
+
+tooling
+after="$fence$fence
+$fence
+## Verification
+### Commands
+<!-- output -->
+![x](a.png)
+$fence$fence"
+write_body
+accepts "headings, comments and images inside a code block"
+after="~~~
+$fence
+refused
+~~~"
+write_body
+accepts "a code block with tildes"
+tooling
+after="The marker \`<!--\` is refused now.
+
+$after"
+write_body
+accepts "a comment marker in a code span"
+
+tooling
+edit "## Why" "## Why
+
+The parser reads <!-- wrong."
+accepts "an open comment marker in a paragraph before Verification"
+tooling
+edit "## Verification" "$fence
+## Verification
+$fence"
+rejects "a Verification heading inside a code block" 'no "## Verification" section'
+tooling
+edit "## Verification" "<!--
+## Verification
+-->"
+rejects "a Verification heading inside a comment" 'no "## Verification" section'
+tooling
+edit "### After (branch)" "<!-- ### After (branch)
+### After (branch) -->"
+rejects "a part heading inside a comment" 'The heading "### After (branch)" is missing'
+tooling
+printf '\n## Verification\n' >> "$body"
+rejects "two Verification headings" '2 "## Verification" headings'
+tooling
+edit "### After (branch)" "## Notes
+
+### After (branch)"
+rejects "a part after the end of Verification" 'The heading "### After (branch)" is missing'
+tooling
+printf '\n### Notes\n\nMore.\n\n## Notes\n\n<!-- a comment -->\n![x](a.png)\n' >> "$body"
+accepts "other text after Verification"
+
+tooling
+edit "- Machine:" "- Machine: $(printf '\033')[31mred"
+edit "- Head commit:" "- Head commit: $(printf '\033')[31mred"
+verify
+case $output in *$'\033'*) reason="the output has an escape character" ;; *) reason= ;; esac
+report "pr-verification prints no control character of the description" "$reason"
+
+tooling
+verify
+git -C "$repo" checkout -q "$main"
+try "$pr_verification" 7
+expect "pr-verification rejects a checkout of another commit" 1 "The checks run on $main, but the last commit" "gh pr checkout 7"
+git -C "$repo" checkout -q -
+
+tooling
+verify
+rm "$FAKE_GH/pr"
+try "$pr_verification" 7
+expect "pr-verification fails if gh cannot read the pull request" 1 "gh could not read pull request #7"
+verify
+rm "$FAKE_GH/merge_base"
+try "$pr_verification" 7
+expect "pr-verification fails if gh cannot compare" 1 "gh could not compare pull request #7"
+echo null > "$FAKE_GH/merge_base"
+try "$pr_verification" 7
+expect "pr-verification fails if gh returns no merge base" 1 "gh did not return the merge base"
+echo 1234567890123456789012345678901234567890 > "$FAKE_GH/merge_base"
+try "$pr_verification" 7
+expect "pr-verification fails if git does not have the merge base" 1 "Run: git fetch origin"
+printf 'null\tmain\n' > "$FAKE_GH/pr"
+try "$pr_verification" 7
+expect "pr-verification fails if gh returns no head commit" 1 "gh did not return the head commit"
+
+for arguments in "" abc 0 7x "7 8"; do
+  # shellcheck disable=SC2086 # The words are separate arguments.
+  try "$pr_verification" $arguments
+  expect "pr-verification explains its usage for \"$arguments\"" 2 "Usage: scripts/checks/pr-verification <number>"
+done
+
+finish

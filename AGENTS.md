@@ -14,5 +14,6 @@ Follow these rules in every change:
 - Do not guess about BLOOD. If a document does not answer your question about its syntax, tools, or libraries, add the question to [the open questions](docs/project-goals.md#open-questions-for-guilherme).
 - Never commit secrets, credentials, personal data, or real vault data. This repository is public.
 - Do not invent research results, quotes, or past decisions.
-- Before you merge a pull request, run `scripts/check` and make sure that it passes. State in the pull request which checks passed and on which machine. See [where merge checks run](docs/design-principles.md#where-merge-checks-run).
+- Show in every code pull request that the change works, in the Verification section of the template. See [the rules for the proof](docs/design-principles.md#prove-that-a-change-works).
+- Before you merge a pull request, run `scripts/check --pr <number>` and make sure that it passes. State in the pull request which checks passed and on which machine. See [where merge checks run](docs/design-principles.md#where-merge-checks-run).
 - Write everything in the repository in English.

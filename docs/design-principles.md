@@ -54,10 +54,11 @@ Which of these BLOOD can support is an [open question](project-goals.md#blood). 
 Merge checks run on a contributor's computer, not on a hosted service. Before you merge a pull request:
 
 1. Bring the branch up to date with `main`, and commit your work.
-2. Run `scripts/check` from the repository. Do not merge if it fails.
-3. In the pull request, state which checks passed, on which commit, and on which machine.
+2. Push the branch, open the pull request, and fill in its [Verification section](#prove-that-a-change-works).
+3. Run `scripts/check --pr <number>` from the repository. Do not merge if it fails.
+4. In the pull request, state which checks passed, on which commit, and on which machine.
 
-`scripts/check` runs every merge check and exits with an error if one fails or cannot run. Add new merge checks to that script so that one command stays enough.
+`scripts/check` runs every merge check and exits with an error if one fails or cannot run. With `--pr`, it also checks the pull request. Add new merge checks to that script so that one command stays enough. To repeat only the check of the pull request, run `scripts/checks/pr-verification <number>`.
 
 GitHub does not enforce this rule. The person who merges must confirm that the results are for the latest commit.
 
@@ -69,6 +70,7 @@ No check fully enforces these rules yet. Replace each one with a check when you 
 | --- | --- |
 | The repository contains no secrets, personal data, or real vault data. | Secret scan before each commit. `scripts/check` already scans for secrets before each merge, but it cannot recognize personal data or vault data. |
 | Secrets never reach logs or error messages. | A type that cannot be printed, if BLOOD allows one, or else a lint rule |
+| Pasted output and captures contain no secret and no personal data. | The scans in the [privacy rules](#keep-the-proof-private), in the script that uploads them |
 | The app works with no server. | Test run in `scripts/check` with the network disabled |
 
 ## Verify beyond example tests where failure costs most
@@ -98,6 +100,55 @@ For every such check:
 
 A login form or a settings screen rarely needs this work. Ordinary tests are enough there unless the code handles secrets.
 
+## Prove that a change works
+
+Every pull request that changes code shows the changed behavior running, at a named commit, with test data that was generated for it. The proof goes into the **Verification** section of the [pull request template](../.github/pull_request_template.md). It is an addition to the tests, the vectors, and the TLA+ model, and replaces none of them. "Tests pass" alone is not evidence. A test can pass while the program that people run is broken.
+
+[`scripts/checks/pr-verification`](../scripts/checks/pr-verification) checks that the evidence is present and belongs to the last commit. It cannot tell whether the evidence is convincing. The reviewer decides that.
+
+### Use one machine
+
+Run the proof and `scripts/check` on one machine, and name it in the **Machine** line. Use any machine that is free and can run the change. We have several machines to do more work at the same time, not to repeat a run. No change needs a result, a capture, or a check from a second machine or a second operating system.
+
+### Compare main and the branch
+
+Run the same commands on `main` and on the branch, each in its own temporary worktree. Paste both results.
+
+- A failure on `main` shows the bug only if a check of the behavior fails there. A broken build or a timeout is inconclusive.
+- If the behavior does not exist on `main` yet, write `Not on main:` and what is missing. The result on the branch is then enough.
+- After each push, run the proof again and update the head commit.
+
+`scripts/prove <scenario>` will do this with one command. It does not exist yet. Until it does, run the commands by hand.
+
+### Proof for each change type
+
+The changed files decide the change type. The table in `scripts/checks/pr-verification` maps each path to one, and the check fails for a path that is not in the table. A pull request can have more than one type. It then shows the result of each one under a heading with the name of the type, such as `#### Sync server`.
+
+| Change type | Proof |
+| --- | --- |
+| Crypto or vault format | Run the real code on a real disk: create, save, and reopen an account, and refuse a wrong password and a corrupted file. The scenarios will grow from [`vault/smoke`](../vault/smoke/main.blood). If the format changes, the branch must also open a vault that `main` created. The independent vectors stay required. |
+| Sync server | Send HTTP requests to the real server on Node with SQLite, and reuse [`server/conformance`](../server/conformance/suite.ts). If the protocol changes, also run the [TLA+ model](../verification/tla/README.md) and show the counterexample that appears without the rule. |
+| CLI | Run real commands on a test vault and record them with `script`. Show the output and the exit code of an allowed read, of an item outside the scope, and of a revoked token. Remove every secret from the recording, including test secrets, and paste it into a code block. |
+| Extension | Control Chrome for Testing through the DevTools Protocol, as the [specification](specs/browser-extension.md#measurement) requires, and give its version. The first pull request with extension code replaces the placeholder `scripts/checks/extension-budget` with the real measurement. The timed limits count only on Guilherme's MacBook, so a pull request that must measure them runs all of its proof there. |
+| Desktop UI | Attach one screenshot from before and one from after the change, both from the same machine. For an animation or a flow with several steps, add a short video without sound. |
+| Repository tooling | Run the changed script, check, or model. Show it accept a good input and reject a bad one. This type covers `scripts/`, `.github/`, the models in `verification/`, and the settings of the tools. It is code, so it is never "Docs only". |
+| Docs only | `scripts/check` and the usual review are enough. Only documentation can have this type. A Markdown file that a shell can run is a script. |
+
+### Where to capture
+
+Scripts make the captures on the machine that runs the proof. The preview tools of T3 Code show only its own browser, so they cannot capture the app.
+
+- **macOS.** Use `screencapture` and `ffmpeg`, and capture only the window of the app.
+- **arch-vm.** It has no display. It can run the proofs for crypto, the vault, the server, the CLI, and Chrome without a window. A proof of the desktop app can run there only after a pull request adds an isolated virtual display, such as Sway or Xvfb in a container.
+
+### Keep the proof private
+
+This repository is public, and so is everything attached to a pull request. A deleted file can live on in a cache.
+
+- Use only vaults, accounts, and pages that you generated for the proof, with `HOME` set to an empty temporary directory. Never use real data, the Keychain, a real vault, or your own Chrome profile.
+- Before you upload anything, scan it. Scan text with gitleaks. Scan each image and each frame of a video with text recognition and a QR code reader. Search the text and the results of those scans for the secrets that you generated. If a scan fails or cannot run, upload nothing.
+- Attach captures with `gh pr edit <number> --attach <file>`. Never commit them. [`scripts/checks/proof-files`](../scripts/checks/proof-files) fails if a commit contains media or recorded output, also if a later commit deletes it.
+
 ## Decide from evidence
 
 Record a decision in the [research log](empirical-research.md) when it depends on a claim that could be wrong, such as a performance number, a security property, or the behavior of another product. If nobody has the evidence, write the question down as open.
@@ -110,3 +161,4 @@ Verify the real thing before you call work done. Run the feature, read the store
 - [Encode Lessons in Structure](https://github.com/cursor/plugins/blob/69cc6836c79e0fe9ec02748f638d76b2caf0f554/pstack/skills/principle-encode-lessons-in-structure/SKILL.md), on replacing instructions with checks
 - [Verify and ship](https://github.com/cursor/plugins/blob/69cc6836c79e0fe9ec02748f638d76b2caf0f554/pstack/docs/guide/06-verify-and-ship.md), on when and how to use formal verification
 - [Issue #1](https://github.com/seirei-app/seirei-pass/issues/1), which states the three principles this project starts from
+- T3 Code's [verification rules](https://github.com/pingdotgg/t3code/blob/main/CONTRIBUTING.md#verification) and [`prove-scenario.ts`](https://github.com/pingdotgg/t3code/blob/main/scripts/prove-scenario.ts), the models for the proof in each pull request

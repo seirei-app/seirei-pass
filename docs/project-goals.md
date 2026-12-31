@@ -81,6 +81,7 @@ The [browser extension](specs/browser-extension.md) specification defines the de
 
 - The repository is public. It never contains secrets, credentials, personal data, or real vault data.
 - The repository is under the [MIT license](../LICENSE).
+- Every pull request that changes code shows the change running, in its Verification section. Guilherme approved this on 2026-12-31 in [issue #45](https://github.com/seirei-app/seirei-pass/issues/45). The [design principles](design-principles.md#prove-that-a-change-works) have the rules.
 
 Everything else is open, including which 1Password features the first version needs.
 

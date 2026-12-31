@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Tests proof-files, pr-verification and scripts/check through their command lines.
+# It does not test the other checks. Usage: scripts/checks/repository-tooling
+set -euo pipefail
+
+cd "$(dirname "$0")/../tests"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# Each file has its own temporary directory, so they can run at the same time.
+files='proof-files pr-verification-parts pr-verification-evidence check'
+for file in $files; do
+  (
+    status=0
+    "./$file" > "$work/$file" 2>&1 || status=$?
+    echo "$status" > "$work/$file.status"
+  ) &
+done
+wait
+
+failed=0
+for file in $files; do
+  echo "scripts/tests/$file"
+  cat "$work/$file"
+  # Bash 3.2 exits with 0 when an unset variable stops a script, so the last line must be there too.
+  if [ "$(cat "$work/$file.status")" != 0 ] || ! grep -q ' tests passed\.$' <<< "$(tail -n 1 "$work/$file")"; then
+    echo "FAIL scripts/tests/$file did not pass."
+    failed=1
+  fi
+done
+exit "$failed"

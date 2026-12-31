@@ -1,0 +1,206 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2034 # The test files use the variables.
+# What the tests share: temporary repositories, a fake gh, and valid pull requests.
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# The user's settings and credentials must not reach a test.
+for name in $(compgen -e); do
+  case $name in GIT_* | GH_* | GITHUB_*) unset "$name" ;; esac
+done
+export XDG_CACHE_HOME=${XDG_CACHE_HOME:-$HOME/.cache}
+export HOME=$work/home XDG_CONFIG_HOME=$work/home/.config GIT_CONFIG_NOSYSTEM=1
+export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com
+export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.com
+mkdir -p "$HOME" "$work/bin"
+
+# The fake gh answers only the two requests of pr-verification, and logs what it receives.
+export FAKE_GH=$work/gh
+mkdir "$FAKE_GH"
+cat > "$work/bin/gh" << 'END'
+#!/usr/bin/env bash
+echo "$*" >> "$FAKE_GH/calls"
+env > "$FAKE_GH/environment"
+case $* in
+  'pr view 7 --repo github.com/seirei-app/seirei-pass --json body,headRefOid,baseRefName --jq '*) answer=pr ;;
+  "api --hostname github.com repos/seirei-app/seirei-pass/compare/main...$(head -n 1 "$FAKE_GH/pr" | cut -f 1) --jq .merge_base_commit.sha") answer=merge_base ;;
+  *) answer=unknown ;;
+esac
+cat "$FAKE_GH/$answer"
+END
+chmod +x "$work/bin/gh"
+export PATH=$work/bin:$PATH
+
+tests=0
+failures=0
+status=0
+output=
+
+report() {
+  tests=$((tests + 1))
+  if [ -z "$2" ]; then
+    echo "ok   $1"
+  else
+    failures=$((failures + 1))
+    echo "FAIL $1: $2"
+    awk '{ print "     | " $0 }' <<< "$output"
+  fi
+}
+
+try() {
+  status=0
+  output=$("$@" 2>&1) || status=$?
+}
+
+# Checks the last command: expect <test name> <exit status> <text in the output>...
+expect() {
+  local name=$1 expected=$2 text reason=
+  shift 2
+  [ "$status" -eq "$expected" ] || reason="exit status $status, expected $expected"
+  for text in "$@"; do
+    case $output in *"$text"*) ;; *) reason="${reason:+$reason, }no \"$text\" in the output" ;; esac
+  done
+  report "$name" "$reason"
+}
+
+new_repository() {
+  repo=$work/$1
+  pr_verification=$repo/scripts/checks/pr-verification
+  git init -q "$repo"
+  cp -R "$root/scripts" "$repo/scripts"
+  echo "# Test" > "$repo/README.md"
+  git -C "$repo" add .
+  git -C "$repo" commit -q -m "Add the scripts"
+  main=$(git -C "$repo" rev-parse HEAD)
+  head=$main
+}
+
+restart() { git -C "$repo" reset -q --hard "$main"; }
+
+commit_all() {
+  git -C "$repo" add -f .
+  git -C "$repo" commit -q -m "$1"
+  head=$(git -C "$repo" rev-parse HEAD)
+}
+
+add_file() {
+  mkdir -p "$(dirname "$repo/$1")"
+  echo "${2:-text}" >> "$repo/$1"
+  commit_all "Add $1"
+}
+
+template=$root/.github/pull_request_template.md
+body=$work/body
+assets=https://github.com/user-attachments/assets
+fence='```'
+
+# Sets the fields and parts of a complete Verification section for one change type.
+fill_in() {
+  type=$1
+  commands="${fence}sh
+scripts/example --input bad.txt
+$fence"
+  before="${fence}text
+accepted bad.txt
+$fence"
+  after="${fence}text
+refused bad.txt: line 3 has no name
+$fence"
+  captures="None: the output above is complete."
+  case $type in
+    CLI) after="${fence}text
+$ seirei read allowed
+[removed]
+exit code: 0
+$ seirei read outside
+exit code: 3
+$ seirei read allowed, after the revocation
+exit code: 4
+$fence" ;;
+    Extension) captures="Chrome for Testing 143.0.7499.40, without a window." ;;
+    "Desktop UI")
+      before="<img width=\"800\" alt=\"Before: the unlock window\" src=\"$assets/11111111-aaaa-bbbb-cccc-123456789abc\" />"
+      after="![After: the unlock window]($assets/22222222-aaaa-bbbb-cccc-123456789abc)"
+      ;;
+  esac
+}
+
+# Writes the template to $body, without its comments and with the values from fill_in.
+write_body() {
+  type=$type base=$main head=$head commands=$commands before=$before after=$after captures=$captures awk '
+    BEGIN {
+      add["- Change type:"] = " " ENVIRON["type"]
+      add["- Spec IDs:"] = " None: no specification covers this."
+      add["- Base commit:"] = " " ENVIRON["base"]
+      add["- Head commit:"] = " `" ENVIRON["head"] "`"
+      add["- Machine:"] = " arch-vm, Arch Linux, x86_64"
+      add["### Commands"] = "\n\n" ENVIRON["commands"]
+      add["### Before (main)"] = "\n\n" ENVIRON["before"]
+      add["### After (branch)"] = "\n\n" ENVIRON["after"]
+      add["### Captures"] = "\n\n" ENVIRON["captures"]
+      add["### Not checked"] = "\n\nVideo, because nothing moves."
+    }
+    /<!--/ { hidden = 1 }
+    !hidden { print $0 (($0 in add) ? add[$0] : "") }
+    /-->/ { hidden = 0 }' "$template" > "$body"
+}
+
+# Starts from a valid pull request of one change type that adds the given files.
+start() {
+  local path
+  restart
+  fill_in "$1"
+  shift
+  for path in "$@"; do add_file "$path"; done
+  write_body
+}
+
+# Replaces the only line that starts with the first argument.
+edit() {
+  start_of_line=$1 new=$2 awk '
+    index($0, ENVIRON["start_of_line"]) == 1 { print ENVIRON["new"]; count++; next }
+    { print }
+    END { exit count != 1 }' "$body" > "$body.new" || {
+    echo "The test cannot edit the line: $1" >&2
+    exit 1
+  }
+  mv "$body.new" "$body"
+}
+
+verify() {
+  { printf '%s\tmain\n' "$head"; cat "$body"; } > "$FAKE_GH/pr"
+  echo "$main" > "$FAKE_GH/merge_base"
+  try "$pr_verification" 7
+}
+
+# Each check changes one thing in a valid pull request for a script.
+tooling() {
+  if [ "$head" = "${tooling_head:-}" ]; then
+    fill_in "Repository tooling"
+    write_body
+  else
+    start "Repository tooling" scripts/example
+    tooling_head=$head
+  fi
+}
+
+rejects() {
+  local name=$1
+  shift
+  verify
+  expect "pr-verification rejects $name" 1 "$@"
+}
+
+accepts() {
+  local name=$1
+  shift
+  verify
+  expect "pr-verification accepts $name" 0 "$@"
+}
+
+finish() {
+  echo "$((tests - failures)) of $tests tests passed."
+  [ "$failures" -eq 0 ]
+}

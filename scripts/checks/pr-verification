@@ -1,0 +1,594 @@
+#!/usr/bin/env bash
+# Checks that the Verification section of a pull request has current evidence for its changes.
+# docs/design-principles.md#prove-that-a-change-works has the rules.
+# Usage: scripts/checks/pr-verification <number>
+set -euo pipefail
+
+if [ $# -ne 1 ] || ! [[ $1 =~ ^[1-9][0-9]*$ ]]; then
+  echo "Usage: scripts/checks/pr-verification <number>" >&2
+  exit 2
+fi
+pr=$1
+
+cd "$(dirname "$0")/../.."
+# The description can hold any bytes, and tr, sed and awk on macOS reject some of them in UTF-8.
+export LC_ALL=C
+
+repository=seirei-app/seirei-pass
+
+# The first pattern that matches a changed file decides its change type. "*" also matches "/".
+path_types='.github/*|Repository tooling
+scripts/*|Repository tooling
+verification/*.md|Docs only
+verification/*|Repository tooling
+*.md|Docs only
+LICENSE|Docs only
+crypto/*|Crypto or vault format
+vault/*|Crypto or vault format
+docs/specs/test-vectors/*|Crypto or vault format
+package.lock|Crypto or vault format
+workspace.blood|Crypto or vault format
+server/*|Sync server
+cli/*|CLI
+extension/*|Extension
+desktop/*|Desktop UI
+.gitleaks.toml|Repository tooling
+.gitignore|Repository tooling
+.gitattributes|Repository tooling
+.editorconfig|Repository tooling'
+
+assets=https://github.com/user-attachments/assets
+
+# Every change type, and the function that checks the proof that only this type needs.
+type_proofs='Crypto or vault format|needs_output
+Sync server|needs_output
+CLI|needs_exit_codes
+Extension|needs_chrome_version
+Desktop UI|needs_screenshots
+Repository tooling|needs_output
+Docs only|'
+
+# Words that say that tests pass, words that only approve, and words that add no fact to either.
+passing='pass passes passed passing green succeed succeeds succeeded success successful successfully'
+approving='ok okay good fine work works working'
+filler='a all an and arch are as at bash be been blood both branch build builds cancelled change changes check
+checked checks ci code complete completed completely correctly done duration each every everything exit expected
+file files filtered finished for has have here i ignored in integration is it its lint linux locally machine
+macos main measured ms my no node now npm of on our out ran result results run running runs s script scripts sec
+second seconds skipped status still suite suites test tested testing tests that the these they this time todo
+total typecheck types unit vm was we were with without'
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+fail() {
+  echo "$1" >&2
+  exit 1
+}
+
+problem() {
+  echo "- $1" >> "$work/problems"
+}
+
+# Reads the pull request and git. Writes the description to $work/body, and each changed file with
+# its change type to $work/changed. Sets head and base.
+read_pull_request() {
+  local base_branch local_head modes path pattern type
+  gh pr view "$pr" --repo "github.com/$repository" --json body,headRefOid,baseRefName \
+    --jq '([.headRefOid,(.baseRefName|@uri)]|@tsv), .body' > "$work/pr" ||
+    fail "gh could not read pull request #$pr of $repository. See the error above."
+  IFS=$'\t' read -r head base_branch < "$work/pr" || true
+  [[ $head =~ ^[0-9a-f]{40}$ ]] || fail "gh did not return the head commit of pull request #$pr."
+  [[ $base_branch =~ ^[A-Za-z0-9._~%-]+$ ]] || fail "gh did not return the base branch of pull request #$pr."
+  # Anyone can write a description, so no control character of it may reach the terminal.
+  tail -n +2 "$work/pr" | tr -d '\000-\010\013-\037\177' > "$work/body"
+
+  local_head=$(git rev-parse HEAD)
+  [ "$local_head" = "$head" ] || fail "The checks run on $local_head, but the last commit of pull request #$pr is $head.
+Push your commits, or run: gh pr checkout $pr"
+
+  base=$(gh api --hostname github.com "repos/$repository/compare/$base_branch...$head" \
+    --jq .merge_base_commit.sha) ||
+    fail "gh could not compare pull request #$pr with its base branch. See the error above."
+  [[ $base =~ ^[0-9a-f]{40}$ ]] || fail "gh did not return the merge base of pull request #$pr."
+  git diff-tree -r --no-renames --raw -z "$base" "$head" > "$work/paths" ||
+    fail "git could not compare $base with $head. Run: git fetch origin"
+  [ -s "$work/paths" ] || fail "Pull request #$pr changes no files."
+
+  # With --raw -z, git prints ":<old mode> <new mode> ..." and then the path.
+  while IFS= read -r -d '' modes && IFS= read -r -d '' path; do
+    # Without a match, the last read leaves type empty.
+    while IFS='|' read -r pattern type; do
+      # shellcheck disable=SC2053 # The table holds patterns.
+      [[ $path != $pattern ]] || break
+    done <<< "$path_types"
+    # A Markdown file that a shell can run is a script.
+    if [[ $type = "Docs only" && $modes = *100755* ]]; then type="Repository tooling"; fi
+    printf '%s\t%s\n' "$type" "${path//[[:cntrl:]]/?}"
+  done < "$work/paths" > "$work/changed"
+}
+
+# Splits the Verification section of $work/body into files in $work:
+#   headings             "## Verification", each "### ..." heading in it, and each "#### <change type>"
+#   fields               the name and the value of each "- Name: value" line, with a tab between them
+#   images               the address of each image, the change type of its part or "-", and its
+#                        alternative text, with tabs between them
+#   comments             one line for each line that has an HTML comment
+#   <part>.text          the text of a part, without comments
+#   <part>.code          the lines inside its code blocks
+#   <part>.captures      the lines with an attached image or video
+# The part after.<change type> is what "### After (branch)" has under "#### <change type>".
+split_body() {
+  local part types
+  types=$(cut -d '|' -f 1 <<< "$type_proofs")
+  while IFS= read -r part; do
+    : > "$work/$part.text"
+    : > "$work/$part.code"
+    : > "$work/$part.captures"
+  done <<< "$(printf '%s\n' intro commands before after captures not_checked other
+    cut -d '|' -f 1 <<< "$type_proofs" | sed 's/^/after./')"
+  : > "$work/headings"
+  : > "$work/fields"
+  : > "$work/images"
+  : > "$work/comments"
+  types=$types awk -v dir="$work" -v assets="$assets" '
+    BEGIN {
+      count = split(ENVIRON["types"], names, "\n")
+      for (i = 1; i <= count; i++) types[tolower(names[i])] = names[i]
+      # Older versions of awk on macOS do not know {4}.
+      hex = "[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]"
+      gsub(/[.]/, "[.]", assets)
+      asset = assets "/" hex hex "-" hex "-" hex "-" hex "-" hex hex hex
+      only_asset = "^[ \t]*(!\\[[^]]*\\]\\([^)]*\\)|<img[^>]*>|" asset ")[ \t]*$"
+      parts["### Commands"] = "commands"
+      parts["### Before (main)"] = "before"
+      parts["### After (branch)"] = "after"
+      parts["### Captures"] = "captures"
+      parts["### Not checked"] = "not_checked"
+    }
+
+    function put(file, line) { print line > (dir "/" file) }
+
+    function put_part(kind, line) {
+      put(part "." kind, line)
+      if (type != "") put("after." type "." kind, line)
+    }
+
+    function is_placeholder(line) {
+      return tolower(line) ~ /^[ \t#<([]*(todo|tbd|tba|fixme|n\/a|none|[-.?]+|\342\200\246)[])>:!. \t]*$/
+    }
+
+    function trim(text) {
+      gsub(/^[ \t]+|[ \t]+$/, "", text)
+      return text
+    }
+
+    # The length of the code span at the start of the line, or 0 if nothing closes it.
+    function span_length(line, ticks,    used, rest) {
+      used = ticks
+      rest = substr(line, ticks + 1)
+      while (match(rest, /`+/)) {
+        used += RSTART + RLENGTH - 1
+        if (RLENGTH == ticks) return used
+        rest = substr(rest, RSTART + RLENGTH)
+      }
+      return 0
+    }
+
+    # Sets shown to the line without comments, and plain to shown without code spans and escapes.
+    # comment is "block" or "inline" while a comment is open.
+    function read_line(line,    first, size) {
+      shown = plain = ""
+      has_comment = 0
+      first = 1
+      if (comment == "inline" && line ~ /^[ \t]*$/) comment = ""
+      while (line != "") {
+        if (comment != "") {
+          has_comment = 1
+          size = index(line, "-->")
+          if (!size) return
+          line = substr(line, size + 3)
+          comment = ""
+        } else if (substr(line, 1, 4) == "<!--") {
+          comment = (first && shown ~ /^ *$/) ? "block" : "inline"
+          # "<!-->" is a whole comment, so keep the hyphens.
+          line = substr(line, 3)
+        } else if (substr(line, 1, 1) == "\\") {
+          shown = shown substr(line, 1, 2)
+          plain = plain " "
+          line = substr(line, 3)
+        } else if (match(line, /^`+/)) {
+          size = span_length(line, RLENGTH)
+          if (size) plain = plain " "
+          else {
+            match(line, /^`+/)
+            size = RLENGTH
+            plain = plain substr(line, 1, size)
+          }
+          shown = shown substr(line, 1, size)
+          line = substr(line, size + 1)
+        } else {
+          size = match(substr(line, 2), /[\\`<]/) ? RSTART : length(line)
+          shown = shown substr(line, 1, size)
+          plain = plain substr(line, 1, size)
+          line = substr(line, size + 1)
+        }
+        if (shown !~ /^ *$/) first = 0
+      }
+    }
+
+    function attribute(tag, name,    value) {
+      if (!match(tolower(tag), "[ \t\"\047]" name "[ \t]*=[ \t]*(\"[^\"]*\"|\047[^\047]*\047)")) return ""
+      value = substr(tag, RSTART, RLENGTH)
+      sub(/^[^=]*=[ \t]*./, "", value)
+      return substr(value, 1, length(value) - 1)
+    }
+
+    function put_image(address, alt) { put("images", (address == "" ? "no address" : address) "\t" (type == "" ? "-" : type) "\t" alt) }
+
+    function read_images(text,    rest, size, alt, address) {
+      rest = text
+      while (size = index(rest, "![")) {
+        rest = substr(rest, size + 2)
+        size = index(rest, "](")
+        alt = size ? substr(rest, 1, size - 1) : rest
+        address = ""
+        if (size) {
+          rest = substr(rest, size + 2)
+          address = trim(substr(rest, 1, index(rest ")", ")") - 1))
+          sub(/[ \t].*/, "", address)
+          gsub(/^<|>$/, "", address)
+        }
+        put_image(address, alt)
+      }
+      rest = text
+      while (match(tolower(rest), /<img([^a-z]|$)/)) {
+        rest = substr(rest, RSTART + 4)
+        size = index(rest ">", ">")
+        put_image(attribute(substr(rest, 1, size - 1), "src"), attribute(substr(rest, 1, size - 1), "alt"))
+        rest = substr(rest, size)
+      }
+    }
+
+    fence != "" {
+      mark = trim($0)
+      if ($0 ~ /^ ? ? ?(```+|~~~+)[ \t]*$/ && substr(mark, 1, 1) == substr(fence, 1, 1) && length(mark) >= length(fence)) fence = ""
+      else if (in_section && $0 ~ /[^ \t]/ && !is_placeholder($0)) put_part("code", $0)
+      next
+    }
+
+    comment == "" && match($0, /^ ? ? ?(```+|~~~+)/) {
+      mark = trim(substr($0, 1, RLENGTH))
+      if (substr(mark, 1, 1) == "~" || index(substr($0, RLENGTH + 1), "`") == 0) {
+        fence = mark
+        next
+      }
+    }
+
+    comment == "" && match($0, /^ ? ? ?#+([ \t]|$)/) {
+      mark = trim(substr($0, 1, RLENGTH))
+      read_line(substr($0, RLENGTH + 1))
+      # A comment cannot continue after a heading.
+      comment = ""
+      sub(/(^|[ \t])#+[ \t]*$/, "", shown)
+      title = mark " " trim(shown)
+      if (length(mark) <= 3) type = ""
+      if (length(mark) <= 2) {
+        in_section = title == "## Verification"
+        part = "intro"
+      } else if (length(mark) == 3) part = (title in parts) ? parts[title] : "other"
+      else if (length(mark) == 4 && part == "after" && (tolower(trim(shown)) in types)) {
+        type = types[tolower(trim(shown))]
+        title = "#### " type
+      }
+      if (in_section && (length(mark) <= 3 || title == "#### " type)) put("headings", title)
+      if (in_section && has_comment) put("comments", NR)
+      next
+    }
+
+    {
+      read_line($0)
+      if (!in_section) next
+      if (has_comment) put("comments", NR)
+      if (shown !~ /[^ \t]/) next
+      if (part == "intro" && match(shown, /^ ? ? ?[-*][ \t]+[A-Za-z][A-Za-z ]*:/)) {
+        title = trim(substr(shown, 1, RLENGTH - 1))
+        sub(/^[-*][ \t]+/, "", title)
+        put("fields", title "\t" trim(substr(shown, RLENGTH + 1)))
+      }
+      # An attachment alone is not text, because gh adds it to the last part of the description.
+      if (plain !~ only_asset) put_part("text", shown)
+      if (plain ~ ("(^|[ \t(<\"\047])" asset "([ \t)>\"\047]|[.,:;]?([ \t]|$))")) put_part("captures", plain)
+      read_images(plain)
+    }
+  ' "$work/body"
+}
+
+# True for "", "TODO", "N/A", "None" without a reason, and text without letters and digits.
+says_nothing() {
+  local words
+  words=$(tr 'A-Z\n' 'a-z ' <<< "$1" |
+    sed -E 's/^[^a-z0-9]*none[ *_]*:/ /; s/[^a-z0-9]+/ /g; s/^ //; s/ $//')
+  case $words in
+    '' | none | na | 'n a' | 'not applicable' | null | unknown | pending) ;;
+    todo | 'todo '* | tbd | 'tbd '* | tba | 'tba '* | fixme | 'fixme '*) ;;
+    *) return 1 ;;
+  esac
+}
+
+# True if the files have one of the given words, and apart from them only filler and numbers.
+only_claims() {
+  local claims=$1 status=0
+  shift
+  cat "$@" | tr '[:upper:]' '[:lower:]' | claims=$claims filler=$filler awk '
+    BEGIN {
+      count = split(ENVIRON["claims"], words, " ")
+      for (i = 1; i <= count; i++) is_claim[words[i]] = 1
+      count = split(ENVIRON["filler"], words, /[ \n]+/)
+      for (i = 1; i <= count; i++) is_filler[words[i]] = 1
+    }
+    {
+      # The status of an HTTP response and the exit code of a failure are facts.
+      if (/(^|[^0-9])[1-5][0-9][0-9] +ok([^a-z]|$)/ || /exit[ _-]?(code|status)?[ :=]*[1-9]/) fact = 1
+      # "0 failed" is part of the claim. "3 failed" is a fact.
+      # Two spaces let two matches stand next to each other.
+      $0 = " " $0 " "
+      gsub(/[ \t]+/, "  ")
+      zero = gsub(/[^0-9.](0|no|zero|without)( +any)?( +tests?)? +(fail(s|ed|ures?|ing)?|errors?)[^a-z]/, " ")
+      zero += gsub(/[^a-z](fail(s|ed|ures?|ing)?|errors?)[ :=]*0[^0-9.]/, " ")
+      if (zero) claimed = 1
+      gsub(/[^a-z]+/, " ")
+      for (i = 1; i <= NF; i++) {
+        if ($i in is_claim) claimed = 1
+        else if (!($i in is_filler)) fact = 1
+      }
+    }
+    END { exit (claimed && !fact) ? 10 : 11 }' || status=$?
+  # Any other status means that awk failed, and that must not count as evidence.
+  case $status in
+    10) return 0 ;;
+    11) return 1 ;;
+    *) fail "awk could not read the evidence, so the check is incomplete." ;;
+  esac
+}
+
+# Sets value to the value of a field. Reports a field that is missing, repeated or empty, and fails.
+read_field() {
+  local name=$1 count
+  value=$(awk -v name="$name" 'BEGIN { FS = "\t" } $1 == name { print substr($0, length($1) + 2) }' "$work/fields")
+  count=$(cut -f 1 "$work/fields" | grep -cxF "$name" || true)
+  if [ "$count" -gt 1 ]; then
+    problem "The line \"- $name:\" is there $count times. Keep one."
+  elif [ "$count" -eq 0 ]; then
+    problem "The line \"- $name: <value>\" is missing."
+  elif says_nothing "$value"; then
+    problem "The line \"- $name:\" has no value. If it does not apply, write \"None:\" and the reason."
+  else
+    return 0
+  fi
+  return 1
+}
+
+check_commit() {
+  local name=$1 expected=$2 meaning=$3 hash
+  read_field "$name" || return 0
+  hash=${value//\`/}
+  [ "$hash" = "$expected" ] || problem "$name is $hash, but $meaning is $expected. Run the proof again, and write the full hash."
+}
+
+needs_type() { grep -qxF "$1" "$work/needed"; }
+is_declared() { grep -qxF "$1" "$work/declared"; }
+
+# Writes the change types that the author declared to $work/declared, and compares them with the diff.
+check_change_types() {
+  local name type known files
+  : > "$work/declared"
+  cut -f 1 "$work/changed" | sort -u > "$work/needed"
+  if read_field "Change type"; then
+    while IFS= read -r name; do
+      known=$(cut -d '|' -f 1 <<< "$type_proofs" | grep -ixF -e "$name" || true)
+      if [ -n "$known" ]; then
+        echo "$known" >> "$work/declared"
+      else
+        problem "\"$name\" is not a change type. Use one or more of these, with commas between them:
+$(cut -d '|' -f 1 <<< "$type_proofs" | sed 's/^/    /')"
+      fi
+    done <<< "$(tr ',' '\n' <<< "$value" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+  fi
+
+  if is_declared "Docs only"; then
+    [ "$(sort -u "$work/declared" | wc -l)" -eq 1 ] || problem "\"Docs only\" cannot be combined with another change type."
+    files=$(awk -F '\t' '$1 != "" && $1 != "Docs only" { print "    " $2 }' "$work/changed")
+    [ -z "$files" ] || problem "The change type is \"Docs only\", but these files are not documentation:
+$files"
+  fi
+  while IFS= read -r type; do
+    [ -n "$type" ] && [ "$type" != "Docs only" ] || continue
+    is_declared "$type" || problem "The change type \"$type\" is missing. These files need it:
+$(awk -F '\t' -v type="$type" '$1 == type { print "    " $2 }' "$work/changed")"
+  done < "$work/needed"
+}
+
+# Reports a "###" heading that is not there exactly once, and fails.
+has_part() {
+  local count
+  count=$(grep -cxF "$1" "$work/headings" || true)
+  [ "$count" -ne 1 ] || return 0
+  if [ "$count" -eq 0 ]; then
+    problem "The heading \"$1\" is missing."
+  else
+    problem "The heading \"$1\" is there $count times. Keep one."
+  fi
+  return 1
+}
+
+not_on_main() {
+  local text
+  text=$(tr '\n' ' ' < "$work/before.text")
+  [[ $text =~ ^[[:space:]]*Not\ on\ main:(.*)$ ]] || return 1
+  ! says_nothing "${BASH_REMATCH[1]}"
+}
+
+# Writes "before" or "after", the address, the change type of the part, and the alternative text of each
+# attached image to $work/screenshots. The first "before" or "after" in the text says what it shows.
+name_screenshots() {
+  awk -v assets="$assets/" '
+    BEGIN { FS = OFS = "\t" }
+    index($1, assets) == 1 {
+      count = split(tolower($3), words, /[^a-z]+/)
+      for (i = 1; i <= count; i++) {
+        if (words[i] == "before" || words[i] == "after") {
+          print words[i], $1, $2, $3
+          break
+        }
+      }
+    }' "$work/images" > "$work/screenshots"
+}
+
+# True if the alternative text of an image names the part. With several change types, the image must
+# also be in the part of its type, or its text must name the type.
+has_screenshot() {
+  part=$1 awk '
+    BEGIN {
+      FS = "\t"
+      when = type = tolower(ENVIRON["part"])
+      sub(/[.].*/, "", when)
+      type = substr(type, length(when) + 2)
+    }
+    $1 == when && (type == "" || tolower($3) == type || index(tolower($4), type)) { found = 1 }
+    END { exit !found }' "$work/screenshots"
+}
+
+# A capture belongs to a part if it is in the part, or if its alternative text names the part.
+has_capture() {
+  [ -s "$work/$1.captures" ] || { [ -s "$work/$1.text" ] && has_screenshot "$1"; }
+}
+
+check_result() {
+  local heading=$1 part=$2 hint=$3
+  if has_capture "$part"; then
+    return 0
+  elif only_claims "$passing $approving" "$work/$part.text" "$work/$part.code" ||
+    only_claims "$passing" "$work/$part.code"; then
+    problem "\"$heading\" only says that tests pass. Show what the changed code printed or did."
+  elif [ ! -s "$work/$part.code" ]; then
+    problem "\"$heading\" needs the output between two lines with \`\`\`, or an attached capture.$hint"
+  fi
+}
+
+check_note() {
+  local heading=$1 part=$2
+  # gh adds an attachment at the end of the description, so it can be in another part.
+  if [ "$part" = captures ] && cat "$work"/*.captures | grep . > /dev/null; then return 0; fi
+  if [ ! -s "$work/$part.code" ] && says_nothing "$(cat "$work/$part.text")"; then
+    problem "\"$heading\" is empty. If there is nothing to say, write \"None:\" and the reason."
+  fi
+}
+
+check_images() {
+  local address type alt
+  while IFS=$'\t' read -r address type alt; do
+    if [ "$address" = "no address" ]; then
+      problem "The image \"$alt\" has no address that this check can read. Write it on one line as: ![text](address)"
+    elif ! [[ $address =~ ^"$assets"/[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]]; then
+      problem "The image \"$alt\" is not attached to GitHub ($address). Use: gh pr edit $pr --attach <file>"
+    fi
+  done < "$work/images"
+}
+
+needs_output() {
+  # check_result reports the other cases.
+  has_capture "$2" || return 0
+  if [ ! -s "$work/$2.code" ] || only_claims "$passing" "$work/$2.code"; then
+    problem "$1 needs the output between two lines with \`\`\` under \"### After (branch)\". A capture alone is not enough."
+  fi
+}
+
+needs_exit_codes() {
+  local count
+  count=$(cat "$work/$2.text" "$work/$2.code" |
+    grep -ciE 'exit[ _-]?(code|status)( is| was|[] :="*`|])*[0-9]' || true)
+  [ "$count" -ge 3 ] ||
+    problem "$1 needs three results under \"### After (branch)\": an allowed read, an item outside the scope, and a revoked token. Show the exit code of each on its own line, such as \"exit code: 0\"."
+}
+
+needs_chrome_version() {
+  cat "$work/fields" "$work/images" "$work"/{commands,before,after,captures}.{text,code} |
+    grep -iE 'Chrome for Testing[] :/v(`*]*[0-9]' > /dev/null ||
+    problem "$1 needs the browser version in the evidence, such as \"Chrome for Testing 143.0.7499.40\"."
+}
+
+needs_screenshots() {
+  local name
+  [ "$2" = after ] || name=", $1"
+  not_on_main || has_screenshot before ||
+    problem "$1 needs an attached screenshot with the alternative text \"Before: <what it shows>\"."
+  has_screenshot "$2" ||
+    problem "$1 needs an attached screenshot with the alternative text \"After${name:-}: <what it shows>\"."
+  awk 'BEGIN { FS = "\t" } ($2 in label) && label[$2] != $1 { same = 1 } { label[$2] = $1 } END { exit same }' "$work/screenshots" ||
+    problem "$1 needs a different file for each screenshot, but one file is both before and after."
+}
+
+check_section() {
+  local count types type part heading
+  count=$(grep -cxF "## Verification" "$work/headings" || true)
+  if [ "$count" -eq 0 ]; then
+    problem "The description has no \"## Verification\" section. Copy it from .github/pull_request_template.md."
+    return
+  elif [ "$count" -gt 1 ]; then
+    problem "The description has $count \"## Verification\" headings. Keep one."
+    return
+  fi
+  [ ! -s "$work/comments" ] || problem "The Verification section still has HTML comments. Delete them."
+
+  check_change_types
+  types=$(sort -u "$work/needed" "$work/declared" | grep -vxF 'Docs only' | grep . || true)
+  check_commit "Base commit" "$base" "the merge base"
+  check_commit "Head commit" "$head" "the last commit of the pull request"
+  read_field "Machine" || true
+  check_images
+  # A path without a type is a problem of its own, and it is never documentation.
+  if [ -z "$types" ] && ! needs_type ""; then return 0; fi
+
+  name_screenshots
+  read_field "Spec IDs" || true
+  if has_part "### Commands" && [ ! -s "$work/commands.code" ]; then
+    problem "\"### Commands\" needs the exact commands between two lines with \`\`\`."
+  fi
+  if has_part "### Before (main)" && ! not_on_main; then
+    check_result "### Before (main)" before " If main does not have it, write \"Not on main:\" and what is missing."
+  fi
+  if has_part "### Captures"; then check_note "### Captures" captures; fi
+  if has_part "### Not checked"; then check_note "### Not checked" not_checked; fi
+
+  has_part "### After (branch)" || return 0
+  heading="### After (branch)"
+  part=after
+  while IFS= read -r type; do
+    if [ "$(wc -l <<< "$types")" -gt 1 ]; then
+      # One result must not stand for every change type.
+      heading="#### $type"
+      part=after.$type
+      has_part "$heading" || continue
+    fi
+    check_result "$heading" "$part" ""
+    [ -z "$type" ] || "$(awk -F '|' -v type="$type" '$1 == type { print $2 }' <<< "$type_proofs")" "$type" "$part"
+  done <<< "$types"
+}
+
+: > "$work/problems"
+read_pull_request
+split_body
+uncovered=$(awk -F '\t' '$1 == "" { print "    " $2 }' "$work/changed")
+[ -z "$uncovered" ] || problem "No change type covers these files. Add them to path_types in scripts/checks/pr-verification:
+$uncovered"
+check_section
+
+[ ! -s "$work/problems" ] || fail "The verification of pull request #$pr is not complete:
+$(cat "$work/problems")"
+
+echo "Pull request: #$pr"
+echo "Head commit: $head"
+echo "Merge base: $base"
+echo "Change type: $(sort -u "$work/declared" | paste -s -d , - | sed 's/,/, /g')"
+echo "The evidence is present and belongs to the last commit. A reviewer must judge whether it is convincing."

@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Fails if any commit up to HEAD contains proof media or recorded output.
+# docs/design-principles.md#keep-the-proof-private says where they belong.
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+# File names can hold any bytes, and tr and awk on macOS reject some of them in UTF-8.
+export LC_ALL=C GIT_NO_REPLACE_OBJECTS=1
+
+# Files that the product needs, such as icons. One exact path on each line.
+product_files='
+'
+
+fail() {
+  echo "$1" >&2
+  exit 1
+}
+
+shallow=$(git rev-parse --is-shallow-repository)
+[ "$shallow" = false ] || fail "The clone is shallow. Run: git fetch --unshallow"
+
+# An attribute such as "*.txt diff" makes git report a binary file as text. An empty repository that
+# only borrows the commits has no attributes and no settings.
+objects=$(git rev-parse --path-format=absolute --git-path objects)
+empty=$(mktemp -d)
+trap 'rm -rf "$empty"' EXIT
+git init -q --bare --template= --object-format="$(git rev-parse --show-object-format)" "$empty"
+
+# On Linux, "script" writes a time and then the command, the terminal, or the exit code in brackets.
+# It translates only the words around them. On macOS, it writes English.
+recording='^Script started on |[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}.*\[(COMMAND|COMMAND_EXIT_CODE|TERM)="'
+
+# Prints each commit and the files that it changed, with the given options of git diff-tree.
+history_files() {
+  git rev-list HEAD |
+    GIT_DIR=$empty GIT_OBJECT_DIRECTORY=$objects GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_ATTR_NOSYSTEM=1 \
+      git -c core.attributesFile=/dev/null diff-tree --stdin -r -m --root --numstat --no-renames -z "$@" |
+    tr '\000\001-\010\012-\037\177' '\n?'
+}
+
+tab=$(printf '\t')
+# With -z, git prints a commit hash and then the files of that commit. The newest commit is first,
+# so the last commit that is seen for a path is the one that added it.
+found=$(
+  {
+    history_files &&
+      history_files --text -G"$recording" | sed "s/^[0-9][0-9]*$tab/recording$tab/"
+  } |
+    product_files=$product_files awk '
+      BEGIN {
+        FS = "\t"
+        count = split(ENVIRON["product_files"], lines, "\n")
+        for (i = 1; i <= count; i++) product[lines[i]] = 1
+      }
+      NF < 3 { commit = substr($0, 1, 12); next }
+      {
+        path = $0
+        sub(/^[^\t]*\t[^\t]*\t/, "", path)
+        if (path in product) next
+        name = tolower(path)
+        if (name ~ /\.(a?png|jpe?g|jfif|gif|webp|avif|hei[cf]|bmp|tiff?|svgz?|p[bgpn]m|mp4|m4v|mov|webm|mkv|avi|pdf)$/) reason = "media"
+        else if (name ~ /(^|\/)typescript$|\.(typescript|cast|ttyrec|har)$/ || $1 == "recording") reason = "recorded output"
+        else if (name ~ /(^|\/)(proofs?|\.proof|proof-output)\//) reason = "in a directory for proof"
+        else if ($1 == "-") reason = "binary"
+        else next
+        if (!(path in added)) order[++total] = path
+        added[path] = reason ", added in " commit
+      }
+      END { for (i = 1; i <= total; i++) print "- " order[i] " (" added[order[i]] ")" }'
+) || fail "git could not read every commit, so the check is incomplete."
+
+[ -z "$found" ] || fail "Proof media or recorded output is committed:
+$found
+Rewrite the branch so that no commit has these files. If a later commit only deletes them, they stay public.
+Attach a capture with: gh pr edit <number> --attach <file>
+If the product needs a file, add its path to product_files in scripts/checks/proof-files."
+
+echo "No commit up to HEAD has proof media or recorded output."
