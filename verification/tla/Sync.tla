@@ -38,6 +38,7 @@ CONSTANTS
   FalseSigners,     \* Unknown devices in whose name the server invents statements
   StatementCap,     \* Statements above the head that a client keeps per known signer
   UnknownCap,       \* Statements that a client keeps for all unknown signers together
+  Comparers,        \* Devices whose user compares them directly with another device
   FrozenReceives    \* Whether the hostile server also sends to a frozen client
 
 VARIABLES
@@ -126,6 +127,9 @@ PassesValidity(l, o) ==
 
 NoApproval == [id |-> NoId, by |-> 0, kind |-> "none", target |-> {}, remaining |-> {}]
 NoBackup == [exists |-> FALSE, versions |-> <<>>, log |-> <<>>]
+\* The open request of a direct comparison and its reply.  `seq` is the head in the request,
+\* and `log` is what the reply commits to.
+NoComparison == [peer |-> 0, seq |-> 0, log |-> <<>>]
 
 \* All fields are durable except the two volatile ones.  VF-6 lets a client
 \* change all durable fields in one atomic write, so each action is one write.
@@ -135,16 +139,24 @@ NewDevice ==
    view |-> EmptyView,      \* The merged items
    status |-> "ok",         \* "ok" or "frozen".  ShowsCurrent splits "ok" further.
    kept |-> {},             \* Statements that it cannot check yet, and evidence of a fork
-   unknownDropped |-> FALSE,  \* Whether it ever dropped a statement of an unknown signer
+   unknownDropped |-> FALSE,  \* Whether it dropped a statement of an unknown signer, and
+                            \* no dismissal covers that
+   dismissed |-> {},        \* Statements in `kept` that the user dismissed
    outbox |-> <<>>,         \* Unsent changes, in order
    pending |-> NoOp,        \* The signed batch of a device change
    notices |-> {},          \* Device changes for which it stored a notice
    approval |-> NoApproval, \* Volatile
    replies |-> {},          \* Volatile: heads of the replies that it still accepts
+   comparison |-> NoComparison,  \* Volatile: the direct comparison that its user started
+   matched |-> {},          \* Devices whose comparison matched since the last new statement
+                            \* of an unknown signer
    \* The ghosts below record what happened to the device.  The actions of the user
    \* and of the server write them, and no client rule reads them.
    saved |-> {},            \* Each saved change: its id, its body, and what the user edited
-   heard |-> {}]            \* Commitments that it received and that its log does not contain
+   heard |-> {},            \* Commitments that it received and that its log does not contain
+   dismissals |-> {}]       \* For each dismissal: whether this device had dropped a statement,
+                            \* and which operations that it had heard of came from a branch on
+                            \* which a device that its log had revoked signed something
 
 IsLive(d) == dev[d].life = "live"
 IsSyncing(d) == IsLive(d) /\ dev[d].status = "ok" /\ d \in MembersSeen(dev[d].log)
@@ -197,11 +209,17 @@ KeptOps(l, s) ==
      IF IsKnown(l, j.from) THEN j.signed \/ ~Rule("discard-wrong-signatures")
      ELSE ~Rule("check-signature-first")}}
 
+\* A dismissal has no effect any more when the log has added the signer.
+IsDismissed(s, k) ==
+  /\ ~IsKnown(s.log, k.from)
+  /\ IF Rule("dismiss-statements-not-signers") THEN k \in s.dismissed
+     ELSE \E j \in s.dismissed : j.from = k.from
+
 \* The status Current.  Without it, a client that is not frozen is Incomplete.
 ShowsCurrent(s) ==
   /\ s.status = "ok"
   /\ ~s.unknownDropped
-  /\ IF Rule("warn-about-unknown-signers") THEN s.kept = {}
+  /\ IF Rule("warn-about-unknown-signers") THEN \A k \in s.kept : IsDismissed(s, k)
      ELSE \A k \in s.kept : ~IsKnown(s.log, k.from)
 
 ----------------------------------------------------------------------------
@@ -249,7 +267,7 @@ Extended(d, s, o) ==
 Frozen(s, evidence) ==
   [s EXCEPT !.status = "frozen",
             !.kept = AsEvidence(s.log, @) \union {Entry(NoSigner, o, TRUE) : o \in evidence},
-            !.replies = {}]
+            !.replies = {}, !.comparison = NoComparison, !.matched = {}]
 
 \* The client can compare two commitments only when they have the same seq.  The
 \* operation can add the signer of a statement about an earlier seq.
@@ -382,6 +400,7 @@ Cancel(d) ==
 Crash(d) ==
   LET s == dev[d]
       after == [s EXCEPT !.approval = NoApproval, !.replies = {},
+                         !.comparison = NoComparison,
                          !.outbox = IF Rule("store-before-use") THEN @ ELSE <<>>]
   IN /\ IsLive(d) /\ after # s
      /\ Set(d, after)
@@ -553,9 +572,15 @@ ReceivedStatements(s, arrived) ==
                 \union (IF ~Rule("keep-statements-above-head") THEN {}
                         ELSE IF Rule("keep-highest-statement") THEN above
                         ELSE {k \in above : ~isFull(k)})
+      drops == new # {} /\ ~hasRoom
+      \* Matches from before a new statement say nothing about it.
+      restarts == \/ new # {} /\ hasRoom /\ Rule("restart-after-new-statement")
+                  \/ drops /\ Rule("restart-after-drop")
   IN IF wrong # {} /\ Rule("compare-statements-with-log") THEN Frozen(s, wrong)
      ELSE [s EXCEPT !.kept = Remaining(l, @ \union stored),
-                    !.unknownDropped = @ \/ (new # {} /\ ~hasRoom /\ Rule("remember-dropped-unknown"))]
+                    !.unknownDropped = @ \/ (drops /\ Rule("remember-dropped-unknown")),
+                    !.comparison = IF restarts THEN NoComparison ELSE @,
+                    !.matched = IF restarts THEN {} ELSE @]
 
 DeliverStatement(d, e, o, isSigned) ==
   LET s == dev[d]
@@ -589,19 +614,104 @@ DeliverSomeStatement(d, e) ==
 
 \* A hostile server copies a real statement and changes the signature.  A server that
 \* is only faulty keeps the log correctly, and invents a statement about any operation.
-\* It does so only while the client has no other statement of an unknown signer.
+\* It does so only while the client has no other statement of this unknown signer.  The
+\* content of a wrong statement by a device that has not joined does not matter.
 InventStatement(d) ==
-  /\ Unknown(dev[d].log, dev[d].heard) = {}
-  /\ \E e \in FalseSigners \ Added(dev[d].log) :
-       \E o \in IF Server = "hostile" THEN Statements(e) ELSE sent :
+  \E e \in FalseSigners \ Added(dev[d].log) :
+    /\ \A h \in dev[d].heard : h.from # e
+    /\ \E o \in IF Server = "honest" THEN sent
+                ELSE IF e \notin Devices \/ dev[e].life = "out" THEN {Base} ELSE Statements(e) :
          DeliverStatement(d, e, o, FALSE)
 
+\* Which devices receive statements and rollbacks.  In a run with comparisons, only the
+\* warnings of the comparing device matter.  Each of these messages can only stop another
+\* device, and for the comparing one that equals a device that receives nothing more.
+Targets == IF Comparers = {} THEN Devices ELSE Comparers
+
 HostileServer ==
-  \E d \in Devices :
-    \/ DeliverSomeOperation(d)
-    \/ ClaimSomeOlderHead(d)
-    \/ \E e \in Devices \ {d} : DeliverSomeStatement(d, e)
-    \/ Resume(d)
+  \/ \E d \in Devices : DeliverSomeOperation(d) \/ Resume(d)
+  \/ \E d \in Targets :
+       \/ ClaimSomeOlderHead(d)
+       \/ \E e \in Devices \ {d} : DeliverSomeStatement(d, e)
+
+----------------------------------------------------------------------------
+(* The direct comparison.  The user carries a signed request from d to p and a signed *)
+(* reply back.  The server has no part in it.                                         *)
+
+\* A bound for each device, not a rule.  A large config sets a lower one.
+MaxDismissals == 2
+
+\* What d has not resolved yet about unknown signers.
+Undismissed(s) == {k \in Unknown(s.log, s.kept) : ~IsDismissed(s, k)}
+
+HasWarning(s) == Undismissed(s) # {} \/ s.unknownDropped
+
+\* The logs that the reply of p can commit to.  A nonce makes p sign its log of now.
+\* Without it, any earlier reply of p passes.  Without a check of the signer, someone else
+\* can claim a match in the name of p.  A device that knows of its own revocation does not
+\* reply, and a lost one cannot.
+RepliesOf(p, l) ==
+  (IF Rule("check-signer-of-reply") THEN {} ELSE {l})
+  \union
+  (IF ~IsLive(p) \/ p \notin MembersSeen(dev[p].log) THEN {}
+   ELSE IF Rule("compare-with-fresh-reply") THEN {dev[p].log}
+   ELSE {SubSeq(dev[p].log, 1, i) : i \in JoinedAt(p)..Len(dev[p].log)})
+
+\* d makes the request, and p signs the reply.  A new statement that reaches d between the
+\* two would close the request, so one step gives the server no less.  A comparison without
+\* a warning only delivers statements of p, which the server can do as well.
+Compare(d, p) ==
+  LET s == dev[d]
+  IN /\ IsSyncing(d) /\ s.comparison = NoComparison /\ p \notin s.matched
+     /\ HasWarning(s)
+     /\ Cardinality(s.dismissals) < MaxDismissals
+     /\ \E l \in RepliesOf(p, s.log) :
+          Set(d, [s EXCEPT !.comparison = [peer |-> p, seq |-> Len(s.log), log |-> l]])
+     /\ UNCHANGED <<sent, server, commits, granted, backup>>
+
+\* d reads the reply.  Its head statement and the hash at the common seq count like
+\* statements from the server, so a different hash freezes d.  If p is ahead, d keeps its
+\* head, and p does not count as matched.
+ReadReply(d) ==
+  LET s == dev[d]
+      c == s.comparison
+      carried == {Last(c.log), c.log[Min(c.seq, Len(c.log))]}
+      used == IF Rule("compare-common-seq") THEN carried ELSE {Last(c.log)}
+      read == ReceivedStatements([s EXCEPT !.comparison = NoComparison],
+                                 {Entry(c.peer, o, TRUE) : o \in used})
+      isAhead == Len(c.log) > Len(s.log)
+      after == IF read.status = "frozen" \/ (isAhead /\ Rule("match-only-when-not-behind"))
+               THEN read ELSE [read EXCEPT !.matched = @ \union {c.peer}]
+  IN /\ IsSyncing(d) /\ c # NoComparison
+     /\ SetAfterReceiving(d, after,
+          {[from |-> Signer(c.peer), op |-> o, signed |-> TRUE, room |-> TRUE] : o \in carried})
+     /\ UNCHANGED <<sent, server, commits, granted, backup>>
+
+\* Which members have to match before a dismissal is decided when the user dismisses.  The
+\* removed rule "compare-with-every-member" is the earlier rule, in which one is enough.
+CanDismiss(d) ==
+  LET s == dev[d]
+      others == (MembersSeen(s.log) \ {d})
+                  \intersect IF Rule("new-member-needs-match") THEN Devices ELSE Founders
+  IN \/ ~Rule("compare-before-dismissal")
+     \/ /\ s.matched \intersect others # {} \/ ~Rule("compare-with-someone")
+        /\ others \subseteq s.matched \/ ~Rule("compare-with-every-member")
+
+Dismiss(d) ==
+  LET s == dev[d]
+      isByRevoked(h) == \E o \in Range(LogOf(h.op)) \ Range(s.log) : o.author \in Revoked(s.log)
+      ghost == [dropped |-> s.unknownDropped,
+                byRevoked |-> {h.op : h \in {i \in s.heard : isByRevoked(i)}}]
+  IN /\ IsSyncing(d) /\ HasWarning(s) /\ CanDismiss(d)
+     /\ Cardinality(s.dismissals) < MaxDismissals
+     /\ Set(d, [s EXCEPT
+          !.dismissed = @ \union Undismissed(s),
+          !.kept = IF Rule("keep-dismissed-statements") THEN @ ELSE @ \ Undismissed(s),
+          !.unknownDropped = FALSE, !.matched = {}, !.comparison = NoComparison,
+          !.dismissals = @ \union {ghost}])
+     /\ UNCHANGED <<sent, server, commits, granted, backup>>
+
+CompareSome(d) == \E p \in MembersSeen(dev[d].log) \ {d} : Compare(d, p)
 
 ----------------------------------------------------------------------------
 (* The honest server *)
@@ -693,7 +803,8 @@ Next ==
   \/ ForgeSome
   \/ HostileServer
   \/ HonestServer
-  \/ \E d \in Devices : InventStatement(d)
+  \/ \E d \in Targets : InventStatement(d)
+  \/ \E d \in Comparers : CompareSome(d) \/ ReadReply(d) \/ Dismiss(d)
 
 Spec == Init /\ [][Next]_vars
 
@@ -753,10 +864,25 @@ ForkDetected ==
     (IsForkEvidence(d, h) /\ h.room /\ IsKnown(dev[d].log, h.from))
       => dev[d].status = "frozen"
 
-\* INV-2, second part.  It has no exception.
+\* INV-2, second part, without its exception for a fork with a revoked device.  It holds in
+\* every run in which the log of the comparing device revokes nobody.
 NoCurrentOnFork ==
   \A d \in LiveDevices : \A h \in dev[d].heard :
     IsForkEvidence(d, h) => ~ShowsCurrent(dev[d])
+
+\* INV-18, and the exception in the second part of INV-2.  If a dismissal hides a fork, d had
+\* received every sign of it before, and its log had revoked a device that signed one of the
+\* missing operations.
+DismissalHidesOnlyRevoked ==
+  \A d \in LiveDevices : ShowsCurrent(dev[d]) =>
+    \A h \in dev[d].heard : IsForkEvidence(d, h) =>
+      \E c \in dev[d].dismissals : h.op \in c.byRevoked
+
+\* A member that is lost from the start never matches.  It blocks every dismissal until the
+\* log revokes it.
+LostMemberBlocksDismissal ==
+  \A d \in LiveDevices : (ShowsCurrent(dev[d]) /\ dev[d].dismissals # {}) =>
+    Stolen \subseteq Revoked(dev[d].log)
 
 \* INV-2 before the exceptions for unknown signers and for a lack of room.
 ForkDetectedOldWording ==
@@ -905,5 +1031,20 @@ NoHiddenDeviceChange ==
       \A o \in Range(dev[e].log) \ Range(dev[d].log) :
         IsDeviceChange(o) => \A p \in Range(dev[d].log) \ Range(dev[e].log) :
           p.author \notin o.target \/ o \in dev[d].notices
+
+\* A device that is the only member left cannot dismiss anything.
+DismissalNeedsMember ==
+  [][\A d \in Devices : dev'[d].dismissals # dev[d].dismissals
+       => Members(dev[d].log) \ {d} # {}]_vars
+
+\* HS-35 needs no statement of its own.  A comparison with every member says nothing about a
+\* revoked device, so NoCurrentOnFork is false in DismissRevoked.
+
+\* A dismissal is possible: a client is Current again after one.
+NoDismissal == \A d \in Devices : IsCurrent(d) => dev[d].dismissals = {}
+
+\* The same after the client dropped a statement for a lack of room.
+NoDismissalOfDrop ==
+  \A d \in Devices : IsCurrent(d) => \A c \in dev[d].dismissals : ~c.dropped
 
 =============================================================================

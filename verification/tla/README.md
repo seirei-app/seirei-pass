@@ -8,6 +8,7 @@ The model covers the design, not the code in this repository. It says nothing ab
 - [Files](#files)
 - [What is modeled](#what-is-modeled)
 - [Which property checks which invariant](#which-property-checks-which-invariant)
+- [Dismissal](#dismissal)
 - [What the model changed in the specification](#what-the-model-changed-in-the-specification)
 - [Bounds](#bounds)
 - [Abstractions](#abstractions)
@@ -44,11 +45,12 @@ Version 1.7.4 is pinned because release 1.8.0 shares its download with a rolling
 - **A hostile server** offers any device any operation that was ever sent, claims any older head, and delivers any statement that a device could have signed. It can also invent a statement in the name of a device that the client does not know. This covers dropping, reordering, replaying, rolling back, forking, and withholding revocations. The model does not filter these offers. Only the client's checks do.
 - **An honest server** commits an operation with an atomic compare-and-swap on the head. Requests and replies can be late, repeated, or lost. Each reply carries every statement that the server accepted for a head up to that reply, also from revoked devices. The specification lets the server send fewer.
 - **A client** keeps the statements that it cannot check yet, with one limit for each known device and one limit for all unknown devices together.
+- **A user** can compare a client directly with other members, one at a time. After a match with every one of them, the user can dismiss the warning about an unknown device. The server has no part in this. Making the request with its reply, reading the reply, and dismissing are three steps, so the server can act between them.
 - **An adversary with a member's signing key** works with the hostile server. The adversary signs data operations or device changes on top of any operation.
 - **Device changes** need an approval that covers one exact change. Another member that verifies the change stores a notice in the same write.
 - **Recovery** starts after every device is lost. A new device opens a backup file and starts a new log.
 
-This is the life of one device. `Incomplete` has no field of its own in the model. It means that the device keeps a statement that it cannot check yet, or that it ever dropped one of an unknown device. The operator `ShowsCurrent` decides this.
+This is the life of one device. `Incomplete` has no field of its own in the model. It means that the device keeps a statement that it cannot check yet, or that it dropped one of an unknown device, and that no dismissal covers this. The operator `ShowsCurrent` decides this.
 
 ```mermaid
 stateDiagram-v2
@@ -65,10 +67,11 @@ stateDiagram-v2
         Signed --> Current: the head moved and the change differs, or Cancel before it is sent
         Approved --> Current: Cancel or Crash, the approval is gone
         Current --> Incomplete: a statement above the verified head, or by an unknown device
-        Incomplete --> Current: every kept statement was checked, and none of an unknown device was ever dropped
+        Incomplete --> Current: every kept statement was checked, and none of an unknown device was dropped
+        Incomplete --> Current: Dismiss, every other member matched
     }
 
-    Live --> Frozen: rollback, fork, or invalid log
+    Live --> Frozen: rollback, fork, or invalid log, also when ReadReply reads a different hash
     Frozen --> Live: Resume, no kept evidence contradicts the log
     Live --> Revoked: its own log contains its revocation
     Live --> Lost: Lose
@@ -86,7 +89,8 @@ The [specification](../../docs/specs/sync-protocol.md#invariants-for-the-tla-mod
 | --- | --- | --- | --- |
 | INV-1, no accepted rollback | `NoAcceptedRollback` | Both servers | `accept-only-extensions`, `inv-01` |
 | INV-2, fork detected, part (a) | `ForkDetected` | Hostile | `keep-statements-above-head`, `inv-02`. `freeze-on-bad-operation`, `inv-02-operation`. `compare-statements-with-log`, `inv-02-log`. `keep-lowest-statements`, `inv-02-lowest`. `evidence-keeps-frozen`, `inv-02-resume`. `check-revoked-signers`, `finding-signer`. `keep-unknown-signers`, `finding-late-member`. `compare-earlier-statements`, `finding-late-seq`. |
-| INV-2, part (b) | `NoCurrentOnFork` | Hostile | `use-bad-responses`, `inv-02-discard`. `keep-unapplied-operations`, `inv-02-frozen`. `warn-about-unknown-signers`, `finding-ever-member`. `keep-highest-statement`, `finding-full` and `finding-full-two`. `remember-dropped-unknown`, `finding-late-full`. `compare-signatures-of-copies`, `finding-late-copy`. |
+| INV-2, part (b), without its exception | `NoCurrentOnFork` | Hostile | `use-bad-responses`, `inv-02-discard`. `keep-unapplied-operations`, `inv-02-frozen`. `warn-about-unknown-signers`, `finding-ever-member`. `keep-highest-statement`, `finding-full` and `finding-full-two`. `remember-dropped-unknown`, `finding-late-full`. `compare-signatures-of-copies`, `finding-late-copy`. |
+| INV-2, part (b), with its exception, and INV-18, a dismissal hides only a fork with a revoked device | `DismissalHidesOnlyRevoked`. `NoCurrentOnFork`, `LostMemberBlocksDismissal`, `DismissalNeedsMember`, and `ForkDetected` for the rules of the comparison. | Hostile | `compare-before-dismissal`, `inv-18`, `inv-18-three`, and `inv-18-member`. `new-member-needs-match`, `inv-18-new`. `compare-with-every-member`, `one-member` and `inv-18-lost`. `compare-with-someone`, `inv-18-nobody`. `check-signer-of-reply`, `inv-18-reply`. `compare-with-fresh-reply`, `inv-18-replay`. `restart-after-new-statement`, `inv-18-later`. `restart-after-drop`, `inv-18-drop`. `compare-common-seq`, `inv-18-common`. `match-only-when-not-behind`, `inv-18-behind`. `keep-dismissed-statements`, `inv-18-evidence`. `dismiss-statements-not-signers`, `inv-18-signer`. |
 | INV-3, forks never join | `ForksNeverJoin` | Both servers | `check-prev-hash`, `inv-03` |
 | INV-4, convergence | `Convergence` | Both servers | `merge-own-from-log`, `inv-04` |
 | INV-5, order independence | `OrderIndependence` | `MergeOrder` | `replace-only-parents`, `inv-05` |
@@ -110,7 +114,7 @@ INV-13 now depends on statements of revoked devices too. In `honest`, a client r
 
 `ClockMovesForward` checks the hybrid logical clock for every pair of small clock values.
 
-Two more runs show the limits that the specification accepts. TLC reaches a hidden fork between two devices that are both Current (HS-04, `hs-04`). It also reaches a device that is Current, has no notice of a revocation, and accepted a later operation of the revoked device (HS-19, `hs-19`).
+Three more runs show the limits that the specification accepts. TLC reaches a hidden fork between two devices that are both Current (HS-04, `hs-04`). It also reaches a device that is Current, has no notice of a revocation, and accepted a later operation of the revoked device (HS-19, `hs-19`). The third one is a dismissal that hides a fork with a revoked device (HS-35, `hs-35`), see [Dismissal](#dismissal).
 
 ### Liveness
 
@@ -121,6 +125,40 @@ The specification promises progress only with an honest server, fair scheduling,
 - No fairness on users, crashes, or lost replies.
 
 Bounds on edits and approvals end the new work. The runs use no symmetry and no state constraint, because both can hide a liveness error. The property covers devices that joined. It does not cover an enrollment that stopped before the new device joined.
+
+## Dismissal
+
+The specification lets a user [end the warning about an unknown device](../../docs/specs/sync-protocol.md#end-the-warning-about-an-unknown-device) after a match with every other member. Device 1 compares in all of these runs.
+
+| Config | Situation | What it shows |
+| --- | --- | --- |
+| `DismissTwo.cfg` | Device 2 is the only other founder and enrolls device 4. | `NoCurrentOnFork` holds, so no dismissal hides a fork. |
+| `DismissThree.cfg` | Device 3, one of two other founders, enrolls device 4. | The same with several members |
+| `DismissFull.cfg` | As `DismissTwo.cfg`, with room for one statement | The same after the client dropped a statement |
+| `DismissLost.cfg` | Device 3 is lost from the start. | No dismissal happens until the log of device 1 revokes device 3. |
+| `DismissAlone.cfg` | Device 1 can revoke device 2, the only other founder. | No dismissal happens when nobody is left to compare with, also after an earlier match. `DismissalNeedsMember` checks this. |
+| `DismissRevoked.cfg` | Device 1 can revoke device 3, which enrolls device 4 on another branch. | INV-18 holds. `NoCurrentOnFork` does not, as `hs-35` shows. |
+| `DismissMember.cfg` | Device 1 can revoke device 3, and device 2 enrolls device 4 on another branch. | `NoCurrentOnFork` holds. A revocation does not end the need for a match with device 2. |
+| `DismissChain.cfg` | Device 2 enrolls device 3, which enrolls device 4. Device 1 knows neither at first. | Only for `inv-18-behind` and `inv-18-new`: a device that is ahead must not count as a match, and a new member needs one. |
+| `DismissReturn.cfg` | Device 2 revokes device 3 and enrolls device 4 again. | Only for `inv-18-evidence`: a dismissed statement still proves a fork later. |
+
+An honest device on the other branch always reveals the fork. The model counts the hashes in its reply as received, so `ForkDetected` requires that the client freezes. `inv-18-common` shows that this check can fail.
+
+Three runs must find a client that is Current after a dismissal. Without them, the properties could hold only because nobody can dismiss anything. `dismissal-possible` needs a match with two members. `dismissal-possible-full` ends the warning about a dropped statement. `dismissal-possible-lost` needs the revocation of the lost member first, because `LostMemberBlocksDismissal` holds in the same config.
+
+The complete state space of `DismissChain.cfg` takes too long for a merge check. With every rule on, TLC explored it once, on 31 December 2026. It found no error in 1,425,952 distinct states, in about 2 minutes with 12 workers. No passing run uses `DismissReturn.cfg`, and nobody has explored it completely.
+
+**The earlier rule hides a fork.** At first, a match with one member was enough. `one-member` selects that rule by removing `compare-with-every-member`, and it must fail. The counterexample has 12 states:
+
+1. Device 2 signs an edit, and device 3 signs a `device_add` for device 4. Both have `seq` 2.
+2. The server shows the edit to device 1 and the `device_add` to device 3. Device 4 joins.
+3. The server delivers a statement by device 4 to device 1, which does not know device 4 and shows Incomplete.
+4. The user compares device 1 with device 2. The server has shown device 2 neither operation, so everything matches.
+5. The user dismisses the warning. Device 1 is Current, and the fork with device 3 is real.
+
+Under the current rule, device 3 also needs a match, and the comparison with it freezes device 1.
+
+**A fork with a revoked device stays hidden.** `hs-35` finds this in 12 states, with every rule on. Device 3 enrolls device 4 on one branch. On the other, the log of device 1 revokes device 3. The user compares with device 2, the only other member that is left, and dismisses a real warning. Device 2 can even accept the hidden branch after its match. The specification accepts this limit, because a lost device would otherwise block the dismissal forever.
 
 ## What the model changed in the specification
 
@@ -146,13 +184,15 @@ Every bound is a condition on an action, so TLC explores each bounded model comp
 | Messages from the hostile server to a frozen client | Only in `HostileFrozen.cfg`. In the other runs, a frozen client receives nothing until the user lets it continue. |
 | Devices | 3 founders, 1 device to enroll, 1 device to restore |
 | Edits | 3 at most in one run |
-| Approvals | 2 at most |
+| Approvals | 3 at most in `DismissReturn.cfg`, 2 in the other configs |
 | Operations by the adversary | 1 |
 | Key rotations that revoke nobody | 1 |
 | Items | 1 in `Sync`, 2 in `MergeOrder` |
 | Versions in one graph | 3 with missing and foreign parents, 4 without them |
 | Statements that a client keeps for each known device | 64, which these runs never reach, 1 in `StatementsFull.cfg`, or 2 in `StatementsFullTwo.cfg` |
-| Statements that a client keeps for all unknown devices together | 64, which these runs never reach, or 1 in `StatementsUnknownFull.cfg`. The specification says 1,024. |
+| Statements that a client keeps for all unknown devices together | 64, which these runs never reach, or 1 in `StatementsUnknownFull.cfg` and `DismissFull.cfg`. The specification says 1,024. |
+| Dismissals | 2 at most, all by device 1. 1 in `DismissThree.cfg` and `DismissChain.cfg`. |
+| Statements and rollbacks in the `Dismiss` runs | Only for device 1 |
 
 No run uses every bound at once. Each config combines the few that matter for its scenario. An error that needs more devices, edits, or approvals than these is not found.
 
@@ -161,7 +201,11 @@ No run uses every bound at once. Each config combines the few that matter for it
 | Abstraction | Why it is acceptable |
 | --- | --- |
 | A client is Incomplete as soon as it keeps a statement. | The specification lets it show progress until the fetch ends. It never lets it show Current. |
-| The server invents statements only in the name of a device that can still join, and at most one at a time for each client. A hostile server copies a real statement and changes the signature. | An invented device that never joins has the same effect as this one before it joins. |
+| The server invents at most one statement at a time for each client and unknown device. In the name of a device that joined, a hostile server copies a real statement and changes the signature. In the name of any other device, all statements are the same. | A client never uses the content of a statement with a wrong signature. |
+| In the `Dismiss` runs, other devices than device 1 receive only operations. | A statement or a rollback can only stop such a device. For device 1, that equals a device that receives nothing more. |
+| Making the request and signing the reply are one step. | A new statement of an unknown device between the two discards the request in the specification. The model has the same result when the statement arrives after the step. |
+| The compared device does not process the request. | It treats the head statement in the request like one from the server, and the hostile server can deliver that one too. |
+| The user compares only while there is a warning. | Every match from before a warning is discarded when the warning starts. |
 | The limits are 1 or 2 instead of 64 and 1,024. | The rules for a full store are the same for every limit. TLC checks only these small ones. |
 | An operation contains the previous operation instead of its hash. | The specification asks for perfect hashes. Two operations are then equal exactly when their histories are equal. |
 | `sent` never shrinks. | A message that can arrive at any later time, or never, covers loss, delay, repetition, and reordering. |
@@ -182,48 +226,59 @@ No run uses every bound at once. Each config combines the few that matter for it
 - A server that loses data and gets it back from a client (HS-17). The model has the rollback, the freeze, and one action for both ways to continue, because they have the same condition about evidence.
 - False statements that a member or the holder of its key signs and a hostile server delivers. They can freeze a client or keep it Incomplete. INV-2 (b) needs a correct signer for the statements that a client drops.
 - Change sets by an adversary that do decrypt.
-- M6, `omitted` bodies, sessions, size limits other than a version that is too large, the last seen list, the direct comparison, and dismissing a notice.
+- M6, `omitted` bodies, sessions, size limits other than a version that is too large, the last seen list, the 40-digit code, and dismissing a notice.
+- A dropped statement by a device that the log knows and has revoked, when a user dismisses the drop.
+- A comparison with a device that the log of the asking device has revoked, with a device in the wrong hands, or with one whose files came from an old copy.
 - Cryptography, metadata, and the steps inside an enrollment. The [threat model](../../docs/threat-model.md#how-to-check-these-properties) assigns these to other methods.
 
 ## Results
 
-All 70 runs gave the expected result on 30 December 2026, on a MacBook with an Apple M4 Max (14 cores), OpenJDK 21.0.13.1, and TLA+ tools 1.7.4. The complete check took less than two minutes.
+All 96 runs gave the expected result on 31 December 2026, on a MacBook with an Apple M4 Max (14 cores), OpenJDK 21.0.13.1, and TLA+ tools 1.7.4. The complete check took less than four minutes.
 
 These runs keep every rule and explore every state within their bounds. Each used 4 workers, next to at most two others.
 
 | Run | States generated | Distinct states | Depth | Seconds |
 | --- | ---: | ---: | ---: | ---: |
-| `statements-unknown` | 1,440,012 | 198,293 | 25 | 29 |
-| `honest` | 1,104,736 | 183,184 | 31 | 27 |
+| `dismiss-three` | 6,130,399 | 546,281 | 27 | 116 |
+| `statements-unknown` | 1,869,979 | 264,256 | 25 | 34 |
+| `honest` | 1,104,736 | 183,184 | 31 | 25 |
 | `statements-revoked` | 977,562 | 103,960 | 21 | 18 |
-| `hostile-thief` | 1,055,946 | 160,289 | 24 | 24 |
-| `hostile-approvals` | 1,158,587 | 105,597 | 21 | 22 |
-| `liveness-edits` | 157,129 | 30,424 | 26 | 21 |
-| `recovery` | 883,535 | 147,190 | 28 | 20 |
-| `hostile-key-copy` | 952,568 | 102,190 | 19 | 17 |
-| `statements-earlier` | 659,353 | 96,415 | 24 | 12 |
+| `hostile-thief` | 1,055,946 | 160,289 | 24 | 21 |
+| `dismiss-full` | 444,148 | 56,314 | 25 | 7 |
+| `hostile-approvals` | 1,158,587 | 105,597 | 21 | 19 |
+| `liveness-edits` | 157,129 | 30,424 | 26 | 18 |
+| `recovery` | 883,535 | 147,190 | 28 | 18 |
+| `hostile-key-copy` | 952,568 | 102,190 | 19 | 16 |
+| `dismiss-two` | 63,215 | 9,441 | 21 | 1 |
+| `statements-earlier` | 659,353 | 96,415 | 24 | 11 |
 | `statements-late` | 727,818 | 104,912 | 24 | 14 |
-| `hostile-conflicts` | 697,485 | 130,814 | 19 | 12 |
-| `merge-order-deep` | 4,276,224 | 1,064,960 | 5 | 11 |
-| `hostile-edits` | 474,969 | 64,313 | 17 | 8 |
-| `hostile-frozen` | 254,693 | 22,238 | 21 | 3 |
+| `hostile-conflicts` | 697,485 | 130,814 | 19 | 11 |
+| `merge-order-deep` | 4,276,224 | 1,064,960 | 5 | 10 |
+| `hostile-edits` | 474,969 | 64,313 | 17 | 7 |
+| `hostile-frozen` | 254,693 | 22,238 | 21 | 4 |
 | `statements-full` | 250,855 | 41,156 | 22 | 5 |
-| `statements-two` | 177,593 | 23,679 | 24 | 4 |
+| `dismiss-revoked` | 184,263 | 22,672 | 22 | 3 |
+| `dismiss-member` | 594,310 | 65,692 | 23 | 10 |
+| `statements-two` | 177,593 | 23,679 | 24 | 3 |
+| `dismiss-alone` | 49,454 | 8,061 | 20 | 1 |
+| `dismiss-lost` | 23,245 | 3,779 | 18 | 0 |
 | `honest-invented` | 14,242 | 3,160 | 20 | 0 |
 | `liveness` | 26,285 | 4,922 | 21 | 3 |
 | `honest-rotation` | 136,829 | 26,547 | 26 | 3 |
 | `merge-order` | 802,816 | 262,144 | 4 | 2 |
-| `honest-thief` | 70,300 | 14,501 | 26 | 2 |
-| `liveness-blocked` | 15,943 | 4,482 | 22 | 2 |
+| `honest-thief` | 70,300 | 14,501 | 26 | 1 |
+| `liveness-blocked` | 15,943 | 4,482 | 22 | 1 |
 
-The state counts and the depth are the same in every run of the check. The times depend on the computer.
+The state counts are the same in every run of the check. The depth can differ by one, because several workers search at once. The times depend on the computer.
 
-Each of the other 48 runs must find a counterexample. TLC searches in breadth-first order with one worker, so each counterexample of a safety property is a shortest one. This table gives the length in states:
+Each of the other 67 runs must find a counterexample. TLC searches in breadth-first order with one worker, so each counterexample of a safety property is a shortest one. This table gives the length in states:
 
 | Runs | Length of each counterexample |
 | --- | --- |
-| One rule removed | `inv-01` 5, `inv-02` 8, `inv-02-operation` 8, `inv-02-log` 8, `inv-02-discard` 8, `inv-02-resume` 9, `inv-02-frozen` 10, `inv-02-lowest` 13, `inv-03` 9, `inv-04` 6, `inv-05` 4, `inv-06` 3, `inv-06-sync` 7, `inv-06-items` 3, `inv-06-orphans` 1, `inv-07` 3, `inv-08` 6, `inv-09` 6, `inv-10` 7, `inv-11` 6, `inv-11-merge` 3, `inv-12` 7, `inv-13` 14, `inv-13-statement` 7, `inv-13-unchecked` 9, `inv-13-signature` 9, `inv-14` 3, `inv-14-size` 3, `inv-15` 4, `inv-16` 2, `inv-16-bound` 6, `inv-17` 5, `live` 11, `live-blocked` 11 |
-| Accepted limits | `hs-04` 7, `hs-19` 6 |
+| One rule removed | `inv-01` 5, `inv-02` 8, `inv-02-operation` 8, `inv-02-log` 8, `inv-02-discard` 8, `inv-02-resume` 9, `inv-02-frozen` 10, `inv-02-lowest` 13, `inv-03` 9, `inv-04` 6, `inv-05` 4, `inv-06` 3, `inv-06-sync` 7, `inv-06-items` 3, `inv-06-orphans` 1, `inv-07` 3, `inv-08` 6, `inv-09` 6, `inv-10` 7, `inv-11` 6, `inv-11-merge` 3, `inv-12` 7, `inv-13` 14, `inv-13-statement` 7, `inv-13-unchecked` 9, `inv-13-signature` 9, `inv-14` 3, `inv-14-size` 3, `inv-15` 4, `inv-16` 2, `inv-16-bound` 6, `inv-17` 5, `inv-18` 10, `inv-18-three` 10, `inv-18-member` 10, `inv-18-new` 17, `inv-18-lost` 5, `inv-18-nobody` 10, `inv-18-reply` 12, `inv-18-replay` 12, `inv-18-later` 13, `inv-18-drop` 12, `inv-18-common` 12, `inv-18-behind` 17, `inv-18-evidence` 16, `inv-18-signer` 13, `live` 11, `live-blocked` 11 |
+| Accepted limits | `hs-04` 7, `hs-19` 6, `hs-35` 12 |
+| A valid dismissal | `dismissal-possible` 7, `dismissal-possible-full` 6, `dismissal-possible-lost` 8 |
+| Earlier rule of a dismissal | `one-member` 12 |
 | A finding, with its rule removed | `finding-signer` 8, `finding-ever-member` 9, `finding-late-member` 12, `finding-late-seq` 12, `finding-late-copy` 13, `finding-late-full` 13, `finding-full` 13, `finding-full-two` 15 |
 | Earlier wording | `wording-signer` 9, `wording-full` 11, `finding-outbox` 3, `finding-liveness` 4 |
 
