@@ -1,0 +1,255 @@
+namespace seirei.vault
+
+test "an account keeps its items after it is saved, locked, and opened again" {
+    provide { RealDisk, FastCrypto, SecretKeyStore.File } {
+        let tmp = std.test.TempDir.with_prefix("seirei-vault")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let dir = tmp.join("accounts")?
+        let id: Id<AccountTag> = Id { raw: [0u8; 16] }
+        let before = ""
+        {
+            let a = create_account(dir)?
+            defer a.lock()
+            id = a.id()
+            let vault = a.vaults()[0].id
+            let bank = add(mut a, vault, "Bank", "hunter2")?
+            let mail = add(mut a, vault, "Mail", "abc")?
+            a.save()?
+            update(mut a, vault, bank, "Bank", "new secret")?
+            a.delete_item(vault, mail)?
+            assert a.has_unsaved_changes()
+            a.save()?
+            assert !a.has_unsaved_changes()
+            before = describe(a)?
+        }
+        {
+            let b = open_account(dir, id)?
+            defer b.lock()
+            assert describe(b)? == before
+            assert b.damage().len() == 0 && !b.is_read_only()
+        }
+        assert before == " ItemState.Deleted type 1
+Bank ItemState.Active type 1 #616c706861 #7a657461 =new secret
+Personal ItemState.Active type 2"
+
+        // The keyset, the device key, the vault key, the manifest, and three items.
+        let root = std.path.join(dir, id.hex())
+        assert std.sys.Fs.list(std.path.join(root, "objects"))?.len() == 7
+        for sub in ["", "objects", "secret-keys"] {
+            assert std.sys.Fs.stat(std.path.join(root, sub))?.mode & 0o7777 == 0o700
+        }
+        assert std.sys.Fs.stat(dir)?.mode & 0o7777 == 0o700
+        for sub in ["", "objects", "secret-keys"] {
+            for entry in std.sys.Fs.list(std.path.join(root, sub))? {
+                if entry.kind != .File { continue }
+                assert std.sys.Fs.stat(std.path.join(std.path.join(root, sub), entry.name))?.mode & 0o7777 == 0o600
+            }
+        }
+    }
+}
+
+priv fn open_with(dir: str, id: Id<AccountTag>, password: [u8], typed: Option<[u8]>) -> Result<(), OpenError>
+    needs { Crypto, SecretKeyStore, std.sys.Fs } fails { Error } {
+    let p = Password.from_text(password)?
+    defer p.wipe()
+    let key: Option<SecretKey> = match typed { .Some(bytes) => .Some(secret_key_from(bytes)), .None => .None }
+    match move (try Account.open(dir, id, p, move key)) {
+        .Ok(a) => {
+            a.lock()
+            .Ok(())
+        },
+        .Err(e) => .Err(e.clone()),
+    }
+}
+
+priv const RIGHT: [u8; 18] = b"test correct horse"
+priv const OTHER_KEY: [u8; 16] = [9u8; 16]
+
+priv fn new_account_id(dir: str) -> Id<AccountTag>
+    needs { Crypto, SecretKeyStore, std.sys.Clock, std.sys.Fs, std.sys.Random } fails { SaveError } {
+    let a = create_account(dir)?
+    defer a.lock()
+    a.id()
+}
+
+test "a wrong password and a wrong Secret Key are different failures" {
+    provide { RealDisk, FastCrypto, SecretKeyStore.File } {
+        let tmp = std.test.TempDir.with_prefix("seirei-vault")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let dir = tmp.join("accounts")?
+        let id = new_account_id(dir)?
+        let files = snapshot(dir)?
+        assert open_with(dir, id, b"test wrong horse", .None)? == .Err(.WrongPassword)
+        assert open_with(dir, id, RIGHT, .Some(OTHER_KEY))? == .Err(.WrongSecretKey)
+        assert open_with(dir, id, b"test wrong horse", .Some(OTHER_KEY))? == .Err(.WrongSecretKey)
+        assert snapshot(dir)? == files
+        assert open_with(dir, id, RIGHT, .None)? is .Ok(_)
+    }
+}
+
+test "a typed Secret Key opens the account when the stored one is missing or damaged, and is stored again" {
+    provide { RealDisk, FastCrypto, SecretKeyStore.File } {
+        let tmp = std.test.TempDir.with_prefix("seirei-vault")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let dir = tmp.join("accounts")?
+        let id = new_account_id(dir)?
+        let keys = std.path.join(std.path.join(dir, id.hex()), "secret-keys")
+        let path = std.path.join(keys, std.sys.Fs.list(keys)?[0].name)
+        let good = std.sys.Fs.read(path)?
+        let key = test_secret_key()
+        let bytes = std.slice.to_vec(key.expose())
+        key.wipe()
+        for damaged in [false, true] {
+            if damaged {
+                let bad = good.clone()
+                bad[45] ^= 1
+                overwrite(path, bad)?
+            } else {
+                std.sys.Fs.remove(path)?
+            }
+            let files = snapshot(dir)?
+            assert open_with(dir, id, RIGHT, .None)? == .Err(.SecretKeyNeeded)
+            assert open_with(dir, id, RIGHT, .Some(OTHER_KEY))? == .Err(.WrongSecretKey)
+            assert snapshot(dir)? == files
+            assert open_with(dir, id, RIGHT, .Some(bytes))? is .Ok(_)
+            assert std.sys.Fs.read(path)? == good
+            assert open_with(dir, id, RIGHT, .None)? is .Ok(_)
+        }
+    }
+}
+
+test "a second open fails while the account is open, and works after it is locked" {
+    provide { RealDisk, FastCrypto, SecretKeyStore.File } {
+        let tmp = std.test.TempDir.with_prefix("seirei-vault")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let dir = tmp.join("accounts")?
+        let id = new_account_id(dir)?
+        {
+            let a = open_account(dir, id)?
+            defer a.lock()
+            assert open_with(dir, id, RIGHT, .None)? == .Err(.Locked)
+        }
+        assert open_with(dir, id, RIGHT, .None)? is .Ok(_)
+    }
+}
+
+test "a directory without a head is reported as an unfinished creation, and nothing is deleted" {
+    provide { RealDisk, FastCrypto, SecretKeyStore.File } {
+        let tmp = std.test.TempDir.with_prefix("seirei-vault")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let dir = tmp.join("accounts")?
+        let id = new_account_id(dir)?
+        std.sys.Fs.remove(std.path.join(std.path.join(dir, id.hex()), "head"))?
+        let files = snapshot(dir)?
+        assert open_with(dir, id, RIGHT, .None)? == .Err(.Unfinished)
+        assert snapshot(dir)? == files
+    }
+}
+
+test "a symbolic link in place of any file or directory is never followed" {
+    provide { RealDisk, FastCrypto, SecretKeyStore.File } {
+        let tmp = std.test.TempDir.with_prefix("seirei-vault")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let dir = tmp.join("accounts")?
+        let id = new_account_id(dir)?
+        let root = std.path.join(dir, id.hex())
+        let targets: Vec<str> = [root.clone(), std.path.join(root, "objects"), std.path.join(root, "secret-keys")]
+        for file in snapshot(dir)? { targets.push(file.0.clone()) }
+        // Three directories, the lock, the head, the Secret Key, and five objects.
+        assert targets.len() == 11
+        let away = tmp.join("away")?
+        for path in targets {
+            std.sys.Fs.rename(path, away)?
+            std.sys.Fs.symlink(away, path)?
+            let result = try open_account(dir, id)
+            let refused = match move result {
+                .Ok(a) => {
+                    // An item, a vault key, or the device key: the account opens, but read-only.
+                    let listed = a.damage().len() >= 1 && a.is_read_only()
+                    a.lock()
+                    listed
+                },
+                .Err(_) => true,
+            }
+            std.test.assert_msg(refused, path)
+            assert std.sys.Fs.stat(path)?.kind == .Symlink
+            std.sys.Fs.remove(path)?
+            std.sys.Fs.rename(away, path)?
+        }
+        assert open_with(dir, id, RIGHT, .None)? is .Ok(_)
+    }
+}
+
+test "every flipped bit, cut, and extension of a saved file is found, and nothing is deleted" {
+    provide { SimulatedDisk, FastCrypto, SecretKeyStore.File } {
+        std.sys.Fs.make_dir_all("/data")?
+        let id: Id<AccountTag> = Id { raw: [0u8; 16] }
+        {
+            let a = create_account(SIM_DIR)?
+            defer a.lock()
+            id = a.id()
+            let _ = add(mut a, a.vaults()[0].id, "Bank", "hunter2")?
+            a.save()?
+        }
+        let files = snapshot(SIM_DIR)?
+        let cases: u64 = 0
+        for file in files {
+            if file.0.ends_with("/lock") { continue }
+            let good = std.enc.hex_decode_vec(file.1)?
+            // First each byte with one flipped bit, then each shorter length, then one more byte.
+            let len = good.len()
+            for i in 0..2 * len + 1 {
+                let bad = good.clone()
+                if i < len { bad[i] ^= 1u8 << (i % 8).to_u8() }
+                if i >= len && i < 2 * len { bad.truncate(i - len) }
+                if i == 2 * len { bad.push(0) }
+                overwrite(file.0, bad)?
+                let names = std.sys.Fs.list(std.path.parent(file.0)?)?
+                std.test.assert_msg(blames_only(id, good)?, "case $i of ${file.0}")
+                assert std.sys.Fs.read(file.0)? == bad
+                assert std.sys.Fs.list(std.path.parent(file.0)?)? == names
+                cases += 1
+            }
+            overwrite(file.0, good)?
+        }
+        assert snapshot(SIM_DIR)? == files
+        assert open_with(SIM_DIR, id, RIGHT, .None)? is .Ok(_)
+        std.test.assert_msg(cases > 5_000, "only $cases cases")
+    }
+}
+
+/// Opens the account after a change to the file that held `good`, and checks that the result names
+/// that file and no other.
+priv fn blames_only(id: Id<AccountTag>, good: [u8]) -> bool
+    needs { Crypto, SecretKeyStore, std.sys.Fs } fails { Error } {
+    match move (try open_account(SIM_DIR, id)) {
+        .Ok(a) => {
+            defer a.lock()
+            let first = a.damage()[0]
+            let named = first.error == .Hash && first.object == object_of(good)?
+            // Without its key, no item of the vault can be read.
+            let others = if good[7] == 2 { a.damage().len() == 3 } else { a.damage().len() == 1 }
+            named && others && a.is_read_only()
+        },
+        .Err(e) => match e {
+            .Damaged { part: .Head, .. } => good[7] == 7,
+            .UnsupportedVersion => good[7] == 7,
+            .Damaged { part: .Keyset, error } => good[7] == 1 && error == .Hash,
+            .Damaged { part: .Manifest, error } => good[7] == 6 && error == .Hash,
+            .SecretKeyNeeded => good[7] == 8,
+            _ => false,
+        },
+    }
+}
+
+priv fn object_of(good: [u8]) -> DamagedObject fails { Error } {
+    let r = Reader.new(good[8..])
+    if good[7] == 2 {
+        let _ = r.id<AccountTag>()?
+        return .VaultKey { vault_id: r.id<VaultTag>()?, epoch: r.u32()? }
+    }
+    if good[7] == 3 {
+        return .Item { vault_id: r.id<VaultTag>()?, item_id: r.id<ItemTag>()?, change_id: r.id<ChangeTag>()? }
+    }
+    .DeviceKey
+}

@@ -1,0 +1,86 @@
+/// The one interface through which this package reaches cryptography, so that the provider can
+/// change without a change to the format. No other file may name `crypto.*` or `seirei.crypto.*`.
+namespace seirei.vault
+
+/// There is no default layer, so each program names its provider.
+///
+/// Outputs of secret operations go to a buffer that the caller owns and must wipe. If such an
+/// operation fails, it leaves no secret there.
+pub shareable service Crypto {
+    fn sha256(data: [u8]) -> [u8; 32]
+
+    /// Whether `a` and `b` are equal, in a time that depends only on their lengths.
+    fn constant_time_equal(a: [u8], b: [u8]) -> bool
+
+    /// HKDF-Extract with SHA-256. `prk` must be 32 bytes.
+    fn hkdf_extract(salt: [u8], ikm: [u8], mut prk: [u8]) fails { Error }
+
+    /// HKDF-Expand with SHA-256. Fills `okm`.
+    fn hkdf_expand(prk: [u8], info: [u8], mut okm: [u8]) fails { Error }
+
+    /// Argon2id, version 0x13, with one lane. Fills `out`.
+    ///
+    /// The caller must check the cost first, because a large one can exhaust memory.
+    fn argon2id(password: [u8], salt: [u8], mem_kib: u32, iterations: u32, mut out: [u8]) fails { Error }
+
+    /// Appends the ciphertext and its 16-byte tag to `out`.
+    fn aes_256_gcm_seal(key: [u8], nonce: [u8], aad: [u8], plain: [u8], mut out: Vec<u8>) fails { Error }
+
+    /// Appends the plaintext of `sealed` to `out`. Fails with `Auth` if the tag does not match, and
+    /// then `out` holds no plaintext.
+    fn aes_256_gcm_open(key: [u8], nonce: [u8], aad: [u8], sealed: [u8], mut out: Vec<u8>) fails { Error }
+
+    fn ed25519_public_key(seed: [u8]) -> [u8; 32] fails { Error }
+
+    fn x25519_public_key(private_key: [u8]) -> [u8; 32] fails { Error }
+}
+
+priv fn gcm_nonce(nonce: [u8]) -> [u8; 12] fails { Error } {
+    if nonce.len() != 12 { fail .Backend }
+    let out: [u8; 12] = [0u8; 12]
+    let _ = std.slice.copy_bytes(mut out, nonce)
+    out
+}
+
+/// AWS-LC, and the reference Argon2id that `crypto.awslc` links.
+pub layer Native: Crypto needs { seirei.crypto.Primitives, crypto.Crypto } {
+    fn sha256(data: [u8]) -> [u8; 32] { seirei.crypto.Primitives.sha256(data) }
+
+    fn constant_time_equal(a: [u8], b: [u8]) -> bool {
+        seirei.crypto.Primitives.constant_time_equal(a, b)
+    }
+
+    fn hkdf_extract(salt: [u8], ikm: [u8], mut prk: [u8]) fails { Error } {
+        seirei.crypto.Primitives.hkdf_sha256_extract(salt, ikm, mut prk) catch { _ => fail Error.Backend }
+    }
+
+    fn hkdf_expand(prk: [u8], info: [u8], mut okm: [u8]) fails { Error } {
+        seirei.crypto.Primitives.hkdf_sha256_expand(prk, info, mut okm) catch { _ => fail Error.Backend }
+    }
+
+    fn argon2id(password: [u8], salt: [u8], mem_kib: u32, iterations: u32, mut out: [u8]) fails { Error } {
+        let params = crypto.argon2.Params { mem_kib, iterations, parallelism: 1, variant: .Argon2id }
+        crypto.Crypto.argon2_hash_into(password, salt, params, mut out) catch { _ => fail Error.Backend }
+    }
+
+    fn aes_256_gcm_seal(key: [u8], nonce: [u8], aad: [u8], plain: [u8], mut out: Vec<u8>) fails { Error } {
+        if key.len() != 32 { fail Error.Backend }
+        crypto.Crypto.aes_gcm_seal_into(key, gcm_nonce(nonce)?, aad, plain, mut out) catch { _ => fail Error.Backend }
+    }
+
+    fn aes_256_gcm_open(key: [u8], nonce: [u8], aad: [u8], sealed: [u8], mut out: Vec<u8>) fails { Error } {
+        if key.len() != 32 { fail Error.Backend }
+        crypto.Crypto.aes_gcm_open_into(key, gcm_nonce(nonce)?, aad, sealed, mut out) catch {
+            crypto.Error.AuthFailed => fail Error.Auth,
+            _ => fail Error.Backend,
+        }
+    }
+
+    fn ed25519_public_key(seed: [u8]) -> [u8; 32] fails { Error } {
+        crypto.Crypto.ed25519_public_key(seed) catch { _ => fail Error.Backend }
+    }
+
+    fn x25519_public_key(private_key: [u8]) -> [u8; 32] fails { Error } {
+        seirei.crypto.Primitives.x25519_public_key(private_key) catch { _ => fail Error.Backend }
+    }
+}

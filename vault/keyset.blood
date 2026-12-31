@@ -1,0 +1,183 @@
+/// The keyset, and how a password and a Secret Key open it: `vault-format.md`, "Unlock key" and
+/// "Type 1: Keyset".
+///
+/// Everything that depends on open questions F2 and F3 is in this file.
+namespace seirei.vault
+
+pub const KEYSET_LEN: u64 = 198
+priv const KEYSET_AAD_LEN: u64 = 86
+priv const KDF_VERSION: u16 = 1
+priv const PARALLELISM: u32 = 1
+pub const MIN_MEM_KIB: u32 = 65_536
+pub const MAX_MEM_KIB: u32 = 1_048_576
+pub const MIN_ITERATIONS: u32 = 3
+pub const MAX_ITERATIONS: u32 = 10
+priv const UNLOCK_KEY_LABEL: [u8; 26] = b"seirei-pass/v1/unlock-key\x00"
+
+/// How much work Argon2id does for one guess of the password.
+@derive(Copy, Eq, Show)
+pub struct KdfCost { pub mem_kib: u32 = 262_144, pub iterations: u32 = 3 }
+
+/// Fails with `KdfParams` if a value is out of bounds. This runs before every use of Argon2id.
+pub fn KdfCost.check(c: KdfCost) fails { Error } {
+    if c.mem_kib < MIN_MEM_KIB || c.mem_kib > MAX_MEM_KIB { fail .KdfParams }
+    if c.iterations < MIN_ITERATIONS || c.iterations > MAX_ITERATIONS { fail .KdfParams }
+}
+
+@derive(Copy, Eq)
+pub struct KdfParams { priv cost: KdfCost, priv salt: [u8; 16] }
+
+priv fn new_kdf_params(cost: KdfCost) -> KdfParams needs { std.sys.Random } fails { Error } {
+    cost.check()?
+    let salt: [u8; 16] = [0u8; 16]
+    let _ = std.slice.copy_bytes(mut salt, random_bytes(16)?)
+    KdfParams { cost, salt }
+}
+
+priv fn write_kdf_params(mut w: Writer, p: KdfParams) {
+    w.u16(KDF_VERSION)
+    w.u32(p.cost.mem_kib)
+    w.u32(p.cost.iterations)
+    w.u32(PARALLELISM)
+    w.raw(p.salt)
+}
+
+priv fn read_kdf_params(mut r: Reader) -> KdfParams fails { Error } {
+    if r.u16()? != KDF_VERSION { fail .Version }
+    // Each field is checked as soon as it is read, so the bounds of the other one are filled in.
+    let mem_kib = r.u32()?
+    KdfCost { mem_kib, iterations: MIN_ITERATIONS }.check()?
+    let iterations = r.u32()?
+    KdfCost { mem_kib, iterations }.check()?
+    if r.u32()? != PARALLELISM { fail .KdfParams }
+    let salt: [u8; 16] = [0u8; 16]
+    let _ = std.slice.copy_bytes(mut salt, r.raw(16)?)
+    KdfParams { cost: KdfCost { mem_kib, iterations }, salt }
+}
+
+/// The key that opens a keyset. The caller must wipe it right after that.
+priv fn derive_unlock_key(password: [u8], secret_key: [u8], params: KdfParams, account: Id<AccountTag>)
+    -> std.crypto.Secret<[u8; 32]> needs { Crypto } fails { Error } {
+    let stretched: [u8; 32] = [0u8; 32]
+    defer std.mem.volatile_zero(mut stretched)
+    let prk: [u8; 32] = [0u8; 32]
+    defer std.mem.volatile_zero(mut prk)
+    let unlock_key: [u8; 32] = [0u8; 32]
+    defer std.mem.volatile_zero(mut unlock_key)
+    derive_unlock_steps(password, secret_key, params, account, mut stretched, mut prk, mut unlock_key)?
+    secret_32(unlock_key)
+}
+
+// Separate from `derive_unlock_key` so that the test vectors can compare each step.
+priv fn derive_unlock_steps(
+    password: [u8],
+    secret_key: [u8],
+    params: KdfParams,
+    account: Id<AccountTag>,
+    mut stretched: [u8; 32],
+    mut prk: [u8; 32],
+    mut unlock_key: [u8; 32],
+) needs { Crypto } fails { Error } {
+    params.cost.check()?
+    Crypto.argon2id(password, params.salt, params.cost.mem_kib, params.cost.iterations, mut stretched)?
+    let ikm: [u8; 48] = [0u8; 48]
+    defer std.mem.volatile_zero(mut ikm)
+    let _ = std.slice.copy_bytes(mut ikm[0..32], stretched)
+    let _ = std.slice.copy_bytes(mut ikm[32..48], secret_key)
+    Crypto.hkdf_extract(params.salt, ikm, mut prk)?
+    let info: Vec<u8> = Vec.with_capacity(UNLOCK_KEY_LABEL.len() + 16)
+    info.push_bytes(UNLOCK_KEY_LABEL)
+    info.push_bytes(account.raw)
+    Crypto.hkdf_expand(prk, info, mut unlock_key)?
+}
+
+/// The key of this device's account, and the ID by which other objects name it.
+priv linear struct AccountKey { priv id: Id<AccountKeyTag>, priv key: std.crypto.Secret<[u8; 32]> }
+
+priv fn new_account_key() -> AccountKey needs { std.sys.Random } fails { Error } {
+    let id = Id.random<AccountKeyTag>()?
+    AccountKey { id, key: random_key()? }
+}
+
+priv fn wipe_account_key(move k: AccountKey) {
+    let AccountKey { id: _, key } = k
+    key.wipe()
+}
+
+/// The fields of a keyset that are readable without a key.
+@derive(Eq)
+priv struct Keyset {
+    priv account_id: Id<AccountTag>
+    priv account_key_id: Id<AccountKeyTag>
+    priv secret_key_id: Id<SecretKeyTag>
+    priv params: KdfParams
+}
+
+priv fn write_keyset(mut w: Writer, k: Keyset) {
+    write_header(mut w, .Keyset)
+    w.id(k.account_id)
+    w.id(k.account_key_id)
+    w.id(k.secret_key_id)
+    write_kdf_params(mut w, k.params)
+}
+
+priv fn decode_keyset(bytes: [u8]) -> Keyset fails { Error } {
+    let r = Reader.new(bytes)
+    read_header(mut r, .Keyset)?
+    let k = Keyset {
+        account_id: r.id<AccountTag>()?,
+        account_key_id: r.id<AccountKeyTag>()?,
+        secret_key_id: r.id<SecretKeyTag>()?,
+        params: read_kdf_params(mut r)?,
+    }
+    let _ = r.raw(SEALED_KEY_LEN)?
+    r.end()?
+    k
+}
+
+priv fn seal_keyset(k: Keyset, unlock_key: [u8], account_key: [u8]) -> Vec<u8>
+    needs { Crypto, std.sys.Random } fails { Error } {
+    let size = Writer.measure()
+    write_keyset(mut size, k)
+    let w = size.sized()
+    write_keyset(mut w, k)
+    let out = w.finish()
+    let sealed = seal(unlock_key, .AccountKey, out, account_key)?
+    out.push_bytes(sealed)
+    let opened = open_keyset(out, k.secret_key_id, unlock_key)?
+    defer wipe_account_key(move opened)
+    if decode_keyset(out)? != k || !Crypto.constant_time_equal(opened.key.expose_bytes(), account_key) { fail .Backend }
+    out
+}
+
+/// Opens a keyset. `Commitment` means that the password is wrong, because the ID of the Secret Key
+/// is compared first.
+priv fn open_keyset(bytes: [u8], secret_key: Id<SecretKeyTag>, unlock_key: [u8]) -> AccountKey
+    needs { Crypto } fails { Error } {
+    let k = decode_keyset(bytes)?
+    if k.secret_key_id != secret_key { fail .SecretKey }
+    let key = open_key(unlock_key, .AccountKey, bytes[0..KEYSET_AAD_LEN], bytes[KEYSET_AAD_LEN..])?
+    AccountKey { id: k.account_key_id, key: move key }
+}
+
+/// Opens a keyset with the two secrets. Compares the Secret Key before the slow Argon2id.
+priv fn unlock_keyset(bytes: [u8], password: Password, secret_key: SecretKey) -> AccountKey
+    needs { Crypto } fails { Error } {
+    let k = decode_keyset(bytes)?
+    let id = secret_key.id()
+    if k.secret_key_id != id { fail .SecretKey }
+    let unlock_key = derive_unlock_key(password.expose(), secret_key.expose(), k.params, k.account_id)?
+    defer unlock_key.wipe()
+    open_keyset(bytes, id, unlock_key.expose_bytes())?
+}
+
+/// A keyset for `account_key`, with a new salt.
+priv fn make_keyset(account: Id<AccountTag>, account_key: AccountKey, password: Password, secret_key: SecretKey, cost: KdfCost)
+    -> Vec<u8> needs { Crypto, std.sys.Random } fails { Error } {
+    let k = Keyset {
+        account_id: account, account_key_id: account_key.id, secret_key_id: secret_key.id(), params: new_kdf_params(cost)?,
+    }
+    let unlock_key = derive_unlock_key(password.expose(), secret_key.expose(), k.params, account)?
+    defer unlock_key.wipe()
+    seal_keyset(k, unlock_key.expose_bytes(), account_key.key.expose_bytes())?
+}

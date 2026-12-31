@@ -1,0 +1,11 @@
+/// Saves and opens an account on the real disk, in a release build. `scripts/checks/vault` runs it.
+Package {
+    name: "seirei.vault_smoke"
+    caps: [.Clock, .Env, .Fs, .Random, .Stdio]
+    deps: [
+        Dep { name: "crypto", source: .Blood },
+        Dep { name: "crypto.awslc", source: .Blood, allow_ffi: true },
+        Dep { name: "seirei.crypto", allow_ffi: true },
+        Dep { name: "seirei.vault", allow_ffi: true, caps: [.Clock, .Fs, .Random] },
+    ]
+}

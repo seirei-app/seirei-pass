@@ -1,0 +1,248 @@
+/// One saved state of an item, as in `vault-format.md`, "Item version".
+///
+/// Loops over fields use indexes, because BLOOD 0.0.28 refuses `for x in v` if `x` has no `clone`.
+namespace seirei.vault
+
+pub const MAX_TITLE_LEN: u64 = 1024
+pub const MAX_TAGS: u64 = 64
+pub const MAX_TAG_LEN: u64 = 256
+pub const MAX_FIELDS: u64 = 1024
+pub const MAX_LABEL_LEN: u64 = 1024
+pub const MAX_VALUE_LEN: u64 = 131_072
+pub const MAX_PARENTS: u64 = 256
+pub const MAX_ITEM_VERSION_LEN: u64 = 261_120
+pub const MAX_WALL: u64 = 281_474_976_710_655
+
+pub const ITEM_TYPE_GENERIC: u16 = 1
+pub const ITEM_TYPE_VAULT_SETTINGS: u16 = 2
+pub const ITEM_TYPE_DEVICE_NAME: u16 = 3
+pub const KIND_TEXT: u16 = 1
+pub const KIND_HIDDEN_TEXT: u16 = 2
+
+@derive(Copy, Eq, Show)
+pub enum ItemState { Active, Deleted, Omitted }
+
+// A `Cell` has no `clone`, so a type that holds one has none either. `Secret` requires that of
+// the types that it lends.
+priv struct NotCloned { priv cell: std.cell.Cell<u8> }
+priv fn not_cloned() -> NotCloned { NotCloned { cell: std.cell.Cell.new(0u8) } }
+
+/// `label` is UTF-8. `value` is too, for the kinds that this version knows.
+pub struct Field { pub kind: u16, pub label: Vec<u8>, pub value: Vec<u8>, priv guard: NotCloned }
+
+pub fn Field.new(kind: u16, move label: Vec<u8>, move value: Vec<u8>) -> Field {
+    Field { kind, label: move label, value: move value, guard: not_cloned() }
+}
+
+/// What a person can edit. Text is UTF-8 in `Vec<u8>`, because a `str` cannot be wiped.
+///
+/// It holds secrets, so it lives in a `Secret` and cannot be cloned.
+pub struct ItemContent {
+    pub item_type: u16
+    pub title: Vec<u8>
+    /// Sorted by their bytes, without duplicates.
+    pub tags: Vec<Vec<u8>>
+    pub fields: Vec<Field>
+    priv guard: NotCloned
+}
+
+/// Takes the parts of a new generic item. It sorts the tags.
+pub fn ItemContent.new(move title: Vec<u8>, move tags: Vec<Vec<u8>>, move fields: Vec<Field>) -> ItemContent {
+    tags.sort_by { a, b => std.slice.cmp<u8>(a, b) }
+    ItemContent {
+        item_type: ITEM_TYPE_GENERIC, title: move title, tags: move tags, fields: move fields, guard: not_cloned(),
+    }
+}
+
+priv fn empty_content(item_type: u16) -> ItemContent {
+    ItemContent { item_type, title: [], tags: [], fields: [], guard: not_cloned() }
+}
+
+impl std.crypto.Wipe for ItemContent {
+    fn wipe_in_place(mut x: Self) {
+        wipe_bytes(mut x.title)
+        for i in 0..x.tags.len() { wipe_bytes(mut x.tags[i]) }
+        x.tags.clear()
+        for i in 0..x.fields.len() {
+            wipe_bytes(mut x.fields[i].label)
+            wipe_bytes(mut x.fields[i].value)
+        }
+        x.fields.clear()
+    }
+    fn wipe_blank() -> Self { empty_content(0) }
+    fn wipe_transfer(mut src: Self, mut dst: Self) {
+        std.crypto.Wipe.wipe_in_place(mut dst)
+        dst = std.mem.replace(mut src, empty_content(0))
+    }
+}
+impl std.crypto.SecretStruct for ItemContent {}
+
+/// A complete item version. It lives in a `Secret`, like its content.
+pub struct ItemVersion {
+    pub item_id: Id<ItemTag>
+    pub change_id: Id<ChangeTag>
+    pub wall: u64
+    pub counter: u16
+    /// Sorted. The versions that this one replaces.
+    pub parents: Vec<Id<ChangeTag>>
+    pub state: ItemState
+    /// Milliseconds since 1970, for display only.
+    pub created_at: u64
+    pub content: ItemContent
+}
+
+impl std.crypto.Wipe for ItemVersion {
+    fn wipe_in_place(mut x: Self) { std.crypto.Wipe.wipe_in_place(mut x.content) }
+    // The zero IDs are never written: the encoder's own check refuses them.
+    fn wipe_blank() -> Self {
+        ItemVersion {
+            item_id: Id { raw: [0u8; 16] }, change_id: Id { raw: [0u8; 16] }, wall: 0, counter: 0,
+            parents: [], state: .Active, created_at: 0, content: empty_content(0),
+        }
+    }
+    fn wipe_transfer(mut src: Self, mut dst: Self) {
+        std.crypto.Wipe.wipe_in_place(mut dst)
+        dst = std.mem.replace(mut src, std.crypto.Wipe.wipe_blank())
+    }
+}
+impl std.crypto.SecretStruct for ItemVersion {}
+
+/// Whether this version of the app knows the type and every field kind. It must not edit others.
+pub fn ItemContent.is_known(c: ItemContent) -> bool {
+    if c.item_type == 0 || c.item_type > ITEM_TYPE_DEVICE_NAME { return false }
+    for i in 0..c.fields.len() {
+        if !is_known_kind(c.fields[i].kind) { return false }
+    }
+    true
+}
+
+priv fn is_known_kind(kind: u16) -> bool { kind == KIND_TEXT || kind == KIND_HIDDEN_TEXT }
+
+priv fn state_number(state: ItemState) -> u8 {
+    match state { .Active => 1, .Deleted => 2, .Omitted => 3 }
+}
+
+priv fn write_item_version(mut w: Writer, v: ItemVersion) {
+    w.id(v.item_id)
+    w.id(v.change_id)
+    w.u64(v.wall)
+    w.u16(v.counter)
+    w.count(v.parents.len())
+    for parent in v.parents { w.id(parent) }
+    w.u8(state_number(v.state))
+    w.u16(v.content.item_type)
+    w.u64(v.created_at)
+    w.bytes(v.content.title)
+    w.count(v.content.tags.len())
+    for i in 0..v.content.tags.len() { w.bytes(v.content.tags[i]) }
+    w.count(v.content.fields.len())
+    for i in 0..v.content.fields.len() {
+        w.u16(v.content.fields[i].kind)
+        w.bytes(v.content.fields[i].label)
+        w.bytes(v.content.fields[i].value)
+    }
+}
+
+/// Encodes `v`, and fails with the error that a decoder would report if `v` breaks a rule.
+priv fn encode_item_version(v: ItemVersion) -> std.crypto.Secret<Vec<u8>> fails { Error } {
+    let size = Writer.measure()
+    write_item_version(mut size, v)
+    if size.len() > MAX_ITEM_VERSION_LEN { fail .Limit }
+    let w = size.sized()
+    write_item_version(mut w, v)
+    let bytes = w.finish()
+    let encoded = std.crypto.Secret.from_mut<Vec<u8>>(mut bytes)
+    errdefer encoded.wipe()
+    let decoded = decode_item_version(encoded.expose_bytes())?
+    let same = decoded.with_secret { d => same_version(d, v) }
+    decoded.wipe()
+    if !same { fail .Backend }
+    encoded
+}
+
+/// Decodes the bytes of one item version.
+priv fn decode_item_version(bytes: [u8]) -> std.crypto.Secret<ItemVersion> fails { Error } {
+    let result: Result<(), Error> = .Ok(())
+    // The secret owns every buffer from the start, so a failure also wipes what was read.
+    let secret = std.crypto.Secret.init_with<ItemVersion>(std.crypto.Wipe.wipe_blank()) { mut v: ItemVersion =>
+        result = try read_item_version(bytes, mut v)
+    }
+    errdefer secret.wipe()
+    match result {
+        .Ok(_) => {},
+        .Err(e) => fail e,
+    }
+    secret
+}
+
+priv fn read_item_version(bytes: [u8], mut v: ItemVersion) fails { Error } {
+    let r = Reader.new(bytes)
+    v.item_id = r.id<ItemTag>()?
+    v.change_id = r.id<ChangeTag>()?
+    v.wall = r.u64()?
+    if v.wall > MAX_WALL { fail .Value }
+    v.counter = r.u16()?
+    for i in 0..r.count(MAX_PARENTS)? {
+        let parent = r.id<ChangeTag>()?
+        if i > 0 && !(v.parents[i - 1] < parent) { fail .Order }
+        v.parents.push(parent)
+    }
+    v.state = match r.u8()? {
+        1 => .Active,
+        2 => .Deleted,
+        3 => .Omitted,
+        _ => fail .Value,
+    }
+    v.content.item_type = r.u16()?
+    if v.content.item_type == 0 { fail .Value }
+    v.created_at = r.u64()?
+    v.content.title = std.slice.to_vec(r.text(0, MAX_TITLE_LEN)?)
+    for i in 0..r.count(MAX_TAGS)? {
+        let tag = r.text(1, MAX_TAG_LEN)?
+        if i > 0 && !(std.slice.cmp<u8>(v.content.tags[i - 1], tag) is .Less) { fail .Order }
+        v.content.tags.push(std.slice.to_vec(tag))
+    }
+    for _ in 0..r.count(MAX_FIELDS)? {
+        let kind = r.u16()?
+        if kind == 0 { fail .Value }
+        let label = std.slice.to_vec(r.text(0, MAX_LABEL_LEN)?)
+        v.content.fields.push(Field.new(kind, move label, []))
+        let value = r.bytes(0, MAX_VALUE_LEN)?
+        if is_known_kind(kind) && !value.is_valid_utf8() { fail .Utf8 }
+        v.content.fields[v.content.fields.len() - 1].value = std.slice.to_vec(value)
+    }
+    if r.position() > MAX_ITEM_VERSION_LEN { fail .Limit }
+    r.end()?
+    if v.parents.contains(v.change_id) { fail .Value }
+    let empty = v.content.title.is_empty() && v.content.tags.is_empty() && v.content.fields.is_empty()
+    if v.state != .Active && !empty { fail .Value }
+}
+
+/// A copy in buffers of the exact size. The caller must put it in a `Secret`.
+priv fn copy_content(c: ItemContent) -> ItemContent {
+    let out = empty_content(c.item_type)
+    out.title = std.slice.to_vec<u8>(c.title)
+    for i in 0..c.tags.len() { out.tags.push(std.slice.to_vec<u8>(c.tags[i])) }
+    for i in 0..c.fields.len() {
+        let label = std.slice.to_vec<u8>(c.fields[i].label)
+        let value = std.slice.to_vec<u8>(c.fields[i].value)
+        out.fields.push(Field.new(c.fields[i].kind, move label, move value))
+    }
+    out
+}
+
+priv fn same_version(a: ItemVersion, b: ItemVersion) -> bool {
+    if a.item_id != b.item_id || a.change_id != b.change_id || a.wall != b.wall || a.counter != b.counter { return false }
+    if a.parents != b.parents || a.state != b.state || a.created_at != b.created_at { return false }
+    same_content(a.content, b.content)
+}
+
+priv fn same_content(a: ItemContent, b: ItemContent) -> bool {
+    if a.item_type != b.item_type || a.title != b.title || a.tags != b.tags { return false }
+    if a.fields.len() != b.fields.len() { return false }
+    for i in 0..a.fields.len() {
+        if a.fields[i].kind != b.fields[i].kind || a.fields[i].label != b.fields[i].label { return false }
+        if a.fields[i].value != b.fields[i].value { return false }
+    }
+    true
+}

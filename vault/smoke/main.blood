@@ -1,0 +1,87 @@
+/// Uses only synthetic data and the public API, at the default Argon2id cost.
+namespace seirei.vault_smoke
+
+priv const PASSWORD: str = "test only password"
+priv const TITLE: str = "test only title"
+priv const VALUE: str = "test only value"
+
+priv fn content(value: str) -> std.crypto.Secret<seirei.vault.ItemContent> {
+    let field = seirei.vault.Field.new(seirei.vault.KIND_HIDDEN_TEXT, std.bytes.of_str("password"), std.bytes.of_str(value))
+    let made = seirei.vault.ItemContent.new(std.bytes.of_str(TITLE), [], [move field])
+    std.crypto.Secret.new<seirei.vault.ItemContent>(move made)
+}
+
+priv fn ms_since(start: u64) -> u64 { (std.perf.now_ns() - start) / 1_000_000 }
+
+/// Usage: smoke <empty directory>
+pub fn main() -> u8 {
+    provide {
+        std.sys.Host, crypto.awslc.Sys, crypto.awslc.Live, seirei.crypto.Sys, seirei.crypto.AwsLc,
+        seirei.vault.Native, seirei.vault.SecretKeyStore.File,
+    } {
+        let args = std.os.args()
+        if args.len() != 1 {
+            std.sys.Stdio.eprintln("Usage: smoke <empty directory>")
+            return 2
+        }
+        let accounts = std.path.join(args[0], "accounts")
+        try {
+            let password = seirei.vault.Password.from_text(PASSWORD)?
+            defer password.wipe()
+            let secret_key = seirei.vault.SecretKey.generate()?
+            defer secret_key.wipe()
+
+            let start = std.perf.now_ns()
+            let account = seirei.vault.Account.create(accounts, password, secret_key, "test only vault", .{})?
+            std.sys.Stdio.eprintln("create: ${ms_since(start)} ms")
+            let id = account.id()
+            let vault = account.vaults()[0].id
+            let first = content("test only first value")
+            defer first.wipe()
+            let item = account.add_item(vault, first) catch { e => { account.lock(); fail e } }
+            let second = content(VALUE)
+            defer second.wipe()
+            account.update_item(vault, item, second) catch { e => { account.lock(); fail e } }
+            let saving = std.perf.now_ns()
+            account.save() catch { e => { account.lock(); fail e } }
+            std.sys.Stdio.eprintln("save: ${ms_since(saving)} ms")
+            account.lock()
+
+            let opening = std.perf.now_ns()
+            let again = seirei.vault.Account.open(accounts, id, password, .None)?
+            std.sys.Stdio.eprintln("open: ${ms_since(opening)} ms")
+            let same = again.with_item(vault, item) { v =>
+                let same_value = v.content.fields[0].value == std.bytes.of_str(VALUE)
+                same_value && v.content.title == std.bytes.of_str(TITLE)
+            } catch { e => { again.lock(); fail e } }
+            again.lock()
+            if !same {
+                std.sys.Stdio.eprintln("The opened item differs from the saved one.")
+                return 1
+            }
+
+            let wrong = seirei.vault.Password.from_text("test another password")?
+            defer wrong.wipe()
+            match try seirei.vault.Account.open(accounts, id, wrong, .None) {
+                .Ok(opened) => {
+                    opened.lock()
+                    std.sys.Stdio.eprintln("A wrong password opened the account.")
+                    return 1
+                },
+                .Err(e) => {
+                    if e != .WrongPassword {
+                        std.sys.Stdio.eprintln("A wrong password gave another error: $e")
+                        return 1
+                    }
+                },
+            }
+            std.sys.Stdio.eprintln("A saved item reads back, and a wrong password does not open the account.")
+            0
+        } catch {
+            _ => {
+                std.sys.Stdio.eprintln("The account could not be created, saved, or opened.")
+                1
+            },
+        }
+    }
+}

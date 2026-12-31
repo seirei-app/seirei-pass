@@ -1,0 +1,322 @@
+/// Calls that fail, or that report a failure after they took effect.
+namespace seirei.vault
+
+@derive(Copy, Eq)
+priv struct Plan {
+    /// Which call fails, counted from 1. 0 is none.
+    priv at: u64 = 0
+    /// Whether the call takes effect before it reports the failure.
+    priv after: bool = false
+    /// Whether every later call fails as well.
+    priv sticky: bool = false
+    /// Whether calls that only read count too.
+    priv reads: bool = false
+}
+
+priv shareable service Faults {
+    fn arm(plan: Plan)
+    fn plan() -> Plan
+    /// Counts one call, and returns whether it has to fail.
+    fn tick() -> bool
+    fn was_hit() -> bool
+}
+priv fn no_faults() -> std.sync.Shared<std.sync.Mutex<(Plan, u64)>> { std.sync.Shared.new_mutex((Plan {}, 0u64)) }
+priv layer Faults.Counter(): Faults {
+    let state: std.sync.Shared<std.sync.Mutex<(Plan, u64)>> = no_faults()
+    fn arm(plan: Plan) { state.with_mutex { mut s => s = (plan, 0) } }
+    fn plan() -> Plan { state.with_mutex { mut s => s.0 } }
+    fn tick() -> bool {
+        state.with_mutex { mut s =>
+            s.1 += 1
+            s.0.at > 0 && (s.1 == s.0.at || (s.0.sticky && s.1 > s.0.at))
+        }
+    }
+    fn was_hit() -> bool { state.with_mutex { mut s => s.0.at > 0 && s.1 >= s.0.at } }
+}
+
+priv fn broken(path: str) -> std.sys.IoError { std.sys.io(.Other { code: std.os.EIO }, path) }
+
+/// Fails before the call, or tells the caller to fail after it.
+priv fn enter(path: str) -> bool needs { Faults } fails { std.sys.IoError } {
+    let bad = Faults.tick()
+    if bad && !Faults.plan().after { fail broken(path) }
+    bad
+}
+priv fn enter_read(path: str) needs { Faults } fails { std.sys.IoError } {
+    if Faults.plan().reads && Faults.tick() { fail broken(path) }
+}
+
+priv layer FaultyDisk: std.sys.Fs needs { Faults, std.sys.Fs } {
+    fn open_mode_os(path: std.path.OsPath, how: std.sys.OpenHow, mode: u32) -> std.os.Fd fails { std.sys.IoError } {
+        let bad = enter(path.display_safe())?
+        let fd = std.sys.Fs.open_mode_os(path, how, mode)?
+        if bad {
+            std.sys.close_quiet(move fd)
+            fail broken(path.display_safe())
+        }
+        fd
+    }
+    fn write_all(fd: std.os.Fd, bytes: [u8]) fails { std.sys.IoError } {
+        // A failed write leaves the first half behind.
+        if Faults.tick() {
+            std.sys.Fs.write_all(fd, bytes[0..bytes.len() / 2])?
+            fail broken("")
+        }
+        std.sys.Fs.write_all(fd, bytes)?
+    }
+    fn sync(fd: std.os.Fd, how: std.os.SyncMode) fails { std.sys.IoError } {
+        let bad = enter("")?
+        std.sys.Fs.sync(fd, how)?
+        if bad { fail broken("") }
+    }
+    fn close(move fd: std.os.Fd) fails { std.sys.IoError } {
+        let bad = Faults.tick()
+        std.sys.Fs.close(move fd)?
+        if bad { fail broken("") }
+    }
+    fn rename(from: str, to: str) fails { std.sys.IoError } {
+        let bad = enter(from)?
+        std.sys.Fs.rename(from, to)?
+        if bad { fail broken(from) }
+    }
+    fn create_dir_mode(path: str, mode: u32) fails { std.sys.IoError } {
+        let bad = enter(path)?
+        std.sys.Fs.create_dir_mode(path, mode)?
+        if bad { fail broken(path) }
+    }
+    fn remove(path: str) fails { std.sys.IoError } {
+        let bad = enter(path)?
+        std.sys.Fs.remove(path)?
+        if bad { fail broken(path) }
+    }
+    fn open(path: str, how: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } {
+        enter_read(path)?
+        std.sys.Fs.open(path, how)?
+    }
+    fn read_at(fd: std.os.Fd, at: u64, len: u64, mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } {
+        enter_read("")?
+        std.sys.Fs.read_at(fd, at, len, mut into)?
+    }
+    fn stat(path: str) -> std.sys.Stat fails { std.sys.IoError } {
+        enter_read(path)?
+        std.sys.Fs.stat(path)?
+    }
+    fn stat_fd(fd: std.os.Fd) -> std.sys.Stat fails { std.sys.IoError } {
+        enter_read("")?
+        std.sys.Fs.stat_fd(fd)?
+    }
+    fn list(dir: str) -> Vec<std.sys.DirEntry> fails { std.sys.IoError } {
+        enter_read(dir)?
+        std.sys.Fs.list(dir)?
+    }
+    ..
+}
+
+priv const ALL_PLANS: [Plan; 6] = [
+    Plan { at: 1 }, Plan { at: 1, after: true }, Plan { at: 1, sticky: true }, Plan { at: 1, after: true, sticky: true },
+    Plan { at: 1, reads: true }, Plan { at: 1, after: true, sticky: true, reads: true },
+]
+
+/// Edits in memory what `change_account` edits, without a save.
+priv fn edit(mut a: Account) needs { Crypto, std.sys.Clock, std.sys.Fs, std.sys.Random } fails { EditError } {
+    let vault = a.vaults()[0].id
+    let items = a.items(vault)
+    for item in items {
+        if item.id == settings_item_id(vault) { continue }
+        update(mut a, vault, item.id, "Edited", "second")?
+    }
+    let _ = add(mut a, vault, "News", "second")?
+}
+
+test "a save that fails at any call keeps the edits and tells the truth about the disk" {
+    let failed: u64 = 0
+    let unconfirmed: u64 = 0
+    let lost: u64 = 0
+    let saved: u64 = 0
+    provide { SweepDisk, Faults.Counter, FaultyDisk } {
+        for kind in ALL_PLANS {
+            for crash in [false, true] {
+                let at: u64 = 1
+                loop {
+                    let _ = std.sim.Disk.run(.Reset)?
+                    set_up_account()?
+                    let new = ""
+                    let result: Result<(), SaveError> = .Ok(())
+                    let hit = false
+                    {
+                        let a = open_account(SIM_DIR, noted_id()?)?
+                        defer a.lock()
+                        edit(mut a)?
+                        new = describe(a)?
+                        Faults.arm(Plan { at, ..kind })
+                        result = try a.save()
+                        hit = Faults.was_hit()
+                        Faults.arm(Plan {})
+                        match result {
+                            .Ok(_) => assert !a.has_unsaved_changes(),
+                            .Err(.Failed(_)) => assert a.has_unsaved_changes() && describe(a)? == new,
+                            .Err(.Unconfirmed) => assert !a.has_unsaved_changes() && describe(a)? == new,
+                            .Err(.Lost) => assert a.is_read_only() && describe(a)? == new && (try a.save()) == .Err(.ReadOnly),
+                            .Err(_) => assert false,
+                        }
+                        if !crash && !(result is .Err(.Lost)) {
+                            a.save()?
+                            assert describe(a)? == new
+                        }
+                    }
+                    if crash { let _ = std.sim.Disk.run(.CutCrash { seed: at })? }
+                    let found = current_state()?
+                    let old = Notes.get("old")
+                    std.test.assert_msg(found == old || found == new, "call $at left a mixture")
+                    match result {
+                        .Ok(_) => {
+                            assert found == new
+                            saved += 1
+                        },
+                        .Err(.Failed(_)) => {
+                            assert found == (if crash { old } else { new })
+                            failed += 1
+                        },
+                        .Err(.Unconfirmed) => {
+                            assert crash || found == new
+                            unconfirmed += 1
+                        },
+                        .Err(_) => lost += 1,
+                    }
+                    if !hit { break }
+                    at += 1
+                }
+            }
+        }
+    }
+    std.test.assert_msg(failed > 100 && unconfirmed > 0 && lost > 0 && saved > 0, "$failed $unconfirmed $lost $saved")
+}
+
+test "a first commit that fails at any call leaves no account or the complete account" {
+    provide { SweepDisk, Faults.Counter, FaultyDisk } {
+        for kind in ALL_PLANS {
+            let at: u64 = 1
+            loop {
+                let _ = std.sim.Disk.run(.Reset)?
+                fresh_disk()?
+                Faults.arm(Plan { at, ..kind })
+                let result = try create_account(SIM_DIR)
+                let hit = Faults.was_hit()
+                Faults.arm(Plan {})
+                let created = match move result {
+                    .Ok(a) => {
+                        a.lock()
+                        true
+                    },
+                    .Err(_) => false,
+                }
+                let names = std.sys.Fs.list(SIM_DIR) catch { std.sys.IoError { .. } => [] }
+                if names.len() > 0 {
+                    match move (try open_account(SIM_DIR, Id.from_hex<AccountTag>(names[0].name)?)) {
+                        .Ok(a) => {
+                            defer a.lock()
+                            assert !a.is_read_only() && describe(a)? == "Personal ItemState.Active type 2"
+                        },
+                        .Err(e) => assert e == .Unfinished && !created,
+                    }
+                } else {
+                    assert !created
+                }
+                if !hit { break }
+                at += 1
+            }
+        }
+    }
+}
+
+test "an I/O error during an open deletes nothing, and a later open finds everything" {
+    provide { SweepDisk, Faults.Counter, FaultyDisk } {
+        set_up_account()?
+        let files = snapshot(SIM_DIR)?
+        let read_only: u64 = 0
+        let refused: u64 = 0
+        for sticky in [false, true] {
+            let at: u64 = 1
+            loop {
+                Faults.arm(Plan { at, sticky, reads: true })
+                let result = try open_account(SIM_DIR, noted_id()?)
+                let hit = Faults.was_hit()
+                match move result {
+                    .Ok(a) => {
+                        if a.is_read_only() { read_only += 1 }
+                        a.lock()
+                    },
+                    .Err(e) => {
+                        std.test.assert_msg(e is .Io(_) || e == .SecretKeyNeeded, "call $at: $e")
+                        refused += 1
+                    },
+                }
+                Faults.arm(Plan {})
+                assert snapshot(SIM_DIR)? == files
+                assert current_state()? == Notes.get("old")
+                if !hit { break }
+                at += 1
+            }
+        }
+        assert read_only > 10 && refused > 10
+    }
+}
+
+test "a full disk at any point of a save keeps the old state and the edits" {
+    let failed: u64 = 0
+    provide { SweepDisk } {
+        let spare: u64 = 0
+        loop {
+            let _ = std.sim.Disk.run(.Reset)?
+            set_up_account()?
+            let used: u64 = 0
+            for file in snapshot(SIM_DIR)? { used += file.1.len() / 2 }
+            let a = open_account(SIM_DIR, noted_id()?)?
+            defer a.lock()
+            edit(mut a)?
+            let new = describe(a)?
+            std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: used + spare })
+            let result = try a.save()
+            std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: 0 })
+            if result is .Ok(_) { break }
+            assert result is .Err(.Failed(std.sys.IoError { kind: .Other { code: 28 }, .. }))
+            assert a.has_unsaved_changes() && describe(a)? == new
+            // The failed save removed its unfinished file.
+            for file in snapshot(SIM_DIR)? { assert !file.0.contains("tmp-") }
+            a.save()?
+            assert !a.has_unsaved_changes()
+            failed += 1
+            spare += 50
+        }
+    }
+    std.test.assert_msg(failed > 50, "only $failed")
+}
+
+/// Where the salts of an object's sealed boxes are.
+priv fn salt_offsets(object_type: u8) -> Vec<u64> {
+    match object_type { 1 => [86], 2 => [60], 3 => [64, 176], 4 => [136], 6 => [52], _ => [] }
+}
+
+test "no two sealed boxes share a salt" {
+    provide { SweepDisk } {
+        set_up_account()?
+        let seen: Map<str, str> = Map.new()
+        let a = open_account(SIM_DIR, noted_id()?)?
+        defer a.lock()
+        for _ in 0..20 {
+            edit(mut a)?
+            a.save()?
+            for file in snapshot(SIM_DIR)? {
+                let bytes = std.enc.hex_decode_vec(file.1)?
+                if bytes.is_empty() { continue }
+                for at in salt_offsets(bytes[7]) {
+                    let salt = std.enc.hex_str(bytes[at..at + 32])
+                    let place = "${file.0} $at"
+                    if seen.lookup(salt) is .Some(other) { assert other == place }
+                    seen.insert(salt, place)
+                }
+            }
+        }
+        std.test.assert_msg(seen.len() > 500, "only ${seen.len()} boxes")
+    }
+}

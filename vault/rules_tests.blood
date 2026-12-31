@@ -1,0 +1,246 @@
+/// The rules for edits, and what the cleanup must leave alone.
+namespace seirei.vault
+
+priv fn change_of(a: Account, vault: Id<VaultTag>, item: Id<ItemTag>) -> (Id<ChangeTag>, Vec<Id<ChangeTag>>, u64, u64, u16)
+    needs { Crypto, std.sys.Fs } fails { EditError } {
+    a.with_item(vault, item) { v => (v.change_id, v.parents.clone(), v.created_at, v.wall, v.counter) }?
+}
+
+/// A clock that a test can set.
+priv shareable service Time {
+    fn set(ms: i64)
+    fn ms() -> i64
+}
+priv layer Time.Manual(): Time {
+    let now: std.sync.Shared<std.sync.Mutex<i64>> = std.sync.Shared.new_mutex(0i64)
+    fn set(ms: i64) { now.with_mutex { mut n => n = ms } }
+    fn ms() -> i64 { now.with_mutex { mut n => n } }
+}
+priv layer ManualClock: std.sys.Clock needs { Time } {
+    fn now() -> u64 { 0 }
+    fn wall() -> std.time.Timestamp { std.time.Timestamp { ns: Time.ms() * 1_000_000 } }
+    fn zone_offset(_t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { 0 }
+    fn sleep(_d: std.time.Duration) {}
+}
+priv layer RulesDisk = {
+    std.sim.SimDisk, std.sys.SimFs, RepeatableCrypto, Time.Manual, ManualClock, SecretKeyStore.File,
+}
+
+test "an edit replaces the last saved version, and an unsaved version is never a parent" {
+    provide { RulesDisk } {
+        std.sys.Fs.make_dir_all("/data")?
+        Time.set(5_000)
+        let a = create_account(SIM_DIR)?
+        defer a.lock()
+        let vault = a.vaults()[0].id
+        let item = add(mut a, vault, "Bank", "one")?
+        let first = change_of(a, vault, item)?
+        assert first.1.is_empty() && first.2 == 5_000 && first.3 == 5_000
+        Time.set(6_000)
+        update(mut a, vault, item, "Bank", "two")?
+        let second = change_of(a, vault, item)?
+        assert second.0 != first.0 && second.1.is_empty() && second.2 == 5_000 && second.3 == 6_000 && second.4 == 0
+        a.save()?
+        update(mut a, vault, item, "Bank", "three")?
+        let third = change_of(a, vault, item)?
+        assert third.1 == [second.0] && third.3 == 6_000 && third.4 == 1
+        a.delete_item(vault, item)?
+        let fourth = change_of(a, vault, item)?
+        assert fourth.0 != third.0 && fourth.1 == [second.0] && fourth.2 == 5_000
+        assert (try a.delete_item(vault, item)) == .Err(.NotActive)
+        a.save()?
+        // An item that was never saved leaves nothing behind.
+        let brief = add(mut a, vault, "Brief", "x")?
+        a.delete_item(vault, brief)?
+        assert !a.has_unsaved_changes() && (try change_of(a, vault, brief)) is .Err(.NotFound)
+    }
+}
+
+priv fn next(wall: u64, counter: u16, now: u64) -> (u64, u16) {
+    let t = next_timestamp(Timestamp { wall, counter }, now)
+    (t.wall, t.counter)
+}
+
+test "timestamps never go back, also when the clock does and when the account is opened again" {
+    provide { RulesDisk } {
+        std.sys.Fs.make_dir_all("/data")?
+        Time.set(9_000)
+        let id = new_account_id(SIM_DIR)?
+        Time.set(1_000)
+        let a = open_account(SIM_DIR, id)?
+        defer a.lock()
+        let vault = a.vaults()[0].id
+        let late = change_of(a, vault, add(mut a, vault, "Bank", "x")?)?
+        assert late.3 == 9_000 && late.4 == 1 && late.2 == 1_000
+    }
+    assert next(5, 7, 6) == (6u64, 0u16)
+    assert next(5, 7, 5) == (5u64, 8u16)
+    assert next(5, 7, 4) == (5u64, 8u16)
+    assert next(5, 65_535, 5) == (6u64, 0u16)
+    assert next(MAX_WALL, 7, 0) == (MAX_WALL, 8u16)
+    assert next(MAX_WALL, 65_535, MAX_WALL) == (MAX_WALL, 65_535u16)
+}
+
+test "an edit that breaks a limit or a rule changes nothing" {
+    provide { RulesDisk } {
+        std.sys.Fs.make_dir_all("/data")?
+        let a = create_account(SIM_DIR)?
+        defer a.lock()
+        let vault = a.vaults()[0].id
+        let item = add(mut a, vault, "Bank", "one")?
+        let before = describe(a)?
+        let long = std.Vec.filled(1_025, 0x61u8)
+        let cases: Vec<(Vec<u8>, Vec<u8>, Error)> = [
+            (long, b"x", .Limit), (b"\xff", b"x", .Utf8), (b"t", b"\xc3", .Utf8), (b"t", std.Vec.filled(131_073, 0x61u8), .Limit),
+        ]
+        for case in cases {
+            let made = ItemContent.new(case.0.clone(), [], [])
+            made.fields.push(Field.new(KIND_TEXT, b"f", case.1.clone()))
+            let content = std.crypto.Secret.from_mut<ItemContent>(mut made)
+            defer content.wipe()
+            assert (try a.add_item(vault, content)) is .Err(.Rejected(e)) && e == case.2
+            assert (try a.update_item(vault, item, content)) == .Err(.Rejected(case.2))
+        }
+        assert (try a.add_vault(std.Vec.filled(1_025, 0x61u8))) is .Err(.Rejected(.Limit))
+        assert (try add(mut a, Id.random<VaultTag>()?, "Bank", "x")) is .Err(.NotFound)
+        assert describe(a)? == before && a.vaults().len() == 1
+    }
+}
+
+test "the settings item and items of an unknown type are protected from edits" {
+    provide { RulesDisk } {
+        std.sys.Fs.make_dir_all("/data")?
+        let id: Id<AccountTag> = Id { raw: [0u8; 16] }
+        let strange = Id.random<ItemTag>()?
+        {
+            let a = create_account(SIM_DIR)?
+            defer a.lock()
+            id = a.id()
+            let vault = a.vaults()[0]
+            assert (try update(mut a, vault.id, vault.settings_item, "Name", "x")) == .Err(.SettingsItem)
+            assert (try a.delete_item(vault.id, vault.settings_item)) == .Err(.SettingsItem)
+            // As a newer version of the app would write it.
+            let made = ItemContent.new(b"Strange", [], [])
+            made.item_type = 900
+            made.fields.push(Field.new(901, b"f", b"\xff\x00"))
+            let content = std.crypto.Secret.from_mut<ItemContent>(mut made)
+            defer content.wipe()
+            assert (try a.add_item(vault.id, content)) is .Err(.UnknownType)
+            put_new_item(mut a, vault.id, strange, content, 0)?
+            a.save()?
+        }
+        let a = open_account(SIM_DIR, id)?
+        defer a.lock()
+        let vault = a.vaults()[0].id
+        assert !a.is_read_only()
+        assert a.with_item(vault, strange) { v => v.content.fields[0].value == b"\xff\x00" && v.content.item_type == 900 }?
+        assert (try update(mut a, vault, strange, "Bank", "x")) == .Err(.UnknownType)
+        a.delete_item(vault, strange)?
+        a.save()?
+        assert a.with_item(vault, strange) { v => v.state == .Deleted && v.content.fields.is_empty() && v.content.item_type == 900 }?
+    }
+}
+
+test "a syncing vault and another format version are refused, and nothing is written" {
+    provide { RulesDisk } {
+        std.sys.Fs.make_dir_all("/data")?
+        let id: Id<AccountTag> = Id { raw: [0u8; 16] }
+        {
+            let a = create_account(SIM_DIR)?
+            defer a.lock()
+            id = a.id()
+            a.vaults[0].sync_state_hash = [7u8; 32]
+            let _ = add(mut a, a.vaults()[0].id, "Bank", "x")?
+            a.save()?
+        }
+        let files = snapshot(SIM_DIR)?
+        assert open_with(SIM_DIR, id, RIGHT, .None)? == .Err(.Syncing)
+        assert snapshot(SIM_DIR)? == files
+        let head = std.path.join(std.path.join(SIM_DIR, id.hex()), "head")
+        let newer = std.sys.Fs.read(head)?
+        newer[5] = 2
+        overwrite(head, newer)?
+        let changed = snapshot(SIM_DIR)?
+        assert open_with(SIM_DIR, id, RIGHT, .None)? == .Err(.UnsupportedVersion)
+        assert snapshot(SIM_DIR)? == changed
+    }
+}
+
+test "the cleanup deletes only its own unreachable files, and nothing during a migration" {
+    provide { RulesDisk } {
+        std.sys.Fs.make_dir_all("/data")?
+        let id = new_account_id(SIM_DIR)?
+        let root = std.path.join(SIM_DIR, id.hex())
+        let hex_32 = "0123456789abcdef0123456789abcdef"
+        let garbage: Vec<str> = [
+            "tmp-$hex_32", "objects/tmp-$hex_32", "secret-keys/tmp-$hex_32", "objects/$hex_32$hex_32", "secret-keys/$hex_32",
+        ]
+        let foreign: Vec<str> = [
+            "notes.txt", "tmp-short", "objects/README", "objects/$hex_32", "objects/ABCDEF6789abcdef0123456789abcdef$hex_32",
+            "secret-keys/tmp-", "secret-keys/$hex_32$hex_32",
+        ]
+        for name in garbage { std.sys.Fs.write(std.path.join(root, name), b"x")? }
+        for name in foreign { std.sys.Fs.write(std.path.join(root, name), b"x")? }
+        std.sys.Fs.write(std.path.join(root, "head.v0"), b"x")?
+        let all = snapshot(SIM_DIR)?
+        assert open_with(SIM_DIR, id, RIGHT, .None)? is .Ok(_)
+        assert snapshot(SIM_DIR)? == all
+        std.sys.Fs.remove(std.path.join(root, "head.v0"))?
+        assert open_with(SIM_DIR, id, RIGHT, .None)? is .Ok(_)
+        for name in garbage { assert !std.sys.Fs.exists(std.path.join(root, name))? }
+        for name in foreign { assert std.sys.Fs.exists(std.path.join(root, name))? }
+        assert open_with(SIM_DIR, id, RIGHT, .None)? is .Ok(_)
+    }
+}
+
+test "a weak or excessive Argon2id cost is refused before anything exists on the disk" {
+    provide { RulesDisk } {
+        std.sys.Fs.make_dir_all("/data")?
+        let password = test_password()
+        defer password.wipe()
+        let key = test_secret_key()
+        defer key.wipe()
+        let costs: Vec<KdfCost> = [
+            KdfCost { mem_kib: 65_535 }, KdfCost { mem_kib: 1_048_577 }, KdfCost { iterations: 2 }, KdfCost { iterations: 11 },
+        ]
+        for cost in costs {
+            match move (try Account.create(SIM_DIR, password, key, b"Personal", cost)) {
+                .Ok(a) => {
+                    a.lock()
+                    assert false
+                },
+                .Err(e) => assert e == .Rejected(.KdfParams),
+            }
+        }
+        assert !std.sys.Fs.exists(SIM_DIR)?
+    }
+}
+
+/// A random source that is broken.
+priv layer NoRandom: std.sys.Random { fn bytes(_n: u64) -> Vec<u8> fails { std.os.Errno } { fail std.os.Errno { code: std.os.EIO } } }
+priv layer ZeroRandom: std.sys.Random { fn bytes(n: u64) -> Vec<u8> fails { std.os.Errno } { std.Vec.zeroed_u8(n) } }
+
+test "a broken random source stops the creation of an account" {
+    provide { std.sim.SimDisk, std.sys.SimFs, std.sys.Clock.Fixed, FastCrypto, NoRandom, SecretKeyStore.File } {
+        std.sys.Fs.make_dir_all("/data")?
+        match move (try create_account(SIM_DIR)) { 
+            .Ok(a) => {
+                a.lock()
+                assert false
+            },
+            .Err(e) => assert e == .Rejected(.Backend),
+        }
+        assert !std.sys.Fs.exists(SIM_DIR)?
+    }
+    provide { std.sim.SimDisk, std.sys.SimFs, std.sys.Clock.Fixed, FastCrypto, ZeroRandom, SecretKeyStore.File } {
+        std.sys.Fs.make_dir_all("/data")?
+        match move (try create_account(SIM_DIR)) { 
+            .Ok(a) => {
+                a.lock()
+                assert false
+            },
+            .Err(e) => assert e == .Rejected(.Backend),
+        }
+        assert !std.sys.Fs.exists(SIM_DIR)?
+    }
+}

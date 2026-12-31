@@ -1,0 +1,55 @@
+namespace seirei.vault
+
+/// Why bytes, a password, or a key were rejected: one variant per code in the error table of
+/// `vault-format.md`, "Decoder rules". Variants carry no data, so an error cannot leak a secret.
+@derive(Copy, Eq, Hash, Show)
+pub enum Error {
+    Magic,
+    Version,
+    Type,
+    Limit,
+    Truncated,
+    Trailing,
+    Value,
+    Utf8,
+    Order,
+    Padding,
+    Checksum,
+    KdfParams,
+    Password,
+    SecretKey,
+    Commitment,
+    Auth,
+    Context,
+    Hash,
+    KeyPair,
+    /// The cryptographic provider or the random source failed. Input cannot cause this, so the
+    /// specification has no code for it.
+    Backend,
+}
+
+/// The code in the specification and the test vectors, such as `E_MAGIC`.
+pub fn Error.code(e: Error) -> str {
+    match e {
+        .Magic => "E_MAGIC",
+        .Version => "E_VERSION",
+        .Type => "E_TYPE",
+        .Limit => "E_LIMIT",
+        .Truncated => "E_TRUNCATED",
+        .Trailing => "E_TRAILING",
+        .Value => "E_VALUE",
+        .Utf8 => "E_UTF8",
+        .Order => "E_ORDER",
+        .Padding => "E_PADDING",
+        .Checksum => "E_CHECKSUM",
+        .KdfParams => "E_KDF_PARAMS",
+        .Password => "E_PASSWORD",
+        .SecretKey => "E_SECRET_KEY",
+        .Commitment => "E_COMMITMENT",
+        .Auth => "E_AUTH",
+        .Context => "E_CONTEXT",
+        .Hash => "E_HASH",
+        .KeyPair => "E_KEY_PAIR",
+        .Backend => "BACKEND",
+    }
+}

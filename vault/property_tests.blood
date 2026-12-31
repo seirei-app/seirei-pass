@@ -1,0 +1,320 @@
+/// Generated and damaged input for every decoder.
+namespace seirei.vault
+
+priv const SAMPLE_CHARS: [u32; 10] = [0x20, 0x41, 0x7a, 0x7f, 0xe9, 0x301, 0xfeff, 0xd55c, 0xffff, 0x1f511]
+
+priv fn draw_bytes(mut t: std.Tape, max: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for _ in 0..t.pick(max + 1) { out.push(t.pick(256).to_u8()) }
+    out
+}
+
+/// UTF-8 text of at most `max` bytes.
+priv fn draw_text(mut t: std.Tape, max: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for _ in 0..t.pick(12) {
+        let c = SAMPLE_CHARS[t.pick(10)]
+        if out.len() + utf8_len(c) <= max { push_utf8(mut out, c) }
+    }
+    // Sometimes exactly the limit.
+    if t.pick(20) == 1 {
+        while out.len() < max { out.push(0x61) }
+    }
+    out
+}
+
+priv fn draw_id<K>(mut t: std.Tape) -> Id<K> {
+    let raw: [u8; 16] = [0u8; 16]
+    for i in 0..16 { raw[i] = t.pick(256).to_u8() }
+    raw[15] |= 1
+    Id { raw }
+}
+priv fn draw_hash(mut t: std.Tape) -> [u8; 32] {
+    let raw: [u8; 32] = [0u8; 32]
+    for i in 0..32 { raw[i] = t.pick(256).to_u8() }
+    raw
+}
+/// Small values, any value, and the maximum.
+priv fn draw_number(mut t: std.Tape, max: u64) -> u64 {
+    match t.pick(4) { 0 => std.num.min(t.pick(3), max), 1 => max, _ => t.pick(max + 1) }
+}
+
+priv fn draw_version(mut t: std.Tape) -> std.crypto.Secret<ItemVersion> {
+    let v: ItemVersion = std.crypto.Wipe.wipe_blank()
+    v.item_id = draw_id<ItemTag>(mut t)
+    v.change_id = draw_id<ChangeTag>(mut t)
+    v.wall = draw_number(mut t, MAX_WALL)
+    v.counter = draw_number(mut t, 65_535).to_u16()
+    v.created_at = draw_number(mut t, MAX_U64)
+    for _ in 0..t.pick(5) {
+        let parent = draw_id<ChangeTag>(mut t)
+        if parent != v.change_id && !v.parents.contains(parent) { v.parents.push(parent) }
+    }
+    v.parents.sort()
+    v.content.item_type = (1 + draw_number(mut t, 65_534)).to_u16()
+    v.state = match t.pick(5) { 3 => .Deleted, 4 => .Omitted, _ => .Active }
+    if v.state == .Active {
+        v.content.title = draw_text(mut t, MAX_TITLE_LEN)
+        for _ in 0..t.pick(5) {
+            let tag = draw_text(mut t, MAX_TAG_LEN)
+            if !tag.is_empty() && !v.content.tags.contains(tag) { v.content.tags.push(tag) }
+        }
+        v.content.tags.sort_by { a, b => std.slice.cmp<u8>(a, b) }
+        for _ in 0..t.pick(5) {
+            let kind = (1 + t.pick(4)).to_u16()
+            // Only the kinds that the app does not know can hold bytes that are not text.
+            let value = if is_known_kind(kind) { draw_text(mut t, 200) } else { draw_bytes(mut t, 200) }
+            v.content.fields.push(Field.new(kind, draw_text(mut t, MAX_LABEL_LEN), move value))
+        }
+    }
+    std.crypto.Secret.from_mut<ItemVersion>(mut v)
+}
+
+priv fn draw_manifest(mut t: std.Tape) -> ManifestContent {
+    let m = ManifestContent {
+        keyset_hash: draw_hash(mut t), device_key_hash: draw_hash(mut t), vaults: [], keys: [], items: [], sync_records: [],
+    }
+    for _ in 0..t.pick(4) {
+        let vault_id = draw_id<VaultTag>(mut t)
+        if find_vault(m, vault_id) is .Some(_) { continue }
+        let epoch = 1 + draw_number(mut t, 5).to_u32()
+        let sync = t.pick(2) == 1
+        m.vaults.push(VaultEntry { vault_id, epoch, sync_state_hash: if sync { draw_hash(mut t) } else { [0u8; 32] } })
+        for e in 1..epoch + 1 { m.keys.push(VaultKeyEntry { vault_id, epoch: e, hash: draw_hash(mut t) }) }
+        for _ in 0..t.pick(5) {
+            let at = ItemRef { vault_id, item_id: draw_id<ItemTag>(mut t), change_id: draw_id<ChangeTag>(mut t) }
+            m.items.push(ItemEntry { at, hash: draw_hash(mut t) })
+        }
+        if sync {
+            m.sync_records.push(SyncRecordEntry { vault_id, record_id: draw_id<RecordTag>(mut t), hash: draw_hash(mut t) })
+        }
+    }
+    m.vaults.sort_by { a, b => a.vault_id.cmp(b.vault_id) }
+    m.keys.sort_by { a, b => key_order(a, b) }
+    m.items.sort_by { a, b => item_order(a, b) }
+    m.sync_records.sort_by { a, b => a.vault_id.cmp(b.vault_id) }
+    m
+}
+
+/// One to three changes that a damaged or hostile file can have.
+priv fn damage_bytes(mut t: std.Tape, bytes: [u8]) -> Vec<u8> {
+    let out = std.slice.to_vec(bytes)
+    for _ in 0..1 + t.pick(3) {
+        if out.is_empty() { return out }
+        let at = t.pick(out.len())
+        match t.pick(6) {
+            0 => out[at] ^= 1u8 << t.pick(8).to_u8(),
+            1 => out[at] = t.pick(256).to_u8(),
+            2 => out.truncate(at),
+            3 => out.push(t.pick(256).to_u8()),
+            // A length or a count at an extreme.
+            4 => {
+                let byte: u8 = if t.pick(2) == 0 { 0 } else { 0xff }
+                for i in at..std.num.min(at + 4, out.len()) { out[i] = byte }
+            },
+            _ => {
+                let from = t.pick(out.len())
+                let copied = std.slice.to_vec(out[from..std.num.min(from + 20, out.len())])
+                for i in 0..copied.len() {
+                    if at + i < out.len() { out[at + i] = copied[i] }
+                }
+            },
+        }
+    }
+    out
+}
+
+/// Whether decoding `bytes` fails, or gives a value that encodes to the same bytes.
+priv fn version_is_canonical(bytes: [u8], mut accepted: u64) -> bool {
+    match move (try decode_item_version(bytes)) {
+        .Ok(v) => {
+            defer v.wipe()
+            accepted += 1
+            match move v.with_secret({ x => try encode_item_version(x) }) {
+                .Ok(again) => {
+                    defer again.wipe()
+                    again.expose_bytes() == bytes
+                },
+                .Err(_) => false,
+            }
+        },
+        .Err(_) => true,
+    }
+}
+priv fn manifest_is_canonical(bytes: [u8], mut accepted: u64) -> bool {
+    match try decode_manifest_content(bytes) {
+        .Ok(m) => {
+            accepted += 1
+            (try encode_manifest_content(m)) == .Ok(std.slice.to_vec(bytes))
+        },
+        .Err(_) => true,
+    }
+}
+
+test "every generated item version decodes to itself" {
+    verify.property(seed: 26_001, trials: 4_000) { mut t =>
+        let v = draw_version(mut t)
+        defer v.wipe()
+        // The encoder itself decodes and compares the values.
+        match move v.with_secret({ x => try encode_item_version(x) }) {
+            .Ok(bytes) => {
+                defer bytes.wipe()
+                let accepted: u64 = 0
+                version_is_canonical(bytes.expose_bytes(), mut accepted) && accepted == 1
+            },
+            .Err(_) => false,
+        }
+    }
+}
+
+test "every generated manifest decodes to itself and keeps the rules" {
+    verify.property(seed: 26_002, trials: 4_000) { mut t =>
+        let m = draw_manifest(mut t)
+        match try encode_manifest_content(m) {
+            .Ok(bytes) => (try check_manifest_content(m)) is .Ok(_) && (try decode_manifest_content(bytes)) == .Ok(m),
+            .Err(_) => false,
+        }
+    }
+}
+
+test "a damaged item version is refused or encodes to the same bytes" {
+    let accepted: u64 = 0
+    verify.property(seed: 26_003, trials: 20_000) { mut t =>
+        let v = draw_version(mut t)
+        defer v.wipe()
+        match move v.with_secret({ x => try encode_item_version(x) }) {
+            .Ok(bytes) => {
+                defer bytes.wipe()
+                version_is_canonical(damage_bytes(mut t, bytes.expose_bytes()), mut accepted)
+            },
+            .Err(_) => false,
+        }
+    }
+    assert accepted > 1_000 && accepted < 19_000
+}
+
+test "a damaged manifest is refused or encodes to the same bytes" {
+    let accepted: u64 = 0
+    verify.property(seed: 26_004, trials: 20_000) { mut t =>
+        match try encode_manifest_content(draw_manifest(mut t)) {
+            .Ok(bytes) => manifest_is_canonical(damage_bytes(mut t, bytes), mut accepted),
+            .Err(_) => false,
+        }
+    }
+    assert accepted > 1_000 && accepted < 19_000
+}
+
+test "random bytes never crash a decoder" {
+    provide { FastCrypto } {
+        let r = std.rand.seeded(26_005)
+        for n in 0..20_000 {
+            let bytes = std.rand.stream_bytes(r.next(), r.below(400))
+            // Half of the inputs have a good header, so that they reach the fields.
+            if n % 2 == 0 && bytes.len() >= 8 {
+                let header: [u8; 8] = [0x53, 0x52, 0x50, 0x56, 0, 1, 0, (1 + r.below(8)).to_u8()]
+                let _ = std.slice.copy_bytes(mut bytes[0..8], header)
+            }
+            let accepted: u64 = 0
+            assert version_is_canonical(bytes, mut accepted) && manifest_is_canonical(bytes, mut accepted)
+            assert (try decode_head(bytes)) is .Err(_)
+            assert (try decode_item(bytes)) is .Err(_)
+            assert (try decode_keyset(bytes)) is .Err(_)
+            assert (try unpad(bytes, ITEM_SIZES)) is .Err(.Padding)
+            match move (try decode_secret_key_file(bytes, Id { raw: [1u8; 16] })) { .Ok(k) => { k.wipe() }, .Err(_) => {} }
+            match move (try SecretKey.parse(bytes)) { .Ok(k) => { k.wipe() }, .Err(_) => {} }
+            match move (try Password.from_text(bytes)) { .Ok(p) => { p.wipe() }, .Err(_) => {} }
+        }
+    }
+}
+
+priv fn expect_stable_normal_form(seed: u64) needs { std.test.Asserts } {
+    let accepted: u64 = 0
+    verify.property(seed: seed, trials: 5_000) { mut t =>
+        let text: Vec<u8> = []
+        for _ in 0..1 + t.pick(8) {
+            // Letters, combining marks, Hangul jamo and syllables, and any other character.
+            let c = match t.pick(6) {
+                0 => 0x41 + t.pick(58),
+                1 => 0xc0 + t.pick(0x180),
+                2 => 0x300 + t.pick(0x70),
+                3 => 0x1100 + t.pick(0x100),
+                4 => 0xac00 + t.pick(11_172),
+                _ => t.pick(0x3_0000),
+            }
+            if c < 0xd800 || c > 0xdfff { push_utf8(mut text, c.to_u32()) }
+        }
+        match try normalized(text) {
+            .Ok(once) => {
+                accepted += 1
+                (try normalized(once)) == .Ok(once)
+            },
+            .Err(e) => e == .Password,
+        }
+    }
+    assert accepted > 250
+}
+
+// Four parts, so that they can run at the same time.
+test "normalizing a normalized password changes nothing, part 1" { expect_stable_normal_form(26_006) }
+test "normalizing a normalized password changes nothing, part 2" { expect_stable_normal_form(26_007) }
+test "normalizing a normalized password changes nothing, part 3" { expect_stable_normal_form(26_008) }
+test "normalizing a normalized password changes nothing, part 4" { expect_stable_normal_form(26_009) }
+
+test "a sealed object with any changed byte does not open, even if its hash is not checked" {
+    provide { RepeatableCrypto } {
+        let account = Id.random<AccountTag>()?
+        let account_key = new_account_key()?
+        defer wipe_account_key(move account_key)
+        let vault_key = VaultKey { vault_id: Id.random<VaultTag>()?, epoch: 1, key: random_key()? }
+        defer wipe_vault_key(move vault_key)
+        let at = VaultKeyRef { account_id: account, vault_id: vault_key.vault_id, epoch: 1 }
+        let sealed_key = seal_vault_key(at, vault_key.key.expose_bytes(), account_key)?
+        for i in 0..sealed_key.len() {
+            let bad = sealed_key.clone()
+            bad[i] ^= 0x10
+            match move (try open_vault_key(bad, account_key, at)) {
+                .Ok(k) => {
+                    wipe_vault_key(move k)
+                    assert false
+                },
+                .Err(_) => {},
+            }
+        }
+        let device = new_device_key(account, account_key)?
+        for i in 0..device.len() {
+            let bad = device.clone()
+            bad[i] ^= 0x10
+            match move (try open_device_key(bad, account_key, account)) {
+                .Ok(k) => {
+                    k.wipe()
+                    assert false
+                },
+                .Err(_) => {},
+            }
+        }
+        let t = std.tape.fresh(26_007)
+        let version = draw_version(mut t)
+        defer version.wipe()
+        let ref = version.with_secret { v => ItemRef { vault_id: vault_key.vault_id, item_id: v.item_id, change_id: v.change_id } }
+        let item = seal_item(vault_key, version)?
+        for i in 0..item.len() {
+            let bad = item.clone()
+            bad[i] ^= 0x10
+            match move (try open_item(bad, vault_key, ref)) {
+                .Ok(v) => {
+                    v.wipe()
+                    assert false
+                },
+                .Err(_) => {},
+            }
+        }
+        let m = draw_manifest(mut t)
+        let expected = ManifestRef { account_id: account, sequence: 7, keyset_hash: m.keyset_hash }
+        let manifest = seal_manifest(account, 7, m, account_key)?
+        for i in 0..manifest.len() {
+            let bad = manifest.clone()
+            bad[i] ^= 0x10
+            assert (try open_manifest(bad, account_key, expected)) is .Err(_)
+        }
+    }
+}

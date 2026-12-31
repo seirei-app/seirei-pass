@@ -1,0 +1,139 @@
+/// Helpers for the tests of this package. All data is synthetic.
+namespace seirei.vault
+
+/// Remembers every Argon2id result, and otherwise passes calls on. Sweeps open the same account
+/// thousands of times.
+priv shareable service DeriveCache {
+    fn find(name: str) -> Option<Vec<u8>>
+    fn put(name: str, value: Vec<u8>)
+}
+priv layer DeriveCache.Memory(): DeriveCache {
+    let map: std.sync.Shared<std.sync.Mutex<Map<str, Vec<u8>>>> = std.sync.Shared.new_mutex(Map.new<str, Vec<u8>>())
+    fn find(name: str) -> Option<Vec<u8>> { map.with_mutex { mut m => m.lookup(name) } }
+    fn put(name: str, value: Vec<u8>) { map.with_mutex { mut m => m.insert(name.clone(), value.clone()) } }
+}
+priv layer CachedArgon: Crypto needs { Crypto, DeriveCache } {
+    fn argon2id(password: [u8], salt: [u8], mem_kib: u32, iterations: u32, mut out: [u8]) fails { Error } {
+        let name = "${std.enc.hex_str(password)}/${std.enc.hex_str(salt)}/$mem_kib/$iterations/${out.len()}"
+        if DeriveCache.find(name) is .Some(known) {
+            let _ = out.copy_bytes(known)
+            return
+        }
+        Crypto.argon2id(password, salt, mem_kib, iterations, mut out)?
+        DeriveCache.put(name, std.slice.to_vec(out))
+    }
+    ..
+}
+
+/// Real cryptography, except that a repeated Argon2id call answers from memory.
+priv layer FastCrypto = {
+    crypto.awslc.Sys, crypto.awslc.Live, seirei.crypto.Sys, seirei.crypto.AwsLc, Native, DeriveCache.Memory, CachedArgon,
+}
+priv layer RealDisk = { std.sys.SystemEnv, std.sys.SystemFs, std.sys.Random.Live, std.sys.Clock.Live }
+
+/// Random bytes that never repeat within a test and are the same in every run.
+priv shareable service Draws {
+    fn next() -> u64
+    fn restart()
+}
+priv layer Draws.Counter(): Draws {
+    let count: std.sync.Shared<std.sync.Mutex<u64>> = std.sync.Shared.new_mutex(0u64)
+    fn next() -> u64 {
+        count.with_mutex { mut n =>
+            n += 1
+            n
+        }
+    }
+    fn restart() { count.with_mutex { mut n => n = 0 } }
+}
+priv layer ScriptedRandom: std.sys.Random needs { Draws } {
+    fn bytes(n: u64) -> Vec<u8> fails { std.os.Errno } { std.rand.stream_bytes(Draws.next(), n) }
+}
+/// Real cryptography with repeatable random bytes.
+priv layer RepeatableCrypto = { FastCrypto, Draws.Counter, ScriptedRandom }
+/// A disk in memory. It cannot show file modes, or the difference that `F_FULLFSYNC` makes.
+priv layer SimulatedDisk = { std.sim.SimDisk, std.sys.SimFs, Draws.Counter, ScriptedRandom, std.sys.Clock.Fixed }
+
+priv const SIM_DIR: str = "/data/accounts"
+
+/// Every file under `dir`, with its bytes in hexadecimal.
+priv fn snapshot(dir: str) -> Vec<(str, str)> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out: Vec<(str, str)> = []
+    for entry in std.sys.Fs.list(dir)? {
+        let path = std.path.join(dir, entry.name)
+        if entry.kind == .Dir { out.append_move(snapshot(path)?) } else { out.push((path, std.enc.hex_str(std.sys.Fs.read(path)?))) }
+    }
+    out.sort()
+    out
+}
+
+/// Replaces the bytes of a file in place, as damage or an attacker would.
+priv fn overwrite(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Truncate)?
+    defer std.sys.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, bytes)?
+}
+
+priv const LOW_COST: KdfCost = KdfCost { mem_kib: 65_536, iterations: 3 }
+
+priv fn test_password() -> Password {
+    let bytes: Vec<u8> = b"test correct horse"
+    Password { bytes: std.crypto.Secret.from_mut<Vec<u8>>(mut bytes) }
+}
+priv fn test_secret_key() -> SecretKey { secret_key_from(b"\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10") }
+
+priv fn test_content(title: str, value: str) -> std.crypto.Secret<ItemContent> {
+    let fields = Vec.new<Field>()
+    fields.push(Field.new(KIND_HIDDEN_TEXT, b"password", std.bytes.of_str(value)))
+    let c = ItemContent.new(std.bytes.of_str(title), [b"zeta", b"alpha"], move fields)
+    std.crypto.Secret.from_mut<ItemContent>(mut c)
+}
+
+priv fn add(mut a: Account, vault: Id<VaultTag>, title: str, value: str) -> Id<ItemTag>
+    needs { std.sys.Clock, std.sys.Random } fails { EditError } {
+    let content = test_content(title, value)
+    defer content.wipe()
+    a.add_item(vault, content)?
+}
+
+priv fn update(mut a: Account, vault: Id<VaultTag>, item: Id<ItemTag>, title: str, value: str)
+    needs { Crypto, std.sys.Clock, std.sys.Fs, std.sys.Random } fails { EditError } {
+    let content = test_content(title, value)
+    defer content.wipe()
+    a.update_item(vault, item, content)?
+}
+
+priv fn create_account(dir: str) -> Account
+    needs { Crypto, SecretKeyStore, std.sys.Clock, std.sys.Fs, std.sys.Random } fails { SaveError } {
+    let password = test_password()
+    defer password.wipe()
+    let key = test_secret_key()
+    defer key.wipe()
+    Account.create(dir, password, key, b"Personal", LOW_COST)?
+}
+
+priv fn open_account(dir: str, id: Id<AccountTag>) -> Account
+    needs { Crypto, SecretKeyStore, std.sys.Fs } fails { OpenError } {
+    let password = test_password()
+    defer password.wipe()
+    Account.open(dir, id, password, .None)?
+}
+
+/// Everything that a person can see in the account, as text.
+priv fn describe(a: Account) -> str needs { Crypto, std.sys.Fs } fails { EditError } {
+    let lines: Vec<str> = []
+    for vault in a.vaults() {
+        for item in a.items(vault.id) {
+            lines.push(a.with_item(vault.id, item.id) { v => describe_version(v) }?)
+        }
+    }
+    lines.sort()
+    std.text.join(lines, "\n")
+}
+
+priv fn describe_version(v: ItemVersion) -> str {
+    let out = "${std.bytes.to_str(v.content.title) ?? "?"} ${v.state} type ${v.content.item_type}"
+    for i in 0..v.content.tags.len() { out.push(" #${std.enc.hex_str(v.content.tags[i])}") }
+    for i in 0..v.content.fields.len() { out.push(" =${std.bytes.to_str(v.content.fields[i].value) ?? "?"}") }
+    out
+}
