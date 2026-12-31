@@ -47,7 +47,7 @@ pub enum EditError {
 @derive(Eq, Show)
 pub enum SaveError {
     ReadOnly,
-    /// The old state stands on the disk. Edits remain in memory, so `save` can run again.
+    /// The unsaved edits did not reach the disk. They remain in memory, so `save` can run again.
     Failed(std.sys.IoError),
     /// The new state is visible, but a power loss can still undo it. Call `save` again.
     Unconfirmed,
@@ -219,7 +219,7 @@ pub fn Account.open(accounts_dir: str, id: Id<AccountTag>, password: Password, m
         items: Vec.new_linear(), damage: [], clock: Timestamp { wall: 0, counter: 0 },
     }
     account.load_objects(manifest)
-    account.confirmed = flush_head(account.root)
+    account.confirmed = (try flush_head(account.root)).is_ok()
     if account.damage.is_empty() {
         if typed { restore_secret_key(account.root, id, secret_key) }
         if account.confirmed { account.clean_up_files() }
@@ -234,13 +234,19 @@ priv fn wipe_optional_key(move key: Option<SecretKey>) {
 
 /// Writes a typed Secret Key back, if this device has no good copy. A failure only means that the
 /// app has to ask again next time.
-priv fn restore_secret_key(root: str, account: Id<AccountTag>, key: SecretKey) needs { Crypto, SecretKeyStore } {
-    match try SecretKeyStore.load(root, account, key.id()) {
-        .Ok(stored) => stored.wipe(),
-        .Err(_) => {
-            if (try SecretKeyStore.store(root, account, key)) is .Ok(_) { let _ = try SecretKeyStore.flush(root) }
+priv fn restore_secret_key(root: str, account: Id<AccountTag>, key: SecretKey) needs { Crypto, SecretKeyStore, std.sys.Fs } {
+    match move (try SecretKeyStore.load(root, account, key.id())) {
+        .Ok(stored) => {
+            stored.wipe()
+            return
         },
+        .Err(_) => {},
     }
+    let _ = try {
+        SecretKeyStore.prepare(root)?
+        flush_dir(root)?
+    }
+    if (try SecretKeyStore.store(root, account, key)) is .Ok(_) { let _ = try SecretKeyStore.flush(root) }
 }
 
 /// What steps 2 to 6 of "Opening an account" produce.
@@ -631,8 +637,12 @@ priv fn next_timestamp(last: Timestamp, now: u64) -> Timestamp {
 pub fn Account.save(mut a: Account) needs { Crypto, SecretKeyStore, std.sys.Fs, std.sys.Random } fails { SaveError } {
     if a.is_read_only() { fail .ReadOnly }
     if !a.confirmed {
-        a.confirmed = flush_head(a.root)
-        if !a.confirmed { fail .Unconfirmed }
+        if (try flush_head(a.root)) is .Err(e) {
+            // `Unconfirmed` promises that every edit is visible on the disk.
+            if a.has_unsaved_changes() { fail .Failed(e.clone()) }
+            fail .Unconfirmed
+        }
+        a.confirmed = true
         a.clean_up_files()
     }
     if a.has_unsaved_changes() { a.write_state([], .None)? }

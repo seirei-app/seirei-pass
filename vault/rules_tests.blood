@@ -107,6 +107,39 @@ test "an edit that breaks a limit or a rule changes nothing" {
     }
 }
 
+test "an account that is full refuses another item or vault, and can still be saved" {
+    provide { RulesDisk } {
+        std.sys.Fs.make_dir_all("/data")?
+        let a = create_account(SIM_DIR)?
+        defer a.lock()
+        let first = a.vaults()[0].id
+        for _ in 1..MAX_VAULTS { let _ = a.add_vault(b"Vault")? }
+        assert (try a.add_vault(b"Vault")) is .Err(.Rejected(.Limit))
+        assert a.vaults().len() == MAX_VAULTS
+        a.save()?
+        // Real items would take minutes, so these slots only fill the list.
+        let real = a.items.len_linear()
+        let filler = SavedItem { change_id: Id { raw: [9u8; 16] }, hash: [9u8; 32], state: .Active, item_type: 1 }
+        for _ in real..MAX_ITEMS {
+            a.items.push_linear(ItemSlot { vault_id: first, item_id: Id { raw: [9u8; 16] }, saved: .Some(filler), unsaved: .None })
+        }
+        assert (try add(mut a, first, "Bank", "x")) is .Err(.Rejected(.Limit))
+        assert a.items.len_linear() == MAX_ITEMS
+    }
+}
+
+test "a save at the greatest sequence number is refused" {
+    provide { RulesDisk } {
+        std.sys.Fs.make_dir_all("/data")?
+        let a = create_account(SIM_DIR)?
+        defer a.lock()
+        let _ = add(mut a, a.vaults()[0].id, "Bank", "x")?
+        a.sequence = MAX_U64
+        assert (try a.save()) == .Err(.Rejected(.Limit))
+        assert a.has_unsaved_changes()
+    }
+}
+
 test "the settings item and items of an unknown type are protected from edits" {
     provide { RulesDisk } {
         std.sys.Fs.make_dir_all("/data")?
@@ -163,6 +196,42 @@ test "a syncing vault and another format version are refused, and nothing is wri
         let changed = snapshot(SIM_DIR)?
         assert open_with(SIM_DIR, id, RIGHT, .None)? == .Err(.UnsupportedVersion)
         assert snapshot(SIM_DIR)? == changed
+        // A head of another version can have another length.
+        newer.push(0)
+        overwrite(head, newer)?
+        assert open_with(SIM_DIR, id, RIGHT, .None)? == .Err(.UnsupportedVersion)
+    }
+}
+
+test "a typed Secret Key makes a missing directory again, and it survives a power loss" {
+    for seed in 0u64..16 {
+        provide { RulesDisk } {
+            std.sys.Fs.make_dir_all("/data")?
+            let id = new_account_id(SIM_DIR)?
+            let keys = std.path.join(std.path.join(SIM_DIR, id.hex()), "secret-keys")
+            std.sys.Fs.remove_tree(keys)?
+            let key = test_secret_key()
+            defer key.wipe()
+            assert open_with(SIM_DIR, id, RIGHT, .None)? == .Err(.SecretKeyNeeded)
+            assert open_with(SIM_DIR, id, RIGHT, .Some(std.slice.to_vec(key.expose())))? is .Ok(_)
+            let _ = std.sim.Disk.run(.CutCrash { seed })?
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            let _ = add(mut a, a.vaults()[0].id, "Bank", "x")?
+            a.save()?
+        }
+    }
+}
+
+test "a valid Secret Key file under the name of another key does not count as this one" {
+    provide { RulesDisk } {
+        std.sys.Fs.make_dir_all("/data")?
+        let id = new_account_id(SIM_DIR)?
+        let keys = std.path.join(std.path.join(SIM_DIR, id.hex()), "secret-keys")
+        let other = secret_key_from(b"another test key")
+        defer other.wipe()
+        overwrite(std.path.join(keys, std.sys.Fs.list(keys)?[0].name), encode_secret_key_file(id, other))?
+        assert open_with(SIM_DIR, id, RIGHT, .None)? == .Err(.SecretKeyNeeded)
     }
 }
 

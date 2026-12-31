@@ -479,10 +479,12 @@ The commit protocol promises the old state or the new state after a crash at any
 - Measured: the sweeps fail for a commit that never flushes a file, for one that never flushes a directory, and for a cleanup that runs before the new head is durable.
 - Measured: a failed save keeps every edit in memory, and a second `save` writes them.
 - Measured: a full disk at any point of a save leaves the old state.
+- Measured, against the first tests: an independent review moved the cleanup before the durability check in three places, and every test still passed. In its own test, 6 of 16 power losses then damaged the account. The code was right, but no test protected it. Each of the three changes now fails a test.
+- Measured, against the first code: the same review found that a second `save` could report `Unconfirmed` for edits that it never wrote. It now reports `Failed`.
 
 #### Limits
 
-The simulated disk follows a model. It cannot show whether `F_FULLFSYNC` reaches the storage of a real drive, and it has no file modes. Nobody cut the power of a real computer. The tests ran on macOS only.
+The simulated disk follows a model. It makes each new directory durable at once, so the sweeps cannot miss the flush of its parent. A separate test records those flushes. The disk also cannot show whether `F_FULLFSYNC` reaches the storage of a real drive, and it has no file modes. Nobody cut the power of a real computer. The tests ran on macOS only.
 
 #### Decision
 

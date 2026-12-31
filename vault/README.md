@@ -29,7 +29,7 @@ An `Account` works like this:
 
 Two results of a save need care:
 
-- After `Failed`, the old state is on the disk, and the edits are still in memory.
+- After `Failed`, the edits that were not saved did not reach the disk. They are still in memory.
 - After `Unconfirmed`, the new state is visible, but a power loss can undo it. Call `save` again. If `create` ends this way, the account may exist in the accounts directory.
 
 A `for` loop over `fields` works only inside this package, because a `Field` cannot be cloned. Use an index or `view_of()`.
@@ -66,6 +66,7 @@ F6 is about backups, which do not exist here.
 | --- | --- |
 | The bytes match an independent implementation. | [`vector_tests.blood`](vector_tests.blood) runs every case of the 14 vault groups in the [test vectors](../docs/specs/test-vectors/README.md). |
 | A power loss leaves the old or the new account. | [`crash_tests.blood`](crash_tests.blood) cuts the power before and after every write, flush, rename, and deletion, also during recovery. |
+| The parent of each new directory is flushed. The simulated disk cannot show this, so the test records the flushes. | [`crash_tests.blood`](crash_tests.blood) |
 | A failed call or a full disk loses no edit. | [`fault_tests.blood`](fault_tests.blood) fails each call of a save. |
 | Damage never passes unnoticed. | [`account_tests.blood`](account_tests.blood) flips one bit in every byte of every file, cuts each file at every length, and extends it. |
 | Decoders accept only what an encoder writes. | [`property_tests.blood`](property_tests.blood) uses generated, damaged, and random bytes. |

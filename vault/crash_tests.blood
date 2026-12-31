@@ -275,3 +275,112 @@ test "a power loss during recovery is harmless after the process died in a save,
 test "a power loss during recovery is harmless after the power failed in a save, part 3" {
     provide { SweepDisk, Recovery } { expect_recovery(2, true)? }
 }
+
+/// A disk on which the account directory cannot be flushed while `broken` is noted.
+priv layer AccountFlushFails: std.sys.Fs needs { Notes, std.sys.Fs } {
+    fn sync(fd: std.os.Fd, how: std.os.SyncMode) fails { std.sys.IoError } {
+        if Notes.get("broken") == "yes" {
+            for account in std.sys.Fs.list(SIM_DIR)? {
+                let root = std.path.join(SIM_DIR, account.name)
+                if std.sys.Fs.stat_fd(fd)?.file_id() == std.sys.Fs.stat(root)?.file_id() { fail std.sys.io_of(std.os.EIO, "") }
+            }
+        }
+        std.sys.Fs.sync(fd, how)?
+    }
+    ..
+}
+
+@derive(Copy, Eq, Show)
+priv enum AfterUnconfirmed { Nothing, SaveAgain, OpenAgain }
+
+/// Deletes every item in a save that stays unconfirmed, and then cuts the power. The old head can
+/// come back, so nothing that it needs may be gone.
+priv fn expect_no_early_cleanup(next: AfterUnconfirmed)
+    needs { Crypto, Draws, Notes, SecretKeyStore, std.sim.Disk, std.sys.Clock, std.sys.Fs, std.sys.Random, std.test.Asserts }
+    fails { std.sys.IoError } {
+    let old: u64 = 0
+    for seed in 0..std.sim.CUT_CRASH_SEEDS {
+        let _ = std.sim.Disk.run(.Reset)?
+        Notes.set("broken", "")
+        set_up_account()?
+        {
+            let a = open_account(SIM_DIR, noted_id()?) catch { _ => fail sim_error() }
+            defer a.lock()
+            let vault = a.vaults()[0].id
+            for item in a.items(vault) {
+                if item.id != settings_item_id(vault) { a.delete_item(vault, item.id) catch { _ => fail sim_error() } }
+            }
+            Notes.set("new", describe(a) catch { _ => fail sim_error() })
+            Notes.set("broken", "yes")
+            assert (try a.save()) == .Err(.Unconfirmed)
+            if next == .SaveAgain { assert (try a.save()) == .Err(.Unconfirmed) }
+        }
+        if next == .OpenAgain { let _ = current_state()? }
+        Notes.set("broken", "")
+        let _ = std.sim.Disk.run(.CutCrash { seed })?
+        let found = current_state()?
+        assert found == Notes.get("old") || found == Notes.get("new")
+        if found == Notes.get("old") { old += 1 }
+    }
+    // Otherwise no cut brought the old head back, and the test showed nothing.
+    assert old > 0
+}
+
+test "an unconfirmed save deletes nothing that the old head needs" {
+    provide { SweepDisk, AccountFlushFails } { expect_no_early_cleanup(.Nothing)? }
+}
+
+test "a second unconfirmed save deletes nothing that the old head needs" {
+    provide { SweepDisk, AccountFlushFails } { expect_no_early_cleanup(.SaveAgain)? }
+}
+
+test "an open that cannot confirm the head deletes nothing that the old head needs" {
+    provide { SweepDisk, AccountFlushFails } { expect_no_early_cleanup(.OpenAgain)? }
+}
+
+test "a save after an unconfirmed one reports a failure if it wrote nothing" {
+    provide { SweepDisk, AccountFlushFails } {
+        set_up_account()?
+        let new = ""
+        {
+            let a = open_account(SIM_DIR, noted_id()?)?
+            defer a.lock()
+            let vault = a.vaults()[0].id
+            let _ = add(mut a, vault, "First", "x")?
+            Notes.set("broken", "yes")
+            assert (try a.save()) == .Err(.Unconfirmed)
+            assert !a.has_unsaved_changes()
+            let _ = add(mut a, vault, "Second", "x")?
+            assert (try a.save()) is .Err(.Failed(_))
+            assert a.has_unsaved_changes()
+            Notes.set("broken", "")
+            a.save()?
+            new = describe(a)?
+        }
+        assert current_state()? == new
+    }
+}
+
+/// Notes each directory that is flushed. `flush` opens a path right before it flushes it.
+priv layer FlushedDirs: std.sys.Fs needs { Notes, std.sys.Fs } {
+    fn open(path: str, how: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } {
+        Notes.set("opened", path)
+        std.sys.Fs.open(path, how)?
+    }
+    fn sync(fd: std.os.Fd, how: std.os.SyncMode) fails { std.sys.IoError } {
+        std.sys.Fs.sync(fd, how)?
+        if std.sys.Fs.stat_fd(fd)?.kind == .Dir { Notes.set("flushed", "${Notes.get("flushed")} ${Notes.get("opened")}") }
+    }
+    ..
+}
+
+// `SimFs` makes a new directory durable at once, so no sweep can miss these flushes.
+test "a creation flushes the parent of every new directory before the first commit" {
+    provide { SweepDisk, FlushedDirs } {
+        fresh_disk()?
+        let a = create_account(SIM_DIR)?
+        defer a.lock()
+        let root = std.path.join(SIM_DIR, a.id().hex())
+        assert Notes.get("flushed") == " /data $SIM_DIR $root $root/objects $root/secret-keys $root"
+    }
+}

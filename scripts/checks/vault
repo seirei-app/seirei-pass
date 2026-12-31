@@ -12,7 +12,8 @@ export BLOOD_TOOLCHAIN_AUTO=0 SEIREI_WYCHEPROOF_DIR SEIREI_VECTORS_DIR
 members=(vault vault/argon2_rfc vault/smoke)
 blood check "${members[@]}"
 blood lint "${members[@]}"
-blood test "${members[@]}" --show-output
+# The slowest tests take 20 seconds on an idle computer. The default limit of 30 fails on a busy one.
+blood test "${members[@]}" --show-output --timeout 300
 
 # The tests run without optimization, and most of them on a simulated disk. This program is
 # built for release, and it saves and opens an account on this computer's disk.
