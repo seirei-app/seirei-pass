@@ -297,7 +297,7 @@ split_body() {
       }
       # An attachment alone is not text, because gh adds it to the last part of the description.
       if (plain !~ only_asset) put_part("text", shown)
-      if (plain ~ (asset "([^0-9A-Za-z/_-]|$)")) put_part("captures", plain)
+      if (plain ~ ("(^|[ \t(<\"\047])" asset "([ \t)>\"\047]|[.,:;]?([ \t]|$))")) put_part("captures", plain)
       read_images(plain)
     }
   ' "$work/body"
@@ -445,12 +445,13 @@ name_screenshots() {
 }
 
 # A capture belongs to a part if it is in the part, or if its alternative text names the part.
-# With several change types, that text cannot say which type it proves. Only Desktop UI needs captures.
+# With several change types, that text also names the type, or for Desktop UI the system.
 has_capture() {
   [ ! -s "$work/$1.captures" ] || return 0
   [ -s "$work/$1.text" ] || return 1
   case $1 in
     "after.Desktop UI") grep -qE '^after (macos|linux) ' "$work/screenshots" ;;
+    after.*) grep "$(printf '\t')" "$work/images" | cut -f 2 | grep -i '^after' | grep -iF "${1#after.}" > /dev/null ;;
     *) grep -q "^$1 " "$work/screenshots" ;;
   esac
 }
@@ -504,7 +505,7 @@ needs_exit_codes() {
 }
 
 needs_chrome_version() {
-  cat "$work/fields" "$work"/{commands,before,after,captures}.{text,code} |
+  cat "$work/fields" "$work/images" "$work"/{commands,before,after,captures}.{text,code} |
     grep -iE 'Chrome for Testing[] :/v(`*]*[0-9]' > /dev/null ||
     problem "$1 needs the browser version in the evidence, such as \"Chrome for Testing 143.0.7499.40\"."
 }

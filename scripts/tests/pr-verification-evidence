@@ -118,10 +118,19 @@ for type_and_path in "Repository tooling|scripts/a" "Sync server|server/a.ts" "C
   write_body
   rejects "only a capture as the result: $type" "$type needs the output between two lines"
 done
-tooling
-before="$assets/12345678-aaaa-bbbb-cccc-123456789abc/../../a"
-write_body
-rejects "an address that only starts like an attachment" '"### Before (main)" needs the output'
+attachment=$assets/12345678-aaaa-bbbb-cccc-123456789abc
+for address in "$attachment/../../a" "$attachment.png" "https://example.com/?from=$attachment"; do
+  tooling
+  before=$address
+  write_body
+  rejects "an address that only resembles an attachment: $address" '"### Before (main)" needs the output'
+done
+for text in "$attachment" "See $attachment." "[The video]($attachment)" "<$attachment>"; do
+  tooling
+  before=$text
+  write_body
+  accepts "an attachment as the result: $text"
+done
 tooling
 edit "macOS, because" "![x]($assets/12345678-aaaa-bbbb-cccc-123456789abc)"
 rejects "an attachment as the text of Not checked" '"### Not checked" is empty'
@@ -140,6 +149,10 @@ All tests pass."
 captures="Chrome for Testing 143.0.7499.40"
 write_body
 rejects "a capture of one change type as the result of another" '"#### Extension" only says that tests pass'
+after=${after/All tests pass./See the capture.}
+write_body
+printf '\n![After, Extension: the popup shows the conflict](%s)\n' "$attachment" >> "$body"
+accepts "a capture at the end that names its change type"
 
 start CLI cli/a.blood
 after="$assets/12345678-aaaa-bbbb-cccc-123456789abc
@@ -162,6 +175,10 @@ edit "Chrome for Testing" "Chrome for Testing, the newest one."
 rejects "an extension without the browser version" "Extension needs the browser version"
 edit "- Machine:" "- Machine: arch-vm, Chrome for Testing 143.0.7499.40"
 accepts "an extension with the browser version in Machine"
+start Extension extension/a.ts
+captures="![After, the popup in Chrome for Testing 143.0.7499.40]($attachment)"
+write_body
+accepts "an extension with the browser version in the text of a capture"
 
 for name in "Before, macOS" "Before, Linux" "After, macOS" "after linux"; do
   start "Desktop UI" desktop/a.blood

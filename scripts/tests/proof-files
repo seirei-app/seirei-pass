@@ -77,10 +77,19 @@ restart
 add_file run.log "Script started on 2026-12-31 21:38:04+00:00 [COMMAND=\"true\"]"
 try "$proof_files"
 expect "proof-files rejects a recording with another name" 1 "- run.log (recorded output"
+# The time is a variable, so that this file does not look like a recording itself.
+now="2026-12-31 21:38:04+00:00"
+for line in "Before $now [COMMAND=\"true\" <after>]" "$now between [TERM=\"xterm\" TTY=\"/dev/pts/1\"]" \
+  "$now [COMMAND_EXIT_CODE=\"0\"]"; do
+  restart
+  add_file run.log "$line"
+  try "$proof_files"
+  expect "proof-files rejects a recording in another language: $line" 1 "- run.log (recorded output"
+done
 restart
-add_file run.log "Script iniciado em 2026-12-31 21:38:04+00:00 [COMMAND=\"true\" <no>]"
+add_file notes.md "An audit entry: $now [EVENT=\"UNLOCK\"]"
 try "$proof_files"
-expect "proof-files rejects a recording in another language" 1 "- run.log (recorded output"
+expect "proof-files accepts another line with a time" 0
 restart
 add_file notes.md "The header is: Script started on 2026-12-31"
 try "$proof_files"
