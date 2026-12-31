@@ -1,0 +1,905 @@
+/// Runs every case of `docs/specs/test-vectors`. The directory comes from `SEIREI_VECTORS_DIR`.
+///
+/// An unknown file, group, operation, structure, or field fails the test.
+namespace seirei.vault
+
+/// The vector file itself is wrong, or a result differs from it.
+@derive(Show)
+priv struct Mismatch { priv what: str }
+
+/// Answers random requests with the salts of a case, in order.
+priv shareable service Script {
+    fn load(salts: Vec<Vec<u8>>)
+    fn next() -> Option<Vec<u8>>
+    fn left() -> u64
+}
+priv layer Script.Queue(): Script {
+    let queue: std.sync.Shared<std.sync.Mutex<Vec<Vec<u8>>>> = std.sync.Shared.new_mutex(Vec.new<Vec<u8>>())
+    fn load(salts: Vec<Vec<u8>>) {
+        queue.with_mutex { mut q =>
+            q = salts.clone()
+            q.reverse()
+        }
+    }
+    fn next() -> Option<Vec<u8>> { queue.with_mutex { mut q => (try q.pop()).ok() } }
+    fn left() -> u64 { queue.with_mutex { mut q => q.len() } }
+}
+priv layer ScriptRandom: std.sys.Random needs { Script } {
+    fn bytes(n: u64) -> Vec<u8> fails { std.os.Errno } {
+        let .Some(salt) = Script.next() else { fail std.os.Errno { code: std.os.EIO } }
+        if salt.len() != n { fail std.os.Errno { code: std.os.EIO } }
+        salt
+    }
+}
+
+// ---- Strict access to JSON
+
+/// `v` as an object with exactly the members `names`, in any order.
+priv fn members(v: std.json.Value, names: [str]) fails { Mismatch } {
+    match v {
+        .Object { keys, .. } => {
+            for i in 0..keys.len() {
+                if !is_one_of(keys[i], names) { fail Mismatch { what: "unknown field ${keys[i]}" } }
+            }
+            if keys.len() != names.len() { fail Mismatch { what: "a missing or repeated field" } }
+        },
+        _ => fail Mismatch { what: "not an object" },
+    }
+}
+
+priv fn is_one_of(name: str, names: [str]) -> bool {
+    for n in names {
+        if n == name { return true }
+    }
+    false
+}
+
+priv fn member(v: std.json.Value, name: str) -> std.json.Value fails { Mismatch } {
+    v.get(name) catch { _ => fail Mismatch { what: "no field $name" } }
+}
+
+priv fn text(v: std.json.Value, name: str) -> str fails { Mismatch } {
+    match member(v, name)? { .Str { value } => value, _ => fail Mismatch { what: "$name is not a string" } }
+}
+
+priv fn hex(v: std.json.Value, name: str) -> Vec<u8> fails { Mismatch } { hex_bytes(text(v, name)?)? }
+
+priv fn hex_bytes(s: str) -> Vec<u8> fails { Mismatch } {
+    if !is_lower_hex(s, s.len()) { fail Mismatch { what: "not lowercase hexadecimal" } }
+    std.enc.hex_decode_vec(s) catch { _ => fail Mismatch { what: "an odd number of digits" } }
+}
+
+priv fn hash(v: std.json.Value, name: str) -> [u8; 32] fails { Mismatch } {
+    let bytes = hex(v, name)?
+    if bytes.len() != 32 { fail Mismatch { what: "$name is not 32 bytes" } }
+    let out: [u8; 32] = [0u8; 32]
+    let _ = out.copy_bytes(bytes)
+    out
+}
+
+priv fn id_of<K>(v: std.json.Value, name: str) -> Id<K> fails { Mismatch } { id_in<K>(hex(v, name)?)? }
+priv fn id_in<K>(bytes: [u8]) -> Id<K> fails { Mismatch } {
+    Id.from_bytes<K>(bytes) catch { _ => fail Mismatch { what: "not an ID" } }
+}
+
+/// A number of at most 32 bits.
+priv fn number(v: std.json.Value, name: str) -> u64 fails { Mismatch } {
+    match member(v, name)? { .Number { value } => decimal(value.text)?, _ => fail Mismatch { what: "$name is not a number" } }
+}
+/// A `u64`, which is a decimal string.
+priv fn long(v: std.json.Value, name: str) -> u64 fails { Mismatch } { decimal(text(v, name)?)? }
+priv fn decimal(s: str) -> u64 fails { Mismatch } {
+    let n: Option<u64> = try std.num.parse_u64(s)
+    let .Some(found) = n else { fail Mismatch { what: "not an integer" } }
+    if "$found" != s { fail Mismatch { what: "not a canonical integer" } }
+    found
+}
+
+priv fn list(v: std.json.Value, name: str) -> Vec<std.json.Value> fails { Mismatch } {
+    match member(v, name)? {
+        .List { items } => [items[i].clone() for i in 0..items.len()],
+        _ => fail Mismatch { what: "$name is not a list" },
+    }
+}
+priv fn hex_list(v: std.json.Value, name: str) -> Vec<Vec<u8>> fails { Mismatch } {
+    let out: Vec<Vec<u8>> = []
+    for x in list(v, name)? { out.push(hex_bytes(plain_text(x)?)?) }
+    out
+}
+priv fn plain_text(v: std.json.Value) -> str fails { Mismatch } {
+    match v { .Str { value } => value.clone(), _ => fail Mismatch { what: "not a string" } }
+}
+
+priv fn same(what: str, ours: [u8], theirs: [u8]) fails { Mismatch } {
+    if ours != theirs { fail Mismatch { what: "$what differs" } }
+}
+
+/// The expected output, with exactly these fields.
+priv fn expected(output: Option<std.json.Value>, names: [str]) -> std.json.Value fails { Mismatch } {
+    let .Some(v) = output else { fail Mismatch { what: "succeeded instead of failing" } }
+    members(v, names)?
+    v.clone()
+}
+
+// ---- Values of the structures
+
+/// The encoded parameters. They may be out of bounds, so only a decoder can judge them.
+priv fn kdf_bytes(v: std.json.Value) -> Vec<u8> fails { Mismatch } {
+    members(v, ["kdf_version", "mem_kib", "iterations", "parallelism", "salt"])?
+    let w = Writer.exact(30)
+    w.u16(number(v, "kdf_version")?.to_u16())
+    w.u32(number(v, "mem_kib")?.to_u32())
+    w.u32(number(v, "iterations")?.to_u32())
+    w.u32(number(v, "parallelism")?.to_u32())
+    w.raw(hex(v, "salt")?)
+    w.finish()
+}
+priv fn decode_kdf(bytes: [u8]) -> KdfParams fails { Error } {
+    let r = Reader.new(bytes)
+    let p = read_kdf_params(mut r)?
+    r.end()?
+    p
+}
+priv fn encode_kdf(p: KdfParams) -> Vec<u8> {
+    let w = Writer.exact(30)
+    write_kdf_params(mut w, p)
+    w.finish()
+}
+
+priv fn version_value(v: std.json.Value) -> std.crypto.Secret<ItemVersion> fails { Mismatch } {
+    members(v, [
+        "item_id", "change_id", "wall", "counter", "parents", "state", "item_type", "created_at", "title", "tags", "fields",
+    ])?
+    let content = empty_content(number(v, "item_type")?.to_u16())
+    content.title = std.bytes.of_str(text(v, "title")?)
+    for tag in list(v, "tags")? { content.tags.push(std.bytes.of_str(plain_text(tag)?)) }
+    for field in list(v, "fields")? {
+        members(field, ["kind", "label", "value"])?
+        let label = std.bytes.of_str(text(field, "label")?)
+        content.fields.push(Field.new(number(field, "kind")?.to_u16(), move label, hex(field, "value")?))
+    }
+    let parents: Vec<Id<ChangeTag>> = []
+    for p in hex_list(v, "parents")? { parents.push(id_in<ChangeTag>(p)?) }
+    let state: ItemState = match number(v, "state")? {
+        1 => .Active,
+        2 => .Deleted,
+        3 => .Omitted,
+        _ => fail Mismatch { what: "unknown state" },
+    }
+    let version = ItemVersion {
+        item_id: id_of<ItemTag>(v, "item_id")?, change_id: id_of<ChangeTag>(v, "change_id")?, wall: long(v, "wall")?,
+        counter: number(v, "counter")?.to_u16(), parents, state, created_at: long(v, "created_at")?, content: move content,
+    }
+    std.crypto.Secret.from_mut<ItemVersion>(mut version)
+}
+priv fn version_bytes(v: std.crypto.Secret<ItemVersion>) -> Result<Vec<u8>, Error> {
+    match move v.with_secret({ x => try encode_item_version(x) }) {
+        .Ok(secret) => {
+            let bytes = std.slice.to_vec(secret.expose_bytes())
+            secret.wipe()
+            .Ok(bytes)
+        },
+        .Err(e) => .Err(e),
+    }
+}
+/// The encoding of an item version that must be valid.
+priv fn value_bytes(v: std.json.Value) -> Vec<u8> fails { Mismatch } {
+    let version = version_value(v)?
+    defer version.wipe()
+    match version_bytes(version) { .Ok(b) => b.clone(), .Err(e) => fail Mismatch { what: "value is ${e.code()}" } }
+}
+
+priv fn manifest_value(v: std.json.Value) -> ManifestContent fails { Mismatch } {
+    members(v, ["keyset_hash", "device_key_hash", "vaults", "keys", "items", "sync_records"])?
+    let m = ManifestContent {
+        keyset_hash: hash(v, "keyset_hash")?, device_key_hash: hash(v, "device_key_hash")?, vaults: [], keys: [], items: [],
+        sync_records: [],
+    }
+    for x in list(v, "vaults")? {
+        members(x, ["vault_id", "epoch", "sync_state_hash"])?
+        m.vaults.push(VaultEntry {
+            vault_id: id_of<VaultTag>(x, "vault_id")?, epoch: number(x, "epoch")?.to_u32(), sync_state_hash: hash(x, "sync_state_hash")?,
+        })
+    }
+    for x in list(v, "keys")? {
+        members(x, ["vault_id", "epoch", "hash"])?
+        m.keys.push(VaultKeyEntry {
+            vault_id: id_of<VaultTag>(x, "vault_id")?, epoch: number(x, "epoch")?.to_u32(), hash: hash(x, "hash")?,
+        })
+    }
+    for x in list(v, "items")? {
+        members(x, ["vault_id", "item_id", "change_id", "hash"])?
+        m.items.push(ItemEntry { at: item_ref(x)?, hash: hash(x, "hash")? })
+    }
+    for x in list(v, "sync_records")? {
+        members(x, ["vault_id", "record_id", "hash"])?
+        m.sync_records.push(SyncRecordEntry {
+            vault_id: id_of<VaultTag>(x, "vault_id")?, record_id: id_of<RecordTag>(x, "record_id")?, hash: hash(x, "hash")?,
+        })
+    }
+    m
+}
+priv fn item_ref(x: std.json.Value) -> ItemRef fails { Mismatch } {
+    ItemRef { vault_id: id_of<VaultTag>(x, "vault_id")?, item_id: id_of<ItemTag>(x, "item_id")?, change_id: id_of<ChangeTag>(x, "change_id")? }
+}
+
+priv fn head_value(v: std.json.Value) -> Head fails { Mismatch } {
+    members(v, ["account_id", "sequence", "keyset_hash", "manifest_hash"])?
+    Head {
+        account_id: id_of<AccountTag>(v, "account_id")?, sequence: long(v, "sequence")?, keyset_hash: hash(v, "keyset_hash")?,
+        manifest_hash: hash(v, "manifest_hash")?,
+    }
+}
+
+priv fn account_key_of(keys: std.json.Value) -> AccountKey fails { Mismatch } {
+    members(keys, ["account_key", "account_key_id"])?
+    let id = id_of<AccountKeyTag>(keys, "account_key_id")?
+    AccountKey { id, key: secret_32(hash(keys, "account_key")?) }
+}
+
+priv fn device_value(v: std.json.Value) -> (DevicePublic, Vec<u8>) fails { Mismatch } {
+    members(v, [
+        "account_id", "device_id", "signing_public_key", "agreement_public_key", "account_key_id", "signing_seed",
+        "agreement_private_key",
+    ])?
+    let public = DevicePublic {
+        device_id: hash(v, "device_id")?, signing: hash(v, "signing_public_key")?, agreement: hash(v, "agreement_public_key")?,
+    }
+    let private = hex(v, "signing_seed")?
+    private.push_bytes(hex(v, "agreement_private_key")?)
+    (public, private)
+}
+
+// ---- Operations. Each returns the error of the operation, or `None` if the output is right.
+
+priv fn run_password(input: std.json.Value, output: Option<std.json.Value>) -> Option<Error> fails { Mismatch } {
+    let bytes = match try member(input, "text") {
+        .Ok(_) => {
+            members(input, ["text"])?
+            std.bytes.of_str(text(input, "text")?)
+        },
+        .Err(_) => {
+            members(input, ["bytes"])?
+            hex(input, "bytes")?
+        },
+    }
+    match move (try Password.from_text(bytes)) {
+        .Ok(p) => {
+            defer p.wipe()
+            same("bytes", p.expose(), hex(expected(output, ["bytes"])?, "bytes")?)?
+            .None
+        },
+        .Err(e) => .Some(e),
+    }
+}
+
+priv fn run_format_secret_key(input: std.json.Value, output: Option<std.json.Value>) -> Option<Error>
+    needs { Crypto } fails { Mismatch } {
+    members(input, ["secret_key"])?
+    let out = expected(output, ["text", "secret_key_id", "kit_id"])?
+    let key = secret_key_from(hex(input, "secret_key")?)
+    defer key.wipe()
+    let shown = key.text()
+    defer shown.wipe()
+    same("text", shown.expose_bytes(), std.bytes.of_str(text(out, "text")?))?
+    same("secret_key_id", key.id().bytes(), hex(out, "secret_key_id")?)?
+    if key.kit_id() != text(out, "kit_id")? { fail Mismatch { what: "kit_id differs" } }
+    .None
+}
+
+priv fn run_parse_secret_key(input: std.json.Value, output: Option<std.json.Value>) -> Option<Error>
+    needs { Crypto } fails { Mismatch } {
+    members(input, ["text"])?
+    match move (try SecretKey.parse(std.bytes.of_str(text(input, "text")?))) {
+        .Ok(key) => {
+            defer key.wipe()
+            same("secret_key", key.expose(), hex(expected(output, ["secret_key"])?, "secret_key")?)?
+            .None
+        },
+        .Err(e) => .Some(e),
+    }
+}
+
+priv fn run_unlock_key(input: std.json.Value, output: Option<std.json.Value>) -> Option<Error>
+    needs { Crypto } fails { Mismatch } {
+    members(input, ["password", "secret_key", "kdf_params", "account_id"])?
+    let params = match try decode_kdf(kdf_bytes(member(input, "kdf_params")?)?) { .Ok(p) => p, .Err(e) => return .Some(e) }
+    let out = expected(output, ["stretched", "prk", "unlock_key"])?
+    let password = hex(input, "password")?
+    let secret_key = hex(input, "secret_key")?
+    let account = id_of<AccountTag>(input, "account_id")?
+    let stretched: [u8; 32] = [0u8; 32]
+    let prk: [u8; 32] = [0u8; 32]
+    let unlock: [u8; 32] = [0u8; 32]
+    if (try derive_unlock_steps(password, secret_key, params, account, mut stretched, mut prk, mut unlock)) is .Err(e) { return .Some(e) }
+    same("stretched", stretched, hex(out, "stretched")?)?
+    same("prk", prk, hex(out, "prk")?)?
+    same("unlock_key", unlock, hex(out, "unlock_key")?)?
+    .None
+}
+
+priv fn sizes_of(input: std.json.Value) -> Vec<u64> fails { Mismatch } {
+    let out: Vec<u64> = []
+    for x in list(input, "sizes")? {
+        match x { .Number { value } => out.push(decimal(value.text)?), _ => fail Mismatch { what: "a size is not a number" } }
+    }
+    out
+}
+
+priv fn run_padding(operation: str, input: std.json.Value, output: Option<std.json.Value>) -> Option<Error> fails { Mismatch } {
+    let sizes = sizes_of(input)?
+    if operation == "pad" {
+        members(input, ["content", "sizes"])?
+        return match try pad(hex(input, "content")?, sizes) {
+            .Ok(padded) => {
+                same("padded", padded, hex(expected(output, ["padded"])?, "padded")?)?
+                .None
+            },
+            .Err(e) => .Some(e),
+        }
+    }
+    members(input, ["padded", "sizes"])?
+    let padded = hex(input, "padded")?
+    match try unpad(padded, sizes) {
+        .Ok(content) => {
+            same("content", content, hex(expected(output, ["content"])?, "content")?)?
+            .None
+        },
+        .Err(e) => .Some(e),
+    }
+}
+
+priv fn run_sealed_box(operation: str, input: std.json.Value, output: Option<std.json.Value>) -> Option<Error>
+    needs { Crypto, Script, std.sys.Random } fails { Mismatch } {
+    let key = hex(input, "key")?
+    let purpose = number(input, "purpose")?.to_u16()
+    let aad = hex(input, "aad")?
+    if operation == "open" {
+        members(input, ["key", "purpose", "aad", "sealed"])?
+        return match move (try open_with_number(key, purpose, aad, hex(input, "sealed")?)) {
+            .Ok(plain) => {
+                defer plain.wipe()
+                same("plaintext", plain.expose_bytes(), hex(expected(output, ["plaintext"])?, "plaintext")?)?
+                .None
+            },
+            .Err(e) => .Some(e),
+        }
+    }
+    members(input, ["key", "purpose", "aad", "plaintext", "seal_salt"])?
+    let salt = hex(input, "seal_salt")?
+    Script.load([salt.clone()])
+    let sealed = match try seal_with_number(key, purpose, aad, hex(input, "plaintext")?) { .Ok(b) => b, .Err(e) => return .Some(e) }
+    let out = expected(output, ["prk", "okm", "commitment", "sealed"])?
+    let prk: [u8; 32] = [0u8; 32]
+    let okm: [u8; 44] = [0u8; 44]
+    let commitment: [u8; 32] = [0u8; 32]
+    if (try derive_seal(key, purpose, salt, mut prk, mut okm, mut commitment)) is .Err(e) { return .Some(e) }
+    same("prk", prk, hex(out, "prk")?)?
+    same("okm", okm, hex(out, "okm")?)?
+    same("commitment", commitment, hex(out, "commitment")?)?
+    same("sealed", sealed, hex(out, "sealed")?)?
+    .None
+}
+
+/// Encodes the value of a structure.
+priv fn encode_value(structure: str, v: std.json.Value) -> Result<Vec<u8>, Error> needs { Crypto } fails { Mismatch } {
+    match structure {
+        "KdfParams" => match try decode_kdf(kdf_bytes(v)?) { .Ok(p) => .Ok(encode_kdf(p)), .Err(e) => .Err(e) },
+        "ItemVersion" => {
+            let version = version_value(v)?
+            defer version.wipe()
+            version_bytes(version)
+        },
+        "ManifestContent" => try encode_manifest_content(manifest_value(v)?),
+        "Head" => try encode_head(head_value(v)?),
+        "SecretKeyFile" => {
+            members(v, ["account_id", "secret_key"])?
+            let account = id_of<AccountTag>(v, "account_id")?
+            let key = secret_key_from(hex(v, "secret_key")?)
+            defer key.wipe()
+            .Ok(encode_secret_key_file(account, key))
+        },
+        _ => fail Mismatch { what: "unknown structure $structure" },
+    }
+}
+
+/// Decodes a structure, and returns the bytes that its value encodes to. If `value` is given, the
+/// decoded value must equal it.
+priv fn decode_again(structure: str, bytes: [u8], value: Option<std.json.Value>) -> Result<Vec<u8>, Error>
+    needs { Crypto } fails { Mismatch } {
+    let again: Result<Vec<u8>, Error> = match structure {
+        "KdfParams" => match try decode_kdf(bytes) { .Ok(p) => .Ok(encode_kdf(p)), .Err(e) => .Err(e) },
+        "ItemVersion" => match move (try decode_item_version(bytes)) {
+            .Ok(version) => {
+                defer version.wipe()
+                version_bytes(version)
+            },
+            .Err(e) => .Err(e),
+        },
+        "ManifestContent" => match try decode_manifest_content(bytes) {
+            .Ok(m) => {
+                if value is .Some(v) && manifest_value(v)? != m { fail Mismatch { what: "value differs" } }
+                try encode_manifest_content(m)
+            },
+            .Err(e) => .Err(e),
+        },
+        "Head" => match try decode_head(bytes) {
+            .Ok(h) => {
+                if value is .Some(v) && head_value(v)? != h { fail Mismatch { what: "value differs" } }
+                try encode_head(h)
+            },
+            .Err(e) => .Err(e),
+        },
+        "SecretKeyFile" => {
+            // The operation has no reference, so the account in the file is the expected one.
+            let account: Id<AccountTag> = Id { raw: [1u8; 16] }
+            if bytes.len() >= 24 && bytes[8..24] != [0u8; 16] { account = id_in<AccountTag>(bytes[8..24])? }
+            match move (try decode_secret_key_file(bytes, account)) {
+                .Ok(key) => {
+                    defer key.wipe()
+                    .Ok(encode_secret_key_file(account, key))
+                },
+                .Err(e) => .Err(e),
+            }
+        },
+        _ => fail Mismatch { what: "unknown structure $structure" },
+    }
+    // The value and the bytes determine each other, so this also compares the values.
+    if value is .Some(v) {
+        match (encode_value(structure, v)?, again) {
+            (.Ok(a), .Ok(b)) => same("the encoded value", a, b)?,
+            _ => fail Mismatch { what: "the value does not encode" },
+        }
+    }
+    again
+}
+
+priv fn run_codec(operation: str, input: std.json.Value, output: Option<std.json.Value>) -> Option<Error>
+    needs { Crypto } fails { Mismatch } {
+    let structure = text(input, "structure")?
+    if operation == "encode" {
+        members(input, ["structure", "value"])?
+        let value = member(input, "value")?
+        let bytes = match encode_value(structure, value)? { .Ok(b) => b.clone(), .Err(e) => return .Some(e) }
+        same("bytes", bytes, hex(expected(output, ["bytes"])?, "bytes")?)?
+        return match decode_again(structure, bytes, .Some(value))? { .Ok(_) => .None, .Err(e) => .Some(e) }
+    }
+    members(input, ["structure", "bytes"])?
+    let bytes = hex(input, "bytes")?
+    let value: Option<std.json.Value> = match output { .Some(o) => .Some(member(expected(.Some(o.clone()), ["value"])?, "value")?), .None => .None }
+    match decode_again(structure, bytes, value)? {
+        .Ok(again) => {
+            let _ = expected(output, ["value"])?
+            same("the bytes after decoding and encoding", again, bytes)?
+            .None
+        },
+        .Err(e) => .Some(e),
+    }
+}
+
+priv fn run_seal_object(input: std.json.Value, output: Option<std.json.Value>) -> Option<Error>
+    needs { Crypto, Script, std.sys.Random } fails { Mismatch } {
+    members(input, ["structure", "value", "keys", "seal_salts"])?
+    let v = member(input, "value")?
+    let keys = member(input, "keys")?
+    Script.load(hex_list(input, "seal_salts")?)
+    let result: Result<Vec<u8>, Error> = match text(input, "structure")? {
+        "Keyset" => {
+            members(v, ["account_id", "account_key_id", "secret_key_id", "kdf_params", "account_key"])?
+            members(keys, ["unlock_key", "secret_key_id"])?
+            let params = match try decode_kdf(kdf_bytes(member(v, "kdf_params")?)?) { .Ok(p) => p, .Err(e) => return .Some(e) }
+            let k = Keyset {
+                account_id: id_of<AccountTag>(v, "account_id")?, account_key_id: id_of<AccountKeyTag>(v, "account_key_id")?,
+                secret_key_id: id_of<SecretKeyTag>(v, "secret_key_id")?, params,
+            }
+            try seal_keyset(k, hex(keys, "unlock_key")?, hex(v, "account_key")?)
+        },
+        "VaultKey" => {
+            members(v, ["account_id", "vault_id", "epoch", "account_key_id", "vault_key"])?
+            let at = VaultKeyRef {
+                account_id: id_of<AccountTag>(v, "account_id")?, vault_id: id_of<VaultTag>(v, "vault_id")?, epoch: number(v, "epoch")?.to_u32(),
+            }
+            let vault_key = hex(v, "vault_key")?
+            let key = account_key_of(keys)?
+            defer wipe_account_key(move key)
+            try seal_vault_key(at, vault_key, key)
+        },
+        "Item" => {
+            members(v, ["vault_id", "epoch", "item_key", "version"])?
+            let item_key = hex(v, "item_key")?
+            let vault_id = id_of<VaultTag>(v, "vault_id")?
+            let .Some(key) = find_vault_key(keys, vault_id, number(v, "epoch")?.to_u32())? else { return .Some(.Context) }
+            defer wipe_vault_key(move key)
+            let version = version_value(member(v, "version")?)?
+            defer version.wipe()
+            try seal_item_with(key, item_key, version)
+        },
+        "DeviceKey" => {
+            let (public, private) = device_value(v)?
+            let account = id_of<AccountTag>(v, "account_id")?
+            let key = account_key_of(keys)?
+            defer wipe_account_key(move key)
+            try seal_device_key(account, public, private, key)
+        },
+        "Manifest" => {
+            members(v, ["account_id", "sequence", "account_key_id", "content"])?
+            let m = manifest_value(member(v, "content")?)?
+            let account = id_of<AccountTag>(v, "account_id")?
+            let sequence = long(v, "sequence")?
+            let key = account_key_of(keys)?
+            defer wipe_account_key(move key)
+            try seal_manifest(account, sequence, m, key)
+        },
+        other => fail Mismatch { what: "unknown structure $other" },
+    }
+    let bytes = match result { .Ok(b) => b, .Err(e) => return .Some(e) }
+    let out = expected(output, ["bytes", "sha256"])?
+    same("bytes", bytes, hex(out, "bytes")?)?
+    same("sha256", Crypto.sha256(bytes), hex(out, "sha256")?)?
+    if Script.left() != 0 { fail Mismatch { what: "a salt was not used" } }
+    .None
+}
+
+priv fn find_vault_key(keys: std.json.Value, vault: Id<VaultTag>, epoch: u32) -> Option<VaultKey> fails { Mismatch } {
+    members(keys, ["vault_keys"])?
+    for x in list(keys, "vault_keys")? {
+        members(x, ["vault_id", "epoch", "key"])?
+        let key = hash(x, "key")?
+        if id_of<VaultTag>(x, "vault_id")? == vault && number(x, "epoch")? == epoch {
+            return .Some(VaultKey { vault_id: vault, epoch, key: secret_32(key) })
+        }
+    }
+    .None
+}
+
+priv fn run_open_object(input: std.json.Value, output: Option<std.json.Value>) -> Option<Error>
+    needs { Crypto } fails { Mismatch } {
+    members(input, ["structure", "bytes", "keys", "reference"])?
+    let bytes = hex(input, "bytes")?
+    let keys = member(input, "keys")?
+    let reference = member(input, "reference")?
+    let value: Option<std.json.Value> = match output { .Some(o) => .Some(member(expected(.Some(o.clone()), ["value"])?, "value")?), .None => .None }
+    match text(input, "structure")? {
+        "Keyset" => {
+            members(keys, ["unlock_key", "secret_key_id"])?
+            members(reference, ["account_id"])?
+            let account = id_of<AccountTag>(reference, "account_id")?
+            let unlock_key = hex(keys, "unlock_key")?
+            let secret_key = id_of<SecretKeyTag>(keys, "secret_key_id")?
+            let key = match move (try open_keyset(bytes, secret_key, unlock_key)) { .Ok(k) => k, .Err(e) => return .Some(e) }
+            defer wipe_account_key(move key)
+            let k = match try decode_keyset(bytes) { .Ok(k) => k, .Err(e) => return .Some(e) }
+            if k.account_id != account { return .Some(.Context) }
+            let v = expected(value, ["account_id", "account_key_id", "secret_key_id", "kdf_params", "account_key"])?
+            same("account_id", k.account_id.bytes(), hex(v, "account_id")?)?
+            same("account_key_id", key.id.bytes(), hex(v, "account_key_id")?)?
+            same("secret_key_id", k.secret_key_id.bytes(), hex(v, "secret_key_id")?)?
+            same("kdf_params", encode_kdf(k.params), kdf_bytes(member(v, "kdf_params")?)?)?
+            same("account_key", key.key.expose_bytes(), hex(v, "account_key")?)?
+        },
+        "VaultKey" => {
+            members(reference, ["account_id", "vault_id", "epoch"])?
+            let at = VaultKeyRef {
+                account_id: id_of<AccountTag>(reference, "account_id")?, vault_id: id_of<VaultTag>(reference, "vault_id")?,
+                epoch: number(reference, "epoch")?.to_u32(),
+            }
+            let account_key = account_key_of(keys)?
+            defer wipe_account_key(move account_key)
+            let key = match move (try open_vault_key(bytes, account_key, at)) { .Ok(k) => k, .Err(e) => return .Some(e) }
+            defer wipe_vault_key(move key)
+            let v = expected(value, ["account_id", "vault_id", "epoch", "account_key_id", "vault_key"])?
+            same("account_id", at.account_id.bytes(), hex(v, "account_id")?)?
+            same("vault_id", key.vault_id.bytes(), hex(v, "vault_id")?)?
+            if number(v, "epoch")? != key.epoch { fail Mismatch { what: "epoch differs" } }
+            same("account_key_id", account_key.id.bytes(), hex(v, "account_key_id")?)?
+            same("vault_key", key.key.expose_bytes(), hex(v, "vault_key")?)?
+        },
+        "Item" => {
+            members(reference, ["vault_id", "item_id", "change_id"])?
+            let at = item_ref(reference)?
+            let header = match try decode_item(bytes) { .Ok(h) => h, .Err(e) => return .Some(e) }
+            let .Some(vault_key) = find_vault_key(keys, header.at.vault_id, header.epoch)? else { return .Some(.Context) }
+            defer wipe_vault_key(move vault_key)
+            let version = match move (try open_item(bytes, vault_key, at)) { .Ok(v) => v, .Err(e) => return .Some(e) }
+            defer version.wipe()
+            let item_key = match move (try open_item_key(bytes, vault_key)) { .Ok(k) => k, .Err(e) => return .Some(e) }
+            defer item_key.wipe()
+            let v = expected(value, ["vault_id", "epoch", "item_key", "version"])?
+            same("vault_id", header.at.vault_id.bytes(), hex(v, "vault_id")?)?
+            if number(v, "epoch")? != header.epoch { fail Mismatch { what: "epoch differs" } }
+            same("item_key", item_key.expose_bytes(), hex(v, "item_key")?)?
+            match version_bytes(version) { .Ok(b) => same("version", b, value_bytes(member(v, "version")?)?)?, .Err(e) => return .Some(e) }
+        },
+        "DeviceKey" => {
+            members(reference, ["account_id"])?
+            let account = id_of<AccountTag>(reference, "account_id")?
+            let account_key = account_key_of(keys)?
+            defer wipe_account_key(move account_key)
+            let private = match move (try open_device_key(bytes, account_key, account)) { .Ok(p) => p, .Err(e) => return .Some(e) }
+            defer private.wipe()
+            let v = expected(value, [
+                "account_id", "device_id", "signing_public_key", "agreement_public_key", "account_key_id", "signing_seed",
+                "agreement_private_key",
+            ])?
+            let (public, theirs) = device_value(v)?
+            same("private keys", private.expose_bytes(), theirs)?
+            match try device_public(private.expose_bytes()) {
+                .Ok(p) => { if p != public { fail Mismatch { what: "a public key differs" } } },
+                .Err(e) => return .Some(e),
+            }
+            same("account_id", account.bytes(), hex(v, "account_id")?)?
+            same("account_key_id", account_key.id.bytes(), hex(v, "account_key_id")?)?
+        },
+        "Manifest" => {
+            members(reference, ["account_id", "sequence", "keyset_hash"])?
+            let at = ManifestRef {
+                account_id: id_of<AccountTag>(reference, "account_id")?, sequence: long(reference, "sequence")?,
+                keyset_hash: hash(reference, "keyset_hash")?,
+            }
+            let account_key = account_key_of(keys)?
+            defer wipe_account_key(move account_key)
+            let m = match try open_manifest(bytes, account_key, at) { .Ok(m) => m, .Err(e) => return .Some(e) }
+            let v = expected(value, ["account_id", "sequence", "account_key_id", "content"])?
+            same("account_id", at.account_id.bytes(), hex(v, "account_id")?)?
+            if long(v, "sequence")? != at.sequence { fail Mismatch { what: "sequence differs" } }
+            same("account_key_id", account_key.id.bytes(), hex(v, "account_key_id")?)?
+            if m != manifest_value(member(v, "content")?)? { fail Mismatch { what: "content differs" } }
+        },
+        other => fail Mismatch { what: "unknown structure $other" },
+    }
+    .None
+}
+
+/// The code that the specification has for a failed open.
+priv fn open_code(e: OpenError) -> Error fails { Mismatch } {
+    match e {
+        .WrongSecretKey => .SecretKey,
+        .WrongPassword => .Commitment,
+        .Damaged { error, .. } => error,
+        .UnsupportedVersion => .Version,
+        other => fail Mismatch { what: "open failed with $other" },
+    }
+}
+
+priv fn disk_mismatch(e: std.sys.IoError) -> Mismatch { Mismatch { what: "the simulated disk failed: $e" } }
+
+priv fn run_account(input: std.json.Value, output: Option<std.json.Value>) -> Option<Error>
+    needs { Crypto, SecretKeyStore, std.sys.Fs } fails { Mismatch } {
+    members(input, ["files", "password", "secret_key"])?
+    let files: Vec<(str, Vec<u8>)> = []
+    match member(input, "files")? {
+        .Object { keys, .. } => for i in 0..keys.len() {
+            files.push((keys[i].clone(), hex(member(input, "files")?, keys[i])?))
+        },
+        _ => fail Mismatch { what: "files is not an object" },
+    }
+    let id: Id<AccountTag> = Id { raw: [0u8; 16] }
+    for f in files {
+        if f.0 == "head" { id = id_in<AccountTag>(f.1[8..24])? }
+    }
+    let root = std.path.join(SIM_DIR, id.hex())
+    let written = try {
+        if std.sys.Fs.exists(SIM_DIR)? { std.sys.Fs.remove_tree(SIM_DIR)? }
+        std.sys.Fs.make_dir_all(std.path.join(root, "objects"))?
+        std.sys.Fs.make_dir_all(std.path.join(root, "secret-keys"))?
+        for f in files { std.sys.Fs.write(std.path.join(root, f.0), f.1.clone())? }
+    }
+    if written is .Err(e) { fail disk_mismatch(e.clone()) }
+    let password_bytes = hex(input, "password")?
+    let password = Password { bytes: std.crypto.Secret.from_mut<Vec<u8>>(mut password_bytes) }
+    defer password.wipe()
+    // Without the typed key, a missing or damaged Secret Key file shows its own error.
+    match move (try Account.open(SIM_DIR, id, password, .None)) {
+        .Ok(a) => a.lock(),
+        .Err(e) => {
+            if e == .SecretKeyNeeded { return .Some(stored_key_error(root, id, files)?) }
+        },
+    }
+    let key = secret_key_from(hex(input, "secret_key")?)
+    let a = match move (try Account.open(SIM_DIR, id, password, .Some(move key))) {
+        .Ok(a) => a,
+        .Err(e) => return .Some(open_code(e.clone())?),
+    }
+    defer a.lock()
+    if a.damage().len() > 0 { return .Some(a.damage()[0].error) }
+    let v = member(expected(output, ["value"])?, "value")?
+    members(v, ["account_id", "sequence", "vaults"])?
+    same("account_id", id.bytes(), hex(v, "account_id")?)?
+    if a.sequence != long(v, "sequence")? { fail Mismatch { what: "sequence differs" } }
+    let vaults = list(v, "vaults")?
+    if vaults.len() != a.vaults.len() { fail Mismatch { what: "another number of vaults" } }
+    for i in 0..vaults.len() {
+        members(vaults[i], ["vault_id", "epoch", "items"])?
+        let vault = a.vaults[i]
+        same("vault_id", vault.vault_id.bytes(), hex(vaults[i], "vault_id")?)?
+        if number(vaults[i], "epoch")? != vault.epoch { fail Mismatch { what: "epoch differs" } }
+        let theirs = list(vaults[i], "items")?
+        let ours = a.items(vault.vault_id)
+        if theirs.len() != ours.len() { fail Mismatch { what: "another number of items" } }
+        for k in 0..ours.len() {
+            let expected_bytes = value_bytes(theirs[k])?
+            let equal = a.with_item(vault.vault_id, ours[k].id) { v => encodes_to(v, expected_bytes) } catch {
+                _ => fail Mismatch { what: "an item cannot be read" },
+            }
+            if !equal { fail Mismatch { what: "an item differs" } }
+        }
+    }
+    .None
+}
+
+priv fn encodes_to(v: ItemVersion, bytes: [u8]) -> bool {
+    match move (try encode_item_version(v)) {
+        .Ok(secret) => {
+            defer secret.wipe()
+            secret.expose_bytes() == bytes
+        },
+        .Err(_) => false,
+    }
+}
+
+priv fn stored_key_error(root: str, id: Id<AccountTag>, files: Vec<(str, Vec<u8>)>) -> Error
+    needs { SecretKeyStore } fails { Mismatch } {
+    for f in files {
+        if !f.0.starts_with("objects/") { continue }
+        let .Ok(k) = try decode_keyset(f.1) else { continue }
+        if k.account_id != id { continue }
+        match move (try SecretKeyStore.load(root, id, k.secret_key_id)) {
+            .Ok(key) => key.wipe(),
+            .Err(e) => return e,
+        }
+    }
+    fail Mismatch { what: "no keyset without a stored key" }
+}
+
+// ---- The runner
+
+priv const GROUPS: [str; 14] = [
+    "account", "device-key", "head", "item", "item-version", "kdf", "keyset", "manifest", "padding", "password",
+    "sealed-box", "secret-key", "secret-key-file", "vault-key",
+]
+// These belong to the sync protocol, which this package does not implement.
+priv const OTHER_FILES: [str; 4] = ["README.md", "ed25519-verify.json", "head-statement.json", "operation-header.json"]
+
+priv fn vectors_dir() -> str needs { std.sys.Env } fails { Mismatch } {
+    let .Some(dir) = std.sys.Env.var("SEIREI_VECTORS_DIR") else {
+        fail Mismatch { what: "SEIREI_VECTORS_DIR is not set. Run scripts/checks/vault." }
+    }
+    dir
+}
+
+priv fn cases_of(bytes: [u8], group: str) -> Vec<std.json.Value> fails { Mismatch } {
+    let file = std.json.decode_value_bytes(bytes, 32) catch { _ => fail Mismatch { what: "$group is not JSON" } }
+    members(file, ["schema", "format_version", "group", "cases"])?
+    if number(file, "schema")? != 1 || number(file, "format_version")? != 1 || text(file, "group")? != group {
+        fail Mismatch { what: "$group has another schema, version, or group" }
+    }
+    let cases = list(file, "cases")?
+    if cases.is_empty() { fail Mismatch { what: "$group has no cases" } }
+    cases
+}
+
+/// What is wrong with the result of one case, or `None`.
+priv fn run_case(case: std.json.Value) -> Option<str>
+    needs { Crypto, Script, SecretKeyStore, std.sys.Fs, std.sys.Random } {
+    let result = try {
+        let wants_error = (try member(case, "error")) is .Ok(_)
+        members(case, ["id", "comment", "section", "operation", "input", if wants_error { "error" } else { "output" }])?
+        let output: Option<std.json.Value> = if wants_error { .None } else { .Some(member(case, "output")?) }
+        let input = member(case, "input")?
+        let operation = text(case, "operation")?
+        let error = match operation {
+            "normalize_password" => run_password(input, output)?,
+            "format_secret_key" => run_format_secret_key(input, output)?,
+            "parse_secret_key" => run_parse_secret_key(input, output)?,
+            "derive_unlock_key" => run_unlock_key(input, output)?,
+            "pad" | "unpad" => run_padding(operation, input, output)?,
+            "seal" | "open" => run_sealed_box(operation, input, output)?,
+            "encode" | "decode" => run_codec(operation, input, output)?,
+            "seal_object" => run_seal_object(input, output)?,
+            "open_object" => run_open_object(input, output)?,
+            "check_account" => run_account(input, output)?,
+            _ => fail Mismatch { what: "unknown operation $operation" },
+        }
+        let found = match error { .Some(e) => e.code(), .None => "success" }
+        let wanted = if wants_error { text(case, "error")? } else { "success" }
+        if found != wanted { fail Mismatch { what: "$found instead of $wanted" } }
+    }
+    match result { .Ok(_) => .None, .Err(e) => .Some(e.what.clone()) }
+}
+
+priv layer VectorLayers = { std.sim.SimDisk, std.sys.SimFs, FastCrypto, SecretKeyStore.File, Script.Queue, ScriptRandom }
+
+/// Runs one group and reports every case that fails.
+priv fn expect_group(group: str, bytes: [u8])
+    needs { Crypto, Script, SecretKeyStore, std.sys.Fs, std.sys.Random, std.test.Asserts } fails { Mismatch } {
+    let report = ""
+    let count: u64 = 0
+    for case in cases_of(bytes, group)? {
+        if run_case(case) is .Some(what) { report.push("${text(case, "id")?}: $what\n") }
+        count += 1
+    }
+    std.test.assert_msg(report.is_empty(), "$count cases, and these are wrong:\n$report")
+}
+
+test "the vector directory holds the known files and no others" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let names: Vec<str> = []
+        for entry in std.sys.Fs.list(vectors_dir()?)? { names.push(entry.name.clone()) }
+        for name in names {
+            let ours = name.ends_with(".json") && is_one_of(name[0..name.len() - 5], GROUPS)
+            let known = ours || is_one_of(name, OTHER_FILES)
+            std.test.assert_msg(known, "unknown file $name")
+        }
+        for group in GROUPS { std.test.assert_msg(names.contains("$group.json"), "no file for $group") }
+    }
+}
+
+test "every account vector gives the result that the specification requires" {
+    let bytes = provide { std.sys.SystemEnv, std.sys.SystemFs } { std.sys.Fs.read(std.path.join(vectors_dir()?, "account.json"))? }
+    provide { VectorLayers } { expect_group("account", bytes)? }
+}
+
+test "every device key vector gives the result that the specification requires" {
+    let bytes = provide { std.sys.SystemEnv, std.sys.SystemFs } { std.sys.Fs.read(std.path.join(vectors_dir()?, "device-key.json"))? }
+    provide { VectorLayers } { expect_group("device-key", bytes)? }
+}
+
+test "every head vector gives the result that the specification requires" {
+    let bytes = provide { std.sys.SystemEnv, std.sys.SystemFs } { std.sys.Fs.read(std.path.join(vectors_dir()?, "head.json"))? }
+    provide { VectorLayers } { expect_group("head", bytes)? }
+}
+
+test "every item vector gives the result that the specification requires" {
+    let bytes = provide { std.sys.SystemEnv, std.sys.SystemFs } { std.sys.Fs.read(std.path.join(vectors_dir()?, "item.json"))? }
+    provide { VectorLayers } { expect_group("item", bytes)? }
+}
+
+test "every item version vector gives the result that the specification requires" {
+    let bytes = provide { std.sys.SystemEnv, std.sys.SystemFs } { std.sys.Fs.read(std.path.join(vectors_dir()?, "item-version.json"))? }
+    provide { VectorLayers } { expect_group("item-version", bytes)? }
+}
+
+test "every kdf vector gives the result that the specification requires" {
+    let bytes = provide { std.sys.SystemEnv, std.sys.SystemFs } { std.sys.Fs.read(std.path.join(vectors_dir()?, "kdf.json"))? }
+    provide { VectorLayers } { expect_group("kdf", bytes)? }
+}
+
+test "every keyset vector gives the result that the specification requires" {
+    let bytes = provide { std.sys.SystemEnv, std.sys.SystemFs } { std.sys.Fs.read(std.path.join(vectors_dir()?, "keyset.json"))? }
+    provide { VectorLayers } { expect_group("keyset", bytes)? }
+}
+
+test "every manifest vector gives the result that the specification requires" {
+    let bytes = provide { std.sys.SystemEnv, std.sys.SystemFs } { std.sys.Fs.read(std.path.join(vectors_dir()?, "manifest.json"))? }
+    provide { VectorLayers } { expect_group("manifest", bytes)? }
+}
+
+test "every padding vector gives the result that the specification requires" {
+    let bytes = provide { std.sys.SystemEnv, std.sys.SystemFs } { std.sys.Fs.read(std.path.join(vectors_dir()?, "padding.json"))? }
+    provide { VectorLayers } { expect_group("padding", bytes)? }
+}
+
+test "every password vector gives the result that the specification requires" {
+    let bytes = provide { std.sys.SystemEnv, std.sys.SystemFs } { std.sys.Fs.read(std.path.join(vectors_dir()?, "password.json"))? }
+    provide { VectorLayers } { expect_group("password", bytes)? }
+}
+
+test "every sealed box vector gives the result that the specification requires" {
+    let bytes = provide { std.sys.SystemEnv, std.sys.SystemFs } { std.sys.Fs.read(std.path.join(vectors_dir()?, "sealed-box.json"))? }
+    provide { VectorLayers } { expect_group("sealed-box", bytes)? }
+}
+
+test "every secret key vector gives the result that the specification requires" {
+    let bytes = provide { std.sys.SystemEnv, std.sys.SystemFs } { std.sys.Fs.read(std.path.join(vectors_dir()?, "secret-key.json"))? }
+    provide { VectorLayers } { expect_group("secret-key", bytes)? }
+}
+
+test "every secret key file vector gives the result that the specification requires" {
+    let bytes = provide { std.sys.SystemEnv, std.sys.SystemFs } { std.sys.Fs.read(std.path.join(vectors_dir()?, "secret-key-file.json"))? }
+    provide { VectorLayers } { expect_group("secret-key-file", bytes)? }
+}
+
+test "every vault key vector gives the result that the specification requires" {
+    let bytes = provide { std.sys.SystemEnv, std.sys.SystemFs } { std.sys.Fs.read(std.path.join(vectors_dir()?, "vault-key.json"))? }
+    provide { VectorLayers } { expect_group("vault-key", bytes)? }
+}

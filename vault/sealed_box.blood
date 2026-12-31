@@ -1,0 +1,138 @@
+/// Sealed boxes and padding, as in `vault-format.md`, "Sealed boxes".
+namespace seirei.vault
+
+pub const SEAL_OVERHEAD: u64 = 80
+priv const SEAL_SALT_LEN: u64 = 32
+priv const COMMITMENT_END: u64 = 64
+/// A sealed 32-byte key.
+pub const SEALED_KEY_LEN: u64 = 112
+
+/// What a sealed box holds. The numbers that are missing belong to sync and backups.
+@derive(Copy, Eq)
+pub enum Purpose { AccountKey, VaultKey, ItemKey, ItemVersion, DeviceKeys, Manifest }
+
+pub fn Purpose.number(p: Purpose) -> u16 {
+    match p {
+        .AccountKey => 1,
+        .VaultKey => 2,
+        .ItemKey => 3,
+        .ItemVersion => 4,
+        .DeviceKeys => 5,
+        .Manifest => 7,
+    }
+}
+
+// Domain-separation labels, each with the zero byte that ends it.
+priv const SEAL_KEY_LABEL: [u8; 24] = b"seirei-pass/v1/seal-key\x00"
+priv const SEAL_COMMIT_LABEL: [u8; 27] = b"seirei-pass/v1/seal-commit\x00"
+
+priv fn seal_info(label: [u8], purpose: u16) -> Vec<u8> {
+    let info: Vec<u8> = Vec.with_capacity(label.len() + 2)
+    info.push_bytes(label)
+    info.push((purpose >> 8).to_u8())
+    info.push(purpose.to_u8())
+    info
+}
+
+/// Derives what one box needs. The caller must wipe `prk` and `okm`.
+priv fn derive_seal(
+    key: [u8],
+    purpose: u16,
+    salt: [u8],
+    mut prk: [u8; 32],
+    mut okm: [u8; 44],
+    mut commitment: [u8; 32],
+) needs { Crypto } fails { Error } {
+    Crypto.hkdf_extract(salt, key, mut prk)?
+    Crypto.hkdf_expand(prk, seal_info(SEAL_KEY_LABEL, purpose), mut okm)?
+    Crypto.hkdf_expand(prk, seal_info(SEAL_COMMIT_LABEL, purpose), mut commitment)?
+}
+
+/// Seals `plain` under a salt that is new for every call. No interface accepts a salt.
+priv fn seal(key: [u8], purpose: Purpose, aad: [u8], plain: [u8]) -> Vec<u8>
+    needs { Crypto, std.sys.Random } fails { Error } {
+    seal_with_number(key, purpose.number(), aad, plain)?
+}
+
+// Takes any purpose number, because the test vectors cover purposes that this package never uses.
+priv fn seal_with_number(key: [u8], purpose: u16, aad: [u8], plain: [u8]) -> Vec<u8>
+    needs { Crypto, std.sys.Random } fails { Error } {
+    let salt = random_bytes(SEAL_SALT_LEN)?
+    let prk: [u8; 32] = [0u8; 32]
+    defer std.mem.volatile_zero(mut prk)
+    let okm: [u8; 44] = [0u8; 44]
+    defer std.mem.volatile_zero(mut okm)
+    let commitment: [u8; 32] = [0u8; 32]
+    derive_seal(key, purpose, salt, mut prk, mut okm, mut commitment)?
+    let out: Vec<u8> = Vec.with_capacity(SEAL_OVERHEAD + plain.len())
+    out.push_bytes(salt)
+    out.push_bytes(commitment)
+    Crypto.aes_256_gcm_seal(okm[0..32], okm[32..44], aad, plain, mut out)?
+    out
+}
+
+/// Opens a box that `seal` made with the same key, purpose, and associated data.
+priv fn open_box(key: [u8], purpose: Purpose, aad: [u8], sealed: [u8]) -> std.crypto.Secret<Vec<u8>>
+    needs { Crypto } fails { Error } {
+    open_with_number(key, purpose.number(), aad, sealed)?
+}
+
+priv fn open_with_number(key: [u8], purpose: u16, aad: [u8], sealed: [u8]) -> std.crypto.Secret<Vec<u8>>
+    needs { Crypto } fails { Error } {
+    if sealed.len() < SEAL_OVERHEAD { fail .Truncated }
+    let prk: [u8; 32] = [0u8; 32]
+    defer std.mem.volatile_zero(mut prk)
+    let okm: [u8; 44] = [0u8; 44]
+    defer std.mem.volatile_zero(mut okm)
+    let commitment: [u8; 32] = [0u8; 32]
+    derive_seal(key, purpose, sealed[0..SEAL_SALT_LEN], mut prk, mut okm, mut commitment)?
+    if !Crypto.constant_time_equal(commitment, sealed[SEAL_SALT_LEN..COMMITMENT_END]) { fail .Commitment }
+    let plain: Vec<u8> = Vec.with_capacity(sealed.len() - SEAL_OVERHEAD)
+    Crypto.aes_256_gcm_open(okm[0..32], okm[32..44], aad, sealed[COMMITMENT_END..], mut plain)?
+    std.crypto.Secret.from_mut<Vec<u8>>(mut plain)
+}
+
+/// Opens a box that holds one 32-byte key.
+priv fn open_key(key: [u8], purpose: Purpose, aad: [u8], sealed: [u8]) -> std.crypto.Secret<[u8; 32]>
+    needs { Crypto } fails { Error } {
+    let plain = open_box(key, purpose, aad, sealed)?
+    defer plain.wipe()
+    let bytes = plain.expose_bytes()
+    if bytes.len() != 32 { fail .Truncated }
+    secret_32(bytes)
+}
+
+/// The padded sizes of an item version on disk: the powers of two from 512 to 262,144.
+pub const ITEM_SIZES: [u64; 10] = [512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144]
+
+priv fn padded_size(content_len: u64, sizes: [u64]) -> u64 fails { Error } {
+    for size in sizes {
+        if size >= 4 && size - 4 >= content_len { return size }
+    }
+    fail .Limit
+}
+
+/// `Pad(content, sizes)`, where `sizes` ascend. The caller must wipe the result.
+priv fn pad(content: [u8], sizes: [u64]) -> Vec<u8> fails { Error } {
+    let out = std.Vec.zeroed_u8(padded_size(content.len(), sizes)?)
+    let n = content.len()
+    for i in 0..4 { out[i] = (n >> (24 - 8 * i)).to_u8() }
+    let _ = std.slice.copy_bytes(mut out[4..4 + n], content)
+    out
+}
+
+/// The content inside `padded`. Every deviation from what `pad` writes is `Padding`.
+priv fn unpad(padded: [u8], sizes: [u64]) -> [u8] from { padded } fails { Error } {
+    if padded.len() < 4 { fail .Padding }
+    let n: u64 = 0
+    for i in 0..4 { n = (n << 8) | padded[i].to_u64() }
+    if n > padded.len() - 4 { fail .Padding }
+    // This also rejects a length that is not one of the sizes.
+    let least = padded_size(n, sizes) catch { _ => fail Error.Padding }
+    if least != padded.len() { fail .Padding }
+    // No early exit, so the time does not show where the content ends.
+    let rest: u8 = 0
+    for i in 4 + n..padded.len() { rest |= padded[i] }
+    if rest != 0 { fail .Padding }
+    padded[4..4 + n]
+}

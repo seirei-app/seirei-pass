@@ -1,0 +1,5 @@
+/// `scripts/check` checks every member. The compiler version is pinned here for all of them.
+Workspace {
+    members: ["crypto", "vault", "vault/argon2_rfc", "vault/smoke"]
+    toolchain: "0.0.28"
+}

@@ -1,0 +1,493 @@
+/// The other files of an account: `vault-format.md`, "Files". Sealing opens each object again and
+/// compares it with the input, which is step 1 of the commit protocol.
+namespace seirei.vault
+
+pub const VAULT_KEY_LEN: u64 = 172
+pub const DEVICE_KEY_LEN: u64 = 280
+pub const HEAD_LEN: u64 = 128
+pub const SECRET_KEY_FILE_LEN: u64 = 60
+pub const MAX_ITEM_LEN: u64 = 262_400
+pub const MAX_VAULTS: u64 = 256
+pub const MAX_VAULT_KEYS: u64 = 4096
+pub const MAX_ITEMS: u64 = 100_000
+priv const MAX_SYNC_RECORDS: u64 = 100_000
+priv const MIN_MANIFEST_CONTENT: u64 = 80
+priv const MAX_MANIFEST_CONTENT: u64 = 16_777_216
+pub const MAX_MANIFEST_LEN: u64 = MANIFEST_AAD_LEN + MAX_MANIFEST_CONTENT + SEAL_OVERHEAD
+
+// Where the associated data of each sealed box ends.
+priv const VAULT_KEY_AAD_LEN: u64 = 60
+priv const ITEM_KEY_AAD_LEN: u64 = 64
+priv const ITEM_VERSION_AAD_LEN: u64 = 60
+priv const DEVICE_KEY_AAD_LEN: u64 = 136
+priv const MANIFEST_AAD_LEN: u64 = 52
+priv const ITEM_HEADER_LEN: u64 = 176
+
+priv const MAGIC: [u8; 4] = b"SRPV"
+priv const FORMAT_VERSION: u16 = 1
+priv const DEVICE_ID_LABEL: [u8; 30] = b"seirei-pass/sync/v1/device-id\x00"
+
+@derive(Copy, Eq)
+priv enum ObjectType { Keyset, VaultKey, Item, DeviceKey, Manifest, Head, SecretKeyFile }
+
+priv fn type_number(t: ObjectType) -> u16 {
+    match t { .Keyset => 1, .VaultKey => 2, .Item => 3, .DeviceKey => 4, .Manifest => 6, .Head => 7, .SecretKeyFile => 8 }
+}
+
+priv fn write_header(mut w: Writer, t: ObjectType) {
+    w.raw(MAGIC)
+    w.u16(FORMAT_VERSION)
+    w.u16(type_number(t))
+}
+
+priv fn read_header(mut r: Reader, t: ObjectType) fails { Error } {
+    if r.raw(4)? != MAGIC { fail .Magic }
+    if r.u16()? != FORMAT_VERSION { fail .Version }
+    if r.u16()? != type_number(t) { fail .Type }
+}
+
+// ---- Type 2: Vault key
+
+@derive(Copy, Eq)
+priv struct VaultKeyRef { priv account_id: Id<AccountTag>, priv vault_id: Id<VaultTag>, priv epoch: u32 }
+
+/// One key of a vault.
+priv linear struct VaultKey { priv vault_id: Id<VaultTag>, priv epoch: u32, priv key: std.crypto.Secret<[u8; 32]> }
+
+priv fn wipe_vault_key(move k: VaultKey) {
+    let VaultKey { vault_id: _, epoch: _, key } = k
+    key.wipe()
+}
+
+priv fn seal_vault_key(at: VaultKeyRef, vault_key: [u8], account_key: AccountKey) -> Vec<u8>
+    needs { Crypto, std.sys.Random } fails { Error } {
+    let w = Writer.exact(VAULT_KEY_AAD_LEN)
+    write_header(mut w, .VaultKey)
+    w.id(at.account_id)
+    w.id(at.vault_id)
+    w.u32(at.epoch)
+    w.id(account_key.id)
+    let out = w.finish()
+    let sealed = seal(account_key.key.expose_bytes(), .VaultKey, out, vault_key)?
+    out.push_bytes(sealed)
+    let opened = open_vault_key(out, account_key, at)?
+    defer wipe_vault_key(move opened)
+    if !Crypto.constant_time_equal(opened.key.expose_bytes(), vault_key) { fail .Backend }
+    out
+}
+
+priv fn open_vault_key(bytes: [u8], account_key: AccountKey, expected: VaultKeyRef) -> VaultKey
+    needs { Crypto } fails { Error } {
+    let r = Reader.new(bytes)
+    read_header(mut r, .VaultKey)?
+    let at = VaultKeyRef {
+        account_id: r.id<AccountTag>()?, vault_id: r.id<VaultTag>()?, epoch: r.nonzero_u32()?,
+    }
+    let key_id = r.id<AccountKeyTag>()?
+    let sealed = std.slice.to_vec(r.raw(SEALED_KEY_LEN)?)
+    r.end()?
+    if key_id != account_key.id { fail .Context }
+    let key = open_key(account_key.key.expose_bytes(), .VaultKey, bytes[0..VAULT_KEY_AAD_LEN], sealed)?
+    errdefer key.wipe()
+    if at != expected { fail .Context }
+    VaultKey { vault_id: at.vault_id, epoch: at.epoch, key: move key }
+}
+
+// ---- Type 3: Item
+
+@derive(Copy, Eq)
+priv struct ItemRef { priv vault_id: Id<VaultTag>, priv item_id: Id<ItemTag>, priv change_id: Id<ChangeTag> }
+
+@derive(Copy)
+priv struct ItemHeader { priv at: ItemRef, priv epoch: u32 }
+
+priv fn decode_item(bytes: [u8]) -> ItemHeader fails { Error } {
+    let r = Reader.new(bytes)
+    read_header(mut r, .Item)?
+    let at = ItemRef { vault_id: r.id<VaultTag>()?, item_id: r.id<ItemTag>()?, change_id: r.id<ChangeTag>()? }
+    let sealed_len = r.u32()?.to_u64()
+    let allowed = false
+    for size in ITEM_SIZES { allowed = allowed || sealed_len == size + SEAL_OVERHEAD }
+    if !allowed { fail .Limit }
+    let epoch = r.nonzero_u32()?
+    let _ = r.raw(SEALED_KEY_LEN)?
+    let _ = r.raw(sealed_len)?
+    r.end()?
+    ItemHeader { at, epoch }
+}
+
+/// Seals `version` under a new item key.
+priv fn seal_item(vault_key: VaultKey, version: std.crypto.Secret<ItemVersion>) -> Vec<u8> needs { Crypto, std.sys.Random } fails { Error } {
+    let item_key = random_key()?
+    defer item_key.wipe()
+    seal_item_with(vault_key, item_key.expose_bytes(), version)?
+}
+
+// Separate from `seal_item` so that the test vectors can fix the item key.
+priv fn seal_item_with(vault_key: VaultKey, item_key: [u8], version: std.crypto.Secret<ItemVersion>) -> Vec<u8>
+    needs { Crypto, std.sys.Random } fails { Error } {
+    let at = version.with_secret { v =>
+        ItemRef { vault_id: vault_key.vault_id, item_id: v.item_id, change_id: v.change_id }
+    }
+    let encoded = match move version.with_secret({ v => try encode_item_version(v) }) {
+        .Ok(e) => e,
+        .Err(e) => fail e,
+    }
+    defer encoded.wipe()
+    let padded = pad(encoded.expose_bytes(), ITEM_SIZES)?
+    defer wipe_bytes(mut padded)
+    let w = Writer.exact(ITEM_KEY_AAD_LEN)
+    write_header(mut w, .Item)
+    w.id(at.vault_id)
+    w.id(at.item_id)
+    w.id(at.change_id)
+    w.count(padded.len() + SEAL_OVERHEAD)
+    w.u32(vault_key.epoch)
+    let out = w.finish()
+    let sealed_key = seal(vault_key.key.expose_bytes(), .ItemKey, out, item_key)?
+    let sealed_version = seal(item_key, .ItemVersion, out[0..ITEM_VERSION_AAD_LEN], padded)?
+    out.push_bytes(sealed_key)
+    out.push_bytes(sealed_version)
+    let opened = open_item(out, vault_key, at)?
+    defer opened.wipe()
+    let again = match move opened.with_secret({ v => try encode_item_version(v) }) {
+        .Ok(e) => e,
+        .Err(e) => fail e,
+    }
+    defer again.wipe()
+    if !Crypto.constant_time_equal(again.expose_bytes(), encoded.expose_bytes()) { fail .Backend }
+    out
+}
+
+/// The key inside an item. The caller has to choose the vault key by `decode_item`.
+priv fn open_item_key(bytes: [u8], vault_key: VaultKey) -> std.crypto.Secret<[u8; 32]>
+    needs { Crypto } fails { Error } {
+    let header = decode_item(bytes)?
+    if header.at.vault_id != vault_key.vault_id || header.epoch != vault_key.epoch { fail .Context }
+    let sealed = bytes[ITEM_KEY_AAD_LEN..ITEM_HEADER_LEN]
+    open_key(vault_key.key.expose_bytes(), .ItemKey, bytes[0..ITEM_KEY_AAD_LEN], sealed)?
+}
+
+priv fn open_item(bytes: [u8], vault_key: VaultKey, expected: ItemRef) -> std.crypto.Secret<ItemVersion>
+    needs { Crypto } fails { Error } {
+    let at = decode_item(bytes)?.at
+    let item_key = open_item_key(bytes, vault_key)?
+    defer item_key.wipe()
+    let sealed = bytes[ITEM_HEADER_LEN..]
+    let padded = open_box(item_key.expose_bytes(), .ItemVersion, bytes[0..ITEM_VERSION_AAD_LEN], sealed)?
+    defer padded.wipe()
+    let version = decode_item_version(unpad(padded.expose_bytes(), ITEM_SIZES)?)?
+    errdefer version.wipe()
+    let matches = version.with_secret { v =>
+        let settings = v.content.item_type == ITEM_TYPE_VAULT_SETTINGS
+        v.item_id == at.item_id && v.change_id == at.change_id && (!settings || v.item_id == settings_item_id(at.vault_id))
+    }
+    if !matches || at != expected { fail .Context }
+    version
+}
+
+// ---- Type 4: Device key
+
+@derive(Eq)
+priv struct DevicePublic { priv device_id: [u8; 32], priv signing: [u8; 32], priv agreement: [u8; 32] }
+
+/// Derives the public half of the Ed25519 seed and the X25519 private key in `private`.
+priv fn device_public(private: [u8]) -> DevicePublic needs { Crypto } fails { Error } requires private.len() == 64 {
+    let signing = Crypto.ed25519_public_key(private[0..32])?
+    let input: Vec<u8> = Vec.with_capacity(DEVICE_ID_LABEL.len() + 32)
+    input.push_bytes(DEVICE_ID_LABEL)
+    input.push_bytes(signing)
+    DevicePublic { device_id: Crypto.sha256(input), signing, agreement: Crypto.x25519_public_key(private[32..64])? }
+}
+
+/// Seals new device keys. Nothing in this package uses them after that.
+priv fn new_device_key(account: Id<AccountTag>, account_key: AccountKey) -> Vec<u8>
+    needs { Crypto, std.sys.Random } fails { Error } {
+    let private = random_bytes(64)?
+    defer wipe_bytes(mut private)
+    seal_device_key(account, device_public(private)?, private, account_key)?
+}
+
+priv fn seal_device_key(account: Id<AccountTag>, public: DevicePublic, private: [u8], account_key: AccountKey) -> Vec<u8>
+    needs { Crypto, std.sys.Random } fails { Error } {
+    let w = Writer.exact(DEVICE_KEY_AAD_LEN)
+    write_header(mut w, .DeviceKey)
+    w.id(account)
+    w.raw(public.device_id)
+    w.raw(public.signing)
+    w.raw(public.agreement)
+    w.id(account_key.id)
+    let out = w.finish()
+    let sealed = seal(account_key.key.expose_bytes(), .DeviceKeys, out, private)?
+    out.push_bytes(sealed)
+    let opened = open_device_key(out, account_key, account)?
+    defer opened.wipe()
+    if !Crypto.constant_time_equal(opened.expose_bytes(), private) { fail .Backend }
+    out
+}
+
+/// The Ed25519 seed and then the X25519 private key.
+priv fn open_device_key(bytes: [u8], account_key: AccountKey, expected: Id<AccountTag>) -> std.crypto.Secret<Vec<u8>>
+    needs { Crypto } fails { Error } {
+    let r = Reader.new(bytes)
+    read_header(mut r, .DeviceKey)?
+    let account = r.id<AccountTag>()?
+    let public = DevicePublic { device_id: r.array_32()?, signing: r.array_32()?, agreement: r.array_32()? }
+    let key_id = r.id<AccountKeyTag>()?
+    let _ = r.raw(64 + SEAL_OVERHEAD)?
+    r.end()?
+    if key_id != account_key.id { fail .Context }
+    let private = open_box(account_key.key.expose_bytes(), .DeviceKeys, bytes[0..DEVICE_KEY_AAD_LEN], bytes[DEVICE_KEY_AAD_LEN..])?
+    errdefer private.wipe()
+    if device_public(private.expose_bytes())? != public { fail .KeyPair }
+    if account != expected { fail .Context }
+    private
+}
+
+// ---- Type 6: Manifest
+
+@derive(Copy, Eq)
+priv struct VaultEntry { priv vault_id: Id<VaultTag>, priv epoch: u32, priv sync_state_hash: [u8; 32] }
+@derive(Copy, Eq)
+priv struct VaultKeyEntry { priv vault_id: Id<VaultTag>, priv epoch: u32, priv hash: [u8; 32] }
+@derive(Eq)
+priv struct ItemEntry { priv at: ItemRef, priv hash: [u8; 32] }
+@derive(Copy, Eq)
+priv struct SyncRecordEntry { priv vault_id: Id<VaultTag>, priv record_id: Id<RecordTag>, priv hash: [u8; 32] }
+
+@derive(Eq)
+priv struct ManifestContent {
+    priv keyset_hash: [u8; 32]
+    priv device_key_hash: [u8; 32]
+    priv vaults: Vec<VaultEntry>
+    priv keys: Vec<VaultKeyEntry>
+    priv items: Vec<ItemEntry>
+    priv sync_records: Vec<SyncRecordEntry>
+}
+
+priv fn syncs(v: VaultEntry) -> bool { v.sync_state_hash != [0u8; 32] }
+
+priv fn key_order(a: VaultKeyEntry, b: VaultKeyEntry) -> Ordering {
+    match a.vault_id.cmp(b.vault_id) { .Equal => a.epoch.cmp(b.epoch), order => order }
+}
+
+priv fn item_order(a: ItemEntry, b: ItemEntry) -> Ordering {
+    match a.at.vault_id.cmp(b.at.vault_id) {
+        .Equal => match a.at.item_id.cmp(b.at.item_id) { .Equal => a.at.change_id.cmp(b.at.change_id), order => order },
+        order => order,
+    }
+}
+
+priv fn write_manifest_content(mut w: Writer, m: ManifestContent) {
+    w.raw(m.keyset_hash)
+    w.raw(m.device_key_hash)
+    w.count(m.vaults.len())
+    for v in m.vaults {
+        w.id(v.vault_id)
+        w.u32(v.epoch)
+        w.raw(v.sync_state_hash)
+    }
+    w.count(m.keys.len())
+    for k in m.keys {
+        w.id(k.vault_id)
+        w.u32(k.epoch)
+        w.raw(k.hash)
+    }
+    w.count(m.items.len())
+    for i in m.items {
+        w.id(i.at.vault_id)
+        w.id(i.at.item_id)
+        w.id(i.at.change_id)
+        w.raw(i.hash)
+    }
+    w.count(m.sync_records.len())
+    for s in m.sync_records {
+        w.id(s.vault_id)
+        w.id(s.record_id)
+        w.raw(s.hash)
+    }
+}
+
+priv fn encode_manifest_content(m: ManifestContent) -> Vec<u8> fails { Error } {
+    let size = Writer.measure()
+    write_manifest_content(mut size, m)
+    if size.len() > MAX_MANIFEST_CONTENT { fail .Limit }
+    let w = size.sized()
+    write_manifest_content(mut w, m)
+    let bytes = w.finish()
+    if decode_manifest_content(bytes)? != m { fail .Backend }
+    bytes
+}
+
+priv fn decode_manifest_content(bytes: [u8]) -> ManifestContent fails { Error } {
+    let r = Reader.new(bytes)
+    let m = ManifestContent {
+        keyset_hash: r.array_32()?, device_key_hash: r.array_32()?, vaults: [], keys: [], items: [], sync_records: [],
+    }
+    for i in 0..r.count(MAX_VAULTS)? {
+        let v = VaultEntry { vault_id: r.id<VaultTag>()?, epoch: r.nonzero_u32()?, sync_state_hash: r.array_32()? }
+        if i > 0 && !(m.vaults[i - 1].vault_id < v.vault_id) { fail .Order }
+        m.vaults.push(v)
+    }
+    for i in 0..r.count(MAX_VAULT_KEYS)? {
+        let k = VaultKeyEntry { vault_id: r.id<VaultTag>()?, epoch: r.nonzero_u32()?, hash: r.array_32()? }
+        if i > 0 && !(key_order(m.keys[i - 1], k) is .Less) { fail .Order }
+        m.keys.push(k)
+    }
+    for i in 0..r.count(MAX_ITEMS)? {
+        let at = ItemRef { vault_id: r.id<VaultTag>()?, item_id: r.id<ItemTag>()?, change_id: r.id<ChangeTag>()? }
+        let e = ItemEntry { at, hash: r.array_32()? }
+        if i > 0 && !(item_order(m.items[i - 1], e) is .Less) { fail .Order }
+        m.items.push(e)
+    }
+    for i in 0..r.count(MAX_SYNC_RECORDS)? {
+        let s = SyncRecordEntry { vault_id: r.id<VaultTag>()?, record_id: r.id<RecordTag>()?, hash: r.array_32()? }
+        if i > 0 {
+            let last = m.sync_records[i - 1]
+            if !(last.vault_id < s.vault_id || (last.vault_id == s.vault_id && last.record_id < s.record_id)) { fail .Order }
+        }
+        m.sync_records.push(s)
+    }
+    r.end()?
+    m
+}
+
+priv fn find_vault(m: ManifestContent, id: Id<VaultTag>) -> Option<VaultEntry> {
+    for v in m.vaults {
+        if v.vault_id == id { return .Some(v) }
+    }
+    .None
+}
+
+/// The rules of "Type 6: Manifest" that need no other object.
+priv fn check_manifest_content(m: ManifestContent) fails { Error } {
+    for k in m.keys {
+        if find_vault(m, k.vault_id) is .None { fail .Context }
+    }
+    for v in m.vaults {
+        let highest: Option<u32> = .None
+        // Keys are sorted, so the last one of a vault has its highest epoch.
+        for k in m.keys {
+            if k.vault_id == v.vault_id { highest = .Some(k.epoch) }
+        }
+        if highest != .Some(v.epoch) { fail .Context }
+    }
+    for i in 0..m.items.len() {
+        let at = m.items[i].at
+        // Items are sorted by vault, so only the first one of each vault needs the lookup.
+        let first = i == 0 || m.items[i - 1].at.vault_id != at.vault_id
+        if first && find_vault(m, at.vault_id) is .None { fail .Context }
+        if !first && m.items[i - 1].at.item_id == at.item_id {
+            let .Some(v) = find_vault(m, at.vault_id) else { fail .Context }
+            if !syncs(v) { fail .Context }
+        }
+    }
+    for s in m.sync_records {
+        let .Some(v) = find_vault(m, s.vault_id) else { fail .Context }
+        if !syncs(v) { fail .Context }
+    }
+}
+
+@derive(Copy, Eq)
+priv struct ManifestRef { priv account_id: Id<AccountTag>, priv sequence: u64, priv keyset_hash: [u8; 32] }
+
+priv fn seal_manifest(account: Id<AccountTag>, sequence: u64, m: ManifestContent, account_key: AccountKey) -> Vec<u8>
+    needs { Crypto, std.sys.Random } fails { Error } {
+    let content = encode_manifest_content(m)?
+    let w = Writer.exact(MANIFEST_AAD_LEN)
+    write_header(mut w, .Manifest)
+    w.id(account)
+    w.u64(sequence)
+    w.id(account_key.id)
+    w.count(content.len() + SEAL_OVERHEAD)
+    let out = w.finish()
+    let sealed = seal(account_key.key.expose_bytes(), .Manifest, out, content)?
+    out.push_bytes(sealed)
+    let expected = ManifestRef { account_id: account, sequence, keyset_hash: m.keyset_hash }
+    if open_manifest(out, account_key, expected)? != m { fail .Backend }
+    out
+}
+
+priv fn open_manifest(bytes: [u8], account_key: AccountKey, expected: ManifestRef) -> ManifestContent
+    needs { Crypto } fails { Error } {
+    let r = Reader.new(bytes)
+    read_header(mut r, .Manifest)?
+    let account = r.id<AccountTag>()?
+    let sequence = r.nonzero_u64()?
+    let key_id = r.id<AccountKeyTag>()?
+    let _ = r.bytes(MIN_MANIFEST_CONTENT + SEAL_OVERHEAD, MAX_MANIFEST_CONTENT + SEAL_OVERHEAD)?
+    r.end()?
+    if key_id != account_key.id { fail .Context }
+    let plain = open_box(account_key.key.expose_bytes(), .Manifest, bytes[0..MANIFEST_AAD_LEN], bytes[MANIFEST_AAD_LEN..])?
+    defer plain.wipe()
+    let m = decode_manifest_content(plain.expose_bytes())?
+    check_manifest_content(m)?
+    let found = ManifestRef { account_id: account, sequence, keyset_hash: m.keyset_hash }
+    if found != expected { fail .Context }
+    m
+}
+
+// ---- Type 7: Head
+
+@derive(Eq)
+priv struct Head {
+    priv account_id: Id<AccountTag>
+    priv sequence: u64
+    priv keyset_hash: [u8; 32]
+    priv manifest_hash: [u8; 32]
+}
+
+priv fn encode_head(h: Head) -> Vec<u8> needs { Crypto } fails { Error } {
+    let w = Writer.exact(HEAD_LEN - HASH_LEN)
+    write_header(mut w, .Head)
+    w.id(h.account_id)
+    w.u64(h.sequence)
+    w.raw(h.keyset_hash)
+    w.raw(h.manifest_hash)
+    let out = w.finish()
+    let checksum = Crypto.sha256(out)
+    out.push_bytes(checksum)
+    if decode_head(out)? != h { fail .Backend }
+    out
+}
+
+priv fn decode_head(bytes: [u8]) -> Head needs { Crypto } fails { Error } {
+    let r = Reader.new(bytes)
+    read_header(mut r, .Head)?
+    let h = Head {
+        account_id: r.id<AccountTag>()?, sequence: r.nonzero_u64()?, keyset_hash: r.array_32()?, manifest_hash: r.array_32()?,
+    }
+    let checksum = r.array_32()?
+    r.end()?
+    if checksum != Crypto.sha256(bytes[0..HEAD_LEN - HASH_LEN]) { fail .Checksum }
+    h
+}
+
+// ---- Type 8: Secret Key file
+
+/// The file is not encrypted, so the caller must wipe the bytes.
+priv fn encode_secret_key_file(account: Id<AccountTag>, secret_key: SecretKey) -> Vec<u8> needs { Crypto } {
+    let w = Writer.exact(SECRET_KEY_FILE_LEN)
+    write_header(mut w, .SecretKeyFile)
+    w.id(account)
+    w.id(secret_key.id())
+    w.raw(secret_key.expose())
+    w.raw(secret_key_check(secret_key.expose()))
+    w.finish()
+}
+
+/// Fails with `Context` if the file belongs to another account.
+priv fn decode_secret_key_file(bytes: [u8], expected: Id<AccountTag>) -> SecretKey needs { Crypto } fails { Error } {
+    let r = Reader.new(bytes)
+    read_header(mut r, .SecretKeyFile)?
+    let account = r.id<AccountTag>()?
+    let id = r.id<SecretKeyTag>()?
+    let _ = r.raw(SECRET_KEY_LEN + 4)?
+    r.end()?
+    let secret_key = secret_key_from(bytes[40..56])
+    errdefer secret_key.wipe()
+    let check = secret_key_check(secret_key.expose())
+    if !Crypto.constant_time_equal(check, bytes[56..60]) || id != secret_key.id() { fail .Checksum }
+    if account != expected { fail .Context }
+    secret_key
+}

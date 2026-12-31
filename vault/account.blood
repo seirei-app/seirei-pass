@@ -1,0 +1,750 @@
+/// An open account: its keys, its items, and the edits that are not saved yet.
+namespace seirei.vault
+
+/// A file that stops the account from opening when it is damaged.
+@derive(Copy, Eq, Show)
+pub enum Part { Head, Keyset, Manifest }
+
+/// Why an account did not open. Nothing was deleted.
+@derive(Eq, Show)
+pub enum OpenError {
+    /// Another process has the account open.
+    Locked,
+    /// The directory has no head, because its creation did not finish. Ask before deleting it.
+    Unfinished,
+    /// This device's copy of the Secret Key is missing or damaged. Ask for it.
+    SecretKeyNeeded,
+    WrongSecretKey,
+    WrongPassword,
+    /// The error is `Hash` if the file is missing or its bytes changed.
+    Damaged { part: Part, error: Error },
+    /// Another version of the app wrote the account. Tell the person to update.
+    UnsupportedVersion,
+    /// A vault syncs. This package cannot write the outbox, so an edit here could get lost.
+    Syncing,
+    /// The cryptographic provider or the random source failed.
+    Provider,
+    Io(std.sys.IoError),
+}
+
+/// Why nothing changed in memory.
+@derive(Copy, Eq, Show)
+pub enum EditError {
+    ReadOnly,
+    NotFound,
+    /// The item is deleted, or its content is missing.
+    NotActive,
+    /// The app does not know the item type or a field kind. It may only delete the item.
+    UnknownType,
+    /// The settings item of a vault cannot change through the item functions.
+    SettingsItem,
+    /// The content breaks a rule of the format, or the account is full.
+    Rejected(Error),
+    /// The item cannot be read from the disk. Open the account again to see what is damaged.
+    Unreadable(Error),
+}
+
+@derive(Eq, Show)
+pub enum SaveError {
+    ReadOnly,
+    /// The unsaved edits did not reach the disk. They remain in memory, so `save` can run again.
+    Failed(std.sys.IoError),
+    /// The new state is visible, but a power loss can still undo it. Call `save` again.
+    Unconfirmed,
+    /// The state on the disk is unknown. The account is now read-only.
+    Lost,
+    Rejected(Error),
+}
+
+/// Which object is missing or damaged.
+@derive(Copy, Eq, Show)
+pub enum DamagedObject {
+    DeviceKey,
+    VaultKey { vault_id: Id<VaultTag>, epoch: u32 },
+    Item { vault_id: Id<VaultTag>, item_id: Id<ItemTag>, change_id: Id<ChangeTag> },
+}
+
+@derive(Copy, Eq, Show)
+pub struct Damage { pub object: DamagedObject, pub error: Error }
+
+@derive(Copy, Eq, Show)
+pub struct VaultSummary {
+    pub id: Id<VaultTag>
+    /// Its title is the vault's name.
+    pub settings_item: Id<ItemTag>
+}
+
+@derive(Copy, Eq, Show)
+pub struct ItemSummary { pub id: Id<ItemTag>, pub item_type: u16, pub state: ItemState, pub unsaved: bool }
+
+/// What the account remembers about a version that is sealed on the disk.
+@derive(Copy)
+priv struct SavedItem {
+    priv change_id: Id<ChangeTag>
+    priv hash: [u8; 32]
+    priv state: ItemState
+    priv item_type: u16
+}
+
+/// At least one of `saved` and `unsaved` is present.
+priv linear struct ItemSlot {
+    priv vault_id: Id<VaultTag>
+    priv item_id: Id<ItemTag>
+    priv saved: Option<SavedItem>
+    priv unsaved: Option<std.crypto.Secret<ItemVersion>>
+}
+
+priv linear struct VaultKeySlot {
+    priv key: VaultKey
+    priv hash: [u8; 32]
+    /// The sealed object, until a save has written it.
+    priv unsaved: Vec<u8>
+}
+
+@derive(Copy)
+priv struct Timestamp { priv wall: u64, priv counter: u16 }
+
+/// An unlocked account. It holds the lock, so no other process can open the account.
+///
+/// Consume it with `lock`.
+pub linear struct Account {
+    priv root: str
+    priv id: Id<AccountTag>
+    priv lock_file: std.os.Fd
+    priv key: AccountKey
+    priv secret_key_id: Id<SecretKeyTag>
+    // The head that is visible on the disk. Empty before the first commit.
+    priv head: Vec<u8>
+    priv sequence: u64
+    // Whether that head is known to have reached stable storage.
+    priv confirmed: bool
+    // Set when neither head can be read after a failed commit.
+    priv lost: bool
+    priv keyset_hash: [u8; 32]
+    priv manifest_hash: [u8; 32]
+    priv device_key_hash: [u8; 32]
+    priv vaults: Vec<VaultEntry>
+    priv keys: Vec<VaultKeySlot>
+    priv items: Vec<ItemSlot>
+    priv damage: Vec<Damage>
+    // The greatest timestamp of every known version.
+    priv clock: Timestamp
+}
+
+/// Makes a new account in a new directory of `accounts_dir`, with one vault, and commits it. The
+/// parent of `accounts_dir` must exist. The caller still has to wipe the two secrets.
+///
+/// Call this only after the person has confirmed the Emergency Kit. If it fails, the directory
+/// can remain, and then `Account.open` reports `Unfinished` or opens the complete account.
+pub fn Account.create(accounts_dir: str, password: Password, secret_key: SecretKey, vault_name: [u8], cost: KdfCost)
+    -> Account needs { Crypto, SecretKeyStore, std.sys.Clock, std.sys.Fs, std.sys.Random } fails { SaveError } {
+    cost.check() catch { e => fail SaveError.Rejected(e) }
+    // Checks the name before anything exists on the disk.
+    check_text(vault_name, MAX_TITLE_LEN) catch { e => fail SaveError.Rejected(e) }
+    let id = Id.random<AccountTag>() catch { e => fail SaveError.Rejected(e) }
+    let key = new_account_key() catch { e => fail SaveError.Rejected(e) }
+    let objects = first_objects(id, key, password, secret_key, cost) catch {
+        e => {
+            wipe_account_key(move key)
+            fail SaveError.Rejected(e)
+        },
+    }
+    let root = std.path.join(accounts_dir, id.hex())
+    let lock_file = try {
+        create_dirs(accounts_dir, root)?
+        take_lock(root)?
+    } catch {
+        e => {
+            wipe_account_key(move key)
+            fail SaveError.Failed(e)
+        },
+    }
+    let account = Account {
+        root, id, lock_file: move lock_file, key: move key, secret_key_id: secret_key.id(), head: [], sequence: 0,
+        confirmed: true, lost: false, keyset_hash: objects[0].hash, manifest_hash: [0u8; 32],
+        device_key_hash: objects[1].hash, vaults: [],
+        keys: Vec.new_linear(), items: Vec.new_linear(), damage: [], clock: Timestamp { wall: 0, counter: 0 },
+    }
+    errdefer account.lock()
+    let _ = account.add_vault(vault_name) catch {
+        EditError.Rejected(e) => fail SaveError.Rejected(e),
+        _ => fail SaveError.Rejected(.Backend),
+    }
+    account.write_state(move objects, .Some(secret_key))?
+    account
+}
+
+/// The keyset and the device key of a new account.
+priv fn first_objects(id: Id<AccountTag>, key: AccountKey, password: Password, secret_key: SecretKey, cost: KdfCost)
+    -> Vec<Object> needs { Crypto, std.sys.Random } fails { Error } {
+    [new_object(make_keyset(id, key, password, secret_key, cost)?), new_object(new_device_key(id, key)?)]
+}
+
+priv fn check_text(text: [u8], max: u64) fails { Error } {
+    if text.len() > max { fail .Limit }
+    if !text.is_valid_utf8() { fail .Utf8 }
+}
+
+/// Opens the account `id` of `accounts_dir`. The caller still has to wipe `password`.
+///
+/// Pass `typed_key` after `SecretKeyNeeded`. It is used instead of the stored one, and it is
+/// stored again if that is missing or damaged. If an object is missing or damaged, the account
+/// opens read-only, and `damage` lists the objects.
+pub fn Account.open(accounts_dir: str, id: Id<AccountTag>, password: Password, move typed_key: Option<SecretKey>)
+    -> Account needs { Crypto, SecretKeyStore, std.sys.Fs } fails { OpenError } {
+    let root = std.path.join(accounts_dir, id.hex())
+    let lock_file = try {
+        require_real_dir(root)?
+        take_lock(root)?
+    } catch {
+        e => {
+            wipe_optional_key(move typed_key)
+            if e.kind == .WouldBlock { fail OpenError.Locked }
+            fail OpenError.Io(e)
+        },
+    }
+    let typed = typed_key is .Some(_)
+    let opened = open_locked(root, id, password, move typed_key) catch {
+        e => {
+            std.sys.close_quiet(move lock_file)
+            fail e
+        },
+    }
+    let Opened { key, secret_key, head, head_bytes, manifest } = opened
+    let account = Account {
+        root, id, lock_file: move lock_file, key: move key, secret_key_id: secret_key.id(), head: move head_bytes,
+        sequence: head.sequence, confirmed: false, lost: false, keyset_hash: head.keyset_hash,
+        manifest_hash: head.manifest_hash,
+        device_key_hash: manifest.device_key_hash, vaults: manifest.vaults.clone(), keys: Vec.new_linear(),
+        items: Vec.new_linear(), damage: [], clock: Timestamp { wall: 0, counter: 0 },
+    }
+    account.load_objects(manifest)
+    account.confirmed = (try flush_head(account.root)).is_ok()
+    if account.damage.is_empty() {
+        if typed { restore_secret_key(account.root, id, secret_key) }
+        if account.confirmed { account.clean_up_files() }
+    }
+    secret_key.wipe()
+    account
+}
+
+priv fn wipe_optional_key(move key: Option<SecretKey>) {
+    match move key { .Some(k) => k.wipe(), .None => {} }
+}
+
+/// Writes a typed Secret Key back, if this device has no good copy. A failure only means that the
+/// app has to ask again next time.
+priv fn restore_secret_key(root: str, account: Id<AccountTag>, key: SecretKey) needs { Crypto, SecretKeyStore, std.sys.Fs } {
+    match move (try SecretKeyStore.load(root, account, key.id())) {
+        .Ok(stored) => {
+            stored.wipe()
+            return
+        },
+        .Err(_) => {},
+    }
+    let _ = try {
+        SecretKeyStore.prepare(root)?
+        flush_dir(root)?
+    }
+    if (try SecretKeyStore.store(root, account, key)) is .Ok(_) { let _ = try SecretKeyStore.flush(root) }
+}
+
+/// What steps 2 to 6 of "Opening an account" produce.
+priv linear struct Opened {
+    priv key: AccountKey
+    priv secret_key: SecretKey
+    priv head: Head
+    priv head_bytes: Vec<u8>
+    priv manifest: ManifestContent
+}
+
+priv fn open_locked(root: str, id: Id<AccountTag>, password: Password, move typed_key: Option<SecretKey>) -> Opened
+    needs { Crypto, SecretKeyStore, std.sys.Fs } fails { OpenError } {
+    let (head, head_bytes, keyset_bytes, keyset) = read_keyset(root, id) catch {
+        e => {
+            wipe_optional_key(move typed_key)
+            fail e
+        },
+    }
+    let secret_key = match move typed_key {
+        .Some(k) => k,
+        .None => SecretKeyStore.load(root, id, keyset.secret_key_id) catch {
+            Error.Backend => fail OpenError.Provider,
+            // Also for another version, because every file has the version of the head.
+            _ => fail OpenError.SecretKeyNeeded,
+        },
+    }
+    errdefer secret_key.wipe()
+    let key = unlock_keyset(keyset_bytes, password, secret_key) catch {
+        Error.SecretKey => fail OpenError.WrongSecretKey,
+        Error.Commitment => fail OpenError.WrongPassword,
+        e => fail part_error(.Keyset, e),
+    }
+    errdefer wipe_account_key(move key)
+    let manifest = open_manifest_file(root, head, key)?
+    for v in manifest.vaults {
+        if syncs(v) { fail .Syncing }
+    }
+    Opened { key: move key, secret_key: move secret_key, head, head_bytes, manifest }
+}
+
+priv fn part_error(part: Part, error: Error) -> OpenError {
+    match error {
+        .Version => .UnsupportedVersion,
+        .Backend => .Provider,
+        _ => .Damaged { part, error },
+    }
+}
+
+priv fn store_error(part: Part, move error: StoreError) -> OpenError {
+    match move error { .Rule(e) => part_error(part, e), .Io(e) => .Io(e) }
+}
+
+/// Steps 2 and 3 of "Opening an account".
+priv fn read_keyset(root: str, id: Id<AccountTag>) -> (Head, Vec<u8>, Vec<u8>, Keyset)
+    needs { Crypto, std.sys.Fs } fails { OpenError } {
+    let head_bytes = read_head(root) catch {
+        std.sys.IoError { kind: .NotFound, .. } => fail OpenError.Unfinished,
+        // The path is not a regular file, or it is longer than a head.
+        std.sys.IoError { kind: .Invalid | .IsDir, .. } => fail OpenError.Damaged { part: .Head, error: .Trailing },
+        e => fail OpenError.Io(e),
+    }
+    let head = decode_head(head_bytes) catch { e => fail part_error(.Head, e) }
+    if head.account_id != id { fail .Damaged { part: .Head, error: .Context } }
+    match try require_real_dir(std.path.join(root, OBJECTS)) {
+        .Err(e) => { if e.kind != .NotFound { fail .Io(e.clone()) } },
+        .Ok(_) => {},
+    }
+    let keyset_bytes = read_object(root, head.keyset_hash, KEYSET_LEN) catch { e => fail store_error(.Keyset, e) }
+    let keyset = decode_keyset(keyset_bytes) catch { e => fail part_error(.Keyset, e) }
+    if keyset.account_id != id { fail .Damaged { part: .Keyset, error: .Context } }
+    (head, std.bytes.Bytes.into_vec(move head_bytes), std.bytes.Bytes.into_vec(move keyset_bytes), keyset)
+}
+
+/// Step 6 of "Opening an account".
+priv fn open_manifest_file(root: str, head: Head, key: AccountKey) -> ManifestContent
+    needs { Crypto, std.sys.Fs } fails { OpenError } {
+    let bytes = read_object(root, head.manifest_hash, MAX_MANIFEST_LEN) catch { e => fail store_error(.Manifest, e) }
+    let expected = ManifestRef { account_id: head.account_id, sequence: head.sequence, keyset_hash: head.keyset_hash }
+    open_manifest(bytes, key, expected) catch { e => fail part_error(.Manifest, e) }
+}
+
+/// Step 7 of "Opening an account". Each object that cannot be used goes to `damage`.
+priv fn Account.load_objects(mut a: Account, m: ManifestContent) needs { Crypto, std.sys.Fs } {
+    match try a.load_device_key() {
+        .Ok(_) => {},
+        .Err(error) => a.damage.push(Damage { object: .DeviceKey, error }),
+    }
+    for entry in m.keys {
+        match try a.load_vault_key(entry) {
+            .Ok(key) => a.keys.push_linear(VaultKeySlot { key: move key, hash: entry.hash, unsaved: [] }),
+            .Err(error) => a.damage.push(Damage { object: .VaultKey { vault_id: entry.vault_id, epoch: entry.epoch }, error }),
+        }
+    }
+    for entry in m.items {
+        let at = entry.at
+        match try a.read_item(at, entry.hash) {
+            .Ok(version) => {
+                let (saved, time) = version.with_secret { v => (saved_item(v, entry.hash), Timestamp { wall: v.wall, counter: v.counter }) }
+                version.wipe()
+                if is_later(time, a.clock) { a.clock = time }
+                a.items.push_linear(ItemSlot { vault_id: at.vault_id, item_id: at.item_id, saved: .Some(saved), unsaved: .None })
+            },
+            .Err(error) => a.damage.push(Damage {
+                object: .Item { vault_id: at.vault_id, item_id: at.item_id, change_id: at.change_id }, error,
+            }),
+        }
+    }
+}
+
+priv fn saved_item(v: ItemVersion, hash: [u8; 32]) -> SavedItem {
+    SavedItem { change_id: v.change_id, hash, state: v.state, item_type: v.content.item_type }
+}
+
+// After the manifest opened, a file that cannot be read counts as missing. The account is then
+// read-only, so an I/O failure that passes cannot lose anything.
+priv fn Account.read_own_object(a: Account, hash: [u8; 32], max_len: u64) -> std.bytes.Bytes
+    needs { Crypto, std.sys.Fs } fails { Error } {
+    read_object(a.root, hash, max_len) catch { e => fail rule_of(e) }
+}
+
+priv fn rule_of(e: StoreError) -> Error { match e { .Rule(error) => error, .Io(_) => .Hash } }
+
+priv fn Account.load_device_key(a: Account) needs { Crypto, std.sys.Fs } fails { Error } {
+    open_device_key(a.read_own_object(a.device_key_hash, DEVICE_KEY_LEN)?, a.key, a.id)?.wipe()
+}
+
+priv fn Account.load_vault_key(a: Account, entry: VaultKeyEntry) -> VaultKey needs { Crypto, std.sys.Fs } fails { Error } {
+    let expected = VaultKeyRef { account_id: a.id, vault_id: entry.vault_id, epoch: entry.epoch }
+    open_vault_key(a.read_own_object(entry.hash, VAULT_KEY_LEN)?, a.key, expected)?
+}
+
+/// Reads and opens one item. The caller must wipe the result.
+priv fn Account.read_item(a: Account, at: ItemRef, hash: [u8; 32]) -> std.crypto.Secret<ItemVersion>
+    needs { Crypto, std.sys.Fs } fails { Error } {
+    let bytes = a.read_own_object(hash, MAX_ITEM_LEN)?
+    let header = decode_item(bytes)?
+    // An item under an old key of its vault is an error too, so only the current key can open it.
+    let .Some(key) = a.current_key(header.at.vault_id) else { fail .Context }
+    if header.epoch != a.keys[key].key.epoch { fail .Context }
+    open_item(bytes, a.keys[key].key, at)?
+}
+
+/// Where in `keys` the key of the highest epoch of a vault is.
+priv fn Account.current_key(a: Account, vault: Id<VaultTag>) -> Option<u64> {
+    for v in a.vaults {
+        if v.vault_id != vault { continue }
+        for i in 0..a.keys.len() {
+            if a.keys[i].key.vault_id == vault && a.keys[i].key.epoch == v.epoch { return .Some(i) }
+        }
+    }
+    .None
+}
+
+pub fn Account.id(a: Account) -> Id<AccountTag> { a.id }
+
+/// The missing and damaged objects that opening found. If there are any, the account is read-only.
+pub fn Account.damage(a: Account) -> [Damage] from { a } { a.damage }
+
+pub fn Account.is_read_only(a: Account) -> bool { a.lost || !a.damage.is_empty() }
+
+pub fn Account.has_unsaved_changes(a: Account) -> bool {
+    for i in 0..a.keys.len() {
+        if !a.keys[i].unsaved.is_empty() { return true }
+    }
+    for i in 0..a.items.len() {
+        if a.items[i].unsaved is .Some(_) { return true }
+    }
+    false
+}
+
+pub fn Account.vaults(a: Account) -> Vec<VaultSummary> {
+    [VaultSummary { id: v.vault_id, settings_item: settings_item_id(v.vault_id) } for v in a.vaults]
+}
+
+/// Every readable item of a vault, also the deleted ones and the settings item.
+pub fn Account.items(a: Account, vault: Id<VaultTag>) -> Vec<ItemSummary> {
+    let out: Vec<ItemSummary> = []
+    for i in 0..a.items.len() {
+        if a.items[i].vault_id != vault { continue }
+        let id = a.items[i].item_id
+        match a.items[i].unsaved {
+            .Some(secret) => out.push(secret.with_secret { v =>
+                ItemSummary { id, item_type: v.content.item_type, state: v.state, unsaved: true }
+            }),
+            .None => {
+                if a.items[i].saved is .Some(s) {
+                    out.push(ItemSummary { id, item_type: s.item_type, state: s.state, unsaved: false })
+                }
+            },
+        }
+    }
+    out
+}
+
+priv fn Account.find_item(a: Account, vault: Id<VaultTag>, item: Id<ItemTag>) -> u64 fails { EditError } {
+    for i in 0..a.items.len() {
+        if a.items[i].item_id == item && a.items[i].vault_id == vault { return i }
+    }
+    fail .NotFound
+}
+
+/// Lends the current version of an item to `f`, and wipes it after that. Do not copy secrets out.
+pub fn Account.with_item<R>(a: Account, vault: Id<VaultTag>, item: Id<ItemTag>, f: view ItemVersion -> R from { f }) -> R
+    needs { Crypto, std.sys.Fs } fails { EditError } {
+    let i = a.find_item(vault, item)?
+    if a.items[i].unsaved is .Some(secret) { return secret.with_secret(f) }
+    let .Some(saved) = a.items[i].saved else { fail .NotFound }
+    let at = ItemRef { vault_id: vault, item_id: item, change_id: saved.change_id }
+    let version = a.read_item(at, saved.hash) catch { e => fail EditError.Unreadable(e) }
+    defer version.wipe()
+    version.with_secret(f)
+}
+
+/// Adds an item in memory. The caller still has to wipe `content`.
+pub fn Account.add_item(mut a: Account, vault: Id<VaultTag>, content: std.crypto.Secret<ItemContent>) -> Id<ItemTag>
+    needs { std.sys.Clock, std.sys.Random } fails { EditError } {
+    if a.is_read_only() { fail .ReadOnly }
+    if a.current_key(vault) is .None { fail .NotFound }
+    if a.items.len() >= MAX_ITEMS { fail .Rejected(.Limit) }
+    if !content.with_secret({ c => c.item_type == ITEM_TYPE_GENERIC && c.is_known() }) { fail .UnknownType }
+    let id = Id.random<ItemTag>() catch { e => fail EditError.Rejected(e) }
+    let now = now_ms()
+    put_new_item(mut a, vault, id, content, now)?
+    id
+}
+
+priv fn put_new_item(mut a: Account, vault: Id<VaultTag>, id: Id<ItemTag>, content: std.crypto.Secret<ItemContent>, now: u64)
+    needs { std.sys.Random } fails { EditError } {
+    let change = Id.random<ChangeTag>() catch { e => fail EditError.Rejected(e) }
+    let time = next_timestamp(a.clock, now)
+    let version = match move content.with_secret({ c => try new_version(id, change, time, [], .Active, now, c) }) {
+        .Ok(v) => v,
+        .Err(e) => fail .Rejected(e),
+    }
+    a.clock = time
+    a.items.push_linear(ItemSlot { vault_id: vault, item_id: id, saved: .None, unsaved: .Some(move version) })
+}
+
+/// Replaces the content of an active item in memory. The caller still has to wipe `content`.
+pub fn Account.update_item(mut a: Account, vault: Id<VaultTag>, item: Id<ItemTag>, content: std.crypto.Secret<ItemContent>)
+    needs { Crypto, std.sys.Clock, std.sys.Fs, std.sys.Random } fails { EditError } {
+    let (i, old) = a.editable_item(vault, item)?
+    if !old.known || !content.with_secret({ c => c.item_type == old.item_type && c.is_known() }) { fail .UnknownType }
+    let change = Id.random<ChangeTag>() catch { e => fail EditError.Rejected(e) }
+    let time = next_timestamp(a.clock, now_ms())
+    let made = content.with_secret { c => try new_version(item, change, time, old.parents, .Active, old.created_at, c) }
+    let version = match move made {
+        .Ok(v) => v,
+        .Err(e) => fail .Rejected(e),
+    }
+    a.replace_unsaved(i, time, move version)
+}
+
+/// Deletes an active item in memory. Its record stays, without content, so that sync can work.
+pub fn Account.delete_item(mut a: Account, vault: Id<VaultTag>, item: Id<ItemTag>)
+    needs { Crypto, std.sys.Clock, std.sys.Fs, std.sys.Random } fails { EditError } {
+    let (i, old) = a.editable_item(vault, item)?
+    if a.items[i].saved is .None {
+        // Nothing outside this process has ever seen the item.
+        wipe_item_slot(a.items.swap_remove(i) catch { _ => fail EditError.NotFound })
+        return
+    }
+    let change = Id.random<ChangeTag>() catch { e => fail EditError.Rejected(e) }
+    let time = next_timestamp(a.clock, now_ms())
+    let version = new_version(item, change, time, old.parents, .Deleted, old.created_at, empty_content(old.item_type)) catch {
+        e => fail EditError.Rejected(e),
+    }
+    a.replace_unsaved(i, time, move version)
+}
+
+/// What a new version takes over from the one that it replaces.
+priv struct Replaced {
+    priv parents: Vec<Id<ChangeTag>>
+    priv created_at: u64
+    priv item_type: u16
+    priv known: bool
+}
+
+priv fn Account.editable_item(a: Account, vault: Id<VaultTag>, item: Id<ItemTag>) -> (u64, Replaced)
+    needs { Crypto, std.sys.Fs } fails { EditError } {
+    if a.is_read_only() { fail .ReadOnly }
+    if item == settings_item_id(vault) { fail .SettingsItem }
+    let i = a.find_item(vault, item)?
+    let unsaved = a.items[i].unsaved is .Some(_)
+    let (state, old) = a.with_item(vault, item) { v =>
+        // Nobody else knows a version that was never saved, so nothing may name it as a parent.
+        let parents: Vec<Id<ChangeTag>> = if unsaved { v.parents.clone() } else { [v.change_id] }
+        let item_type = v.content.item_type
+        (v.state, Replaced { parents, created_at: v.created_at, item_type, known: v.content.is_known() })
+    }?
+    if state != .Active { fail .NotActive }
+    (i, old)
+}
+
+priv fn Account.replace_unsaved(mut a: Account, i: u64, time: Timestamp, move version: std.crypto.Secret<ItemVersion>) {
+    a.clock = time
+    wipe_optional_version(std.mem.replace(mut a.items[i].unsaved, .Some(move version)))
+}
+
+priv fn wipe_optional_version(move v: Option<std.crypto.Secret<ItemVersion>>) {
+    match move v { .Some(secret) => secret.wipe(), .None => {} }
+}
+
+priv fn wipe_item_slot(move slot: ItemSlot) {
+    let ItemSlot { vault_id: _, item_id: _, saved: _, unsaved } = slot
+    wipe_optional_version(move unsaved)
+}
+
+/// A new version with a copy of `content`. Fails if any rule or limit of the format is broken.
+priv fn new_version(
+    item: Id<ItemTag>,
+    change: Id<ChangeTag>,
+    time: Timestamp,
+    parents: Vec<Id<ChangeTag>>,
+    state: ItemState,
+    created_at: u64,
+    content: ItemContent,
+) -> std.crypto.Secret<ItemVersion> fails { Error } {
+    let secret = std.crypto.Secret.init_with<ItemVersion>(std.crypto.Wipe.wipe_blank()) { mut v: ItemVersion =>
+        v.item_id = item
+        v.change_id = change
+        v.wall = time.wall
+        v.counter = time.counter
+        v.parents = parents.clone()
+        v.state = state
+        v.created_at = created_at
+        v.content = copy_content(content)
+    }
+    errdefer secret.wipe()
+    match move secret.with_secret({ v => try encode_item_version(v) }) {
+        .Ok(encoded) => encoded.wipe(),
+        .Err(e) => fail e,
+    }
+    secret
+}
+
+/// Adds an empty vault in memory. `name` is the title of its settings item.
+pub fn Account.add_vault(mut a: Account, name: [u8]) -> Id<VaultTag>
+    needs { Crypto, std.sys.Clock, std.sys.Random } fails { EditError } {
+    if a.is_read_only() { fail .ReadOnly }
+    if a.vaults.len() >= MAX_VAULTS || a.keys.len() >= MAX_VAULT_KEYS || a.items.len() >= MAX_ITEMS {
+        fail .Rejected(.Limit)
+    }
+    let id = Id.random<VaultTag>() catch { e => fail EditError.Rejected(e) }
+    let (key, bytes) = a.new_vault_key(id) catch { e => fail EditError.Rejected(e) }
+    let content = std.crypto.Secret.init_with<ItemContent>(std.crypto.Wipe.wipe_blank()) { mut c: ItemContent =>
+        c.item_type = ITEM_TYPE_VAULT_SETTINGS
+        c.title = std.slice.to_vec(name)
+    }
+    defer content.wipe()
+    put_new_item(mut a, id, settings_item_id(id), content, now_ms()) catch {
+        e => {
+            wipe_vault_key(move key)
+            fail e
+        },
+    }
+    a.vaults.push(VaultEntry { vault_id: id, epoch: 1, sync_state_hash: [0u8; 32] })
+    a.keys.push_linear(VaultKeySlot { key: move key, hash: Crypto.sha256(bytes), unsaved: move bytes })
+    id
+}
+
+priv fn Account.new_vault_key(a: Account, id: Id<VaultTag>) -> (VaultKey, Vec<u8>)
+    needs { Crypto, std.sys.Random } fails { Error } {
+    let key = VaultKey { vault_id: id, epoch: 1, key: random_key()? }
+    errdefer wipe_vault_key(move key)
+    let at = VaultKeyRef { account_id: a.id, vault_id: id, epoch: 1 }
+    let bytes = seal_vault_key(at, key.key.expose_bytes(), a.key)?
+    (move key, bytes)
+}
+
+priv fn now_ms() -> u64 needs { std.sys.Clock } {
+    let ns = std.sys.Clock.wall().ns
+    if ns < 0 { 0 } else { std.num.min((ns / 1_000_000).to_u64(), MAX_WALL) }
+}
+
+priv fn is_later(a: Timestamp, b: Timestamp) -> bool { a.wall > b.wall || (a.wall == b.wall && a.counter > b.counter) }
+
+/// The timestamp of a local edit: `sync-protocol.md`, "Timestamps".
+priv fn next_timestamp(last: Timestamp, now: u64) -> Timestamp {
+    if now > last.wall { return Timestamp { wall: now, counter: 0 } }
+    if last.counter < std.u16.MAX { return Timestamp { wall: last.wall, counter: last.counter + 1 } }
+    if last.wall < MAX_WALL { return Timestamp { wall: last.wall + 1, counter: 0 } }
+    last
+}
+
+/// Commits every unsaved change. Without changes, it only confirms an earlier `Unconfirmed` save.
+pub fn Account.save(mut a: Account) needs { Crypto, SecretKeyStore, std.sys.Fs, std.sys.Random } fails { SaveError } {
+    if a.is_read_only() { fail .ReadOnly }
+    if !a.confirmed {
+        if (try flush_head(a.root)) is .Err(e) {
+            // `Unconfirmed` promises that every edit is visible on the disk.
+            if a.has_unsaved_changes() { fail .Failed(e.clone()) }
+            fail .Unconfirmed
+        }
+        a.confirmed = true
+        a.clean_up_files()
+    }
+    if a.has_unsaved_changes() { a.write_state([], .None)? }
+}
+
+/// Seals what is unsaved, and commits it with the objects in `extra` and a new Secret Key.
+priv fn Account.write_state(mut a: Account, move extra: Vec<Object>, new_key: Option<view SecretKey>)
+    needs { Crypto, SecretKeyStore, std.sys.Fs, std.sys.Random } fails { SaveError } {
+    let objects = extra
+    let (new_items, content) = a.seal_unsaved(mut objects) catch { e => fail SaveError.Rejected(e) }
+    if a.sequence >= MAX_U64 { fail .Rejected(.Limit) }
+    let sequence = a.sequence + 1
+    let manifest = new_object(seal_manifest(a.id, sequence, content, a.key) catch { e => fail SaveError.Rejected(e) })
+    let manifest_hash = manifest.hash
+    objects.push(move manifest)
+    let head = encode_head(Head { account_id: a.id, sequence, keyset_hash: a.keyset_hash, manifest_hash }) catch {
+        e => fail SaveError.Rejected(e),
+    }
+    let result = commit(a.root, a.head, head, objects, a.id, new_key) catch {
+        StoreError.Rule(e) => fail SaveError.Rejected(e),
+        StoreError.Io(e) => fail SaveError.Failed(e),
+    }
+    match move result {
+        .Failed(e) => fail .Failed(e),
+        .Lost => {
+            a.lost = true
+            fail .Lost
+        },
+        .Durable => a.confirmed = true,
+        .Unconfirmed => a.confirmed = false,
+    }
+    a.head = move head
+    a.manifest_hash = manifest_hash
+    a.sequence = sequence
+    for i in 0..a.keys.len() { a.keys[i].unsaved = [] }
+    for i in 0..a.items.len() {
+        if new_items[i] is .Some(saved) {
+            a.items[i].saved = .Some(saved)
+            wipe_optional_version(std.mem.replace(mut a.items[i].unsaved, .None))
+        }
+    }
+    if !a.confirmed { fail .Unconfirmed }
+    a.clean_up_files()
+}
+
+/// Seals every unsaved object into `objects`. Returns what each item slot becomes after the
+/// commit, and the content of the new manifest.
+priv fn Account.seal_unsaved(a: Account, mut objects: Vec<Object>) -> (Vec<Option<SavedItem>>, ManifestContent)
+    needs { Crypto, std.sys.Random } fails { Error } {
+    let m = ManifestContent {
+        keyset_hash: a.keyset_hash, device_key_hash: a.device_key_hash, vaults: a.vaults.clone(), keys: [], items: [],
+        sync_records: [],
+    }
+    for i in 0..a.keys.len() {
+        let hash = a.keys[i].hash
+        if !a.keys[i].unsaved.is_empty() { objects.push(Object { hash, bytes: a.keys[i].unsaved.clone() }) }
+        m.keys.push(VaultKeyEntry { vault_id: a.keys[i].key.vault_id, epoch: a.keys[i].key.epoch, hash })
+    }
+    let new_items: Vec<Option<SavedItem>> = Vec.with_capacity(a.items.len())
+    for i in 0..a.items.len() {
+        let vault_id = a.items[i].vault_id
+        let current = a.items[i].saved
+        if a.items[i].unsaved is .Some(secret) {
+            let .Some(key) = a.current_key(vault_id) else { fail .Context }
+            let object = new_object(seal_item(a.keys[key].key, secret)?)
+            let hash = object.hash
+            objects.push(move object)
+            current = .Some(secret.with_secret { v => saved_item(v, hash) })
+            new_items.push(current)
+        } else {
+            new_items.push(.None)
+        }
+        let .Some(saved) = current else { fail .Backend }
+        m.items.push(ItemEntry {
+            at: ItemRef { vault_id, item_id: a.items[i].item_id, change_id: saved.change_id }, hash: saved.hash,
+        })
+    }
+    m.vaults.sort_by { x, y => x.vault_id.cmp(y.vault_id) }
+    m.keys.sort_by { x, y => key_order(x, y) }
+    m.items.sort_by { x, y => item_order(x, y) }
+    (new_items, m)
+}
+
+/// Deletes what the durable head does not reach.
+priv fn Account.clean_up_files(a: Account) needs { SecretKeyStore, std.sys.Fs } {
+    let reached: Set<str> = Set.new()
+    for hash in [a.manifest_hash, a.keyset_hash, a.device_key_hash] { let _ = reached.insert(std.enc.hex_32(hash)) }
+    for i in 0..a.keys.len() { let _ = reached.insert(std.enc.hex_32(a.keys[i].hash)) }
+    for i in 0..a.items.len() {
+        if a.items[i].saved is .Some(s) { let _ = reached.insert(std.enc.hex_32(s.hash)) }
+    }
+    clean_up(a.root, reached, a.secret_key_id)
+}
+
+/// Wipes every key and every decrypted item, and releases the lock. Unsaved edits are lost.
+pub fn Account.lock(move a: Account) needs { std.sys.Fs } {
+    let Account { lock_file, key, keys, items, .. } = a
+    wipe_account_key(move key)
+    Vec.drain_with(move keys) { move slot =>
+        let VaultKeySlot { key, hash: _, unsaved: _ } = slot
+        wipe_vault_key(move key)
+    }
+    Vec.drain_with(move items) { move slot => wipe_item_slot(move slot) }
+    std.sys.close_quiet(move lock_file)
+}

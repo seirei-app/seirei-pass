@@ -2,45 +2,14 @@
 # Checks the BLOOD package in crypto/ against RFC and Wycheproof test vectors.
 set -euo pipefail
 
-root=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)
+cd "$(dirname "$0")/../.."
 
-commit=cb2308fa39a7451e03405ef4796d62dc9924d82d
-url=https://raw.githubusercontent.com/C2SP/wycheproof/$commit/testvectors_v1
-vectors=${XDG_CACHE_HOME:-$HOME/.cache}/seirei-pass/wycheproof-$commit
+SEIREI_WYCHEPROOF_DIR=$(scripts/fetch-wycheproof \
+  x25519_test.json 35c3f5231cf25cc640b524d403461deee9e49441d5d915a3a25b2c8ff5adbe7d \
+  hkdf_sha256_test.json bb2b462a38b251cb52a2aede706d6d4b62b26864f4e80c95497507ddb07c5f1e \
+  xchacha20_poly1305_test.json a79de072571b90eb40c3a63ce0c7f75dcb4b62323c8870228e1f61dcc61d63a9)
 
-has_sha256() {
-  local actual
-  [ -f "$1" ] || return 1
-  if command -v sha256sum > /dev/null; then
-    actual=$(sha256sum < "$1")
-  else
-    actual=$(shasum -a 256 < "$1")
-  fi
-  [ "${actual%% *}" = "$2" ]
-}
-
-fetch() {
-  local name=$1 sha256=$2
-  local file=$vectors/$name
-  if ! has_sha256 "$file" "$sha256"; then
-    mkdir -p "$vectors"
-    unverified_download=$(mktemp "$file.XXXXXX")
-    trap 'rm -f "$unverified_download"' EXIT
-    curl -fsSL --retry 5 --retry-all-errors -o "$unverified_download" "$url/$name"
-    if ! has_sha256 "$unverified_download" "$sha256"; then
-      echo "The SHA-256 of $url/$name is wrong." >&2
-      exit 1
-    fi
-    mv -f "$unverified_download" "$file"
-  fi
-}
-
-fetch x25519_test.json 35c3f5231cf25cc640b524d403461deee9e49441d5d915a3a25b2c8ff5adbe7d
-fetch hkdf_sha256_test.json bb2b462a38b251cb52a2aede706d6d4b62b26864f4e80c95497507ddb07c5f1e
-fetch xchacha20_poly1305_test.json a79de072571b90eb40c3a63ce0c7f75dcb4b62323c8870228e1f61dcc61d63a9
-
-cd "$root/crypto"
-export BLOOD_TOOLCHAIN_AUTO=0 SEIREI_WYCHEPROOF_DIR=$vectors
-blood check
-blood lint
-blood test --show-output
+export BLOOD_TOOLCHAIN_AUTO=0 SEIREI_WYCHEPROOF_DIR
+blood check crypto
+blood lint crypto
+blood test crypto --show-output

@@ -126,12 +126,12 @@ blood_toolchain() {
     fail "BLOOD $blood_version must be on PATH. See https://github.com/anomalyco/blood"
 }
 
-# PLACEHOLDER for blood check, blood lint, blood test and blood build.
-blood_build_placeholder() {
+no_unchecked_blood() {
   local files
-  files=$(git ls-files '*.blood' ':!crypto/')
-  [ -z "$files" ] || fail "BLOOD code is tracked but not built. Replace this placeholder in scripts/check with the real blood check, lint, test and build."
-  echo "No .blood files outside crypto/ are tracked yet, so there is nothing else to build or test."
+  files=$(git ls-files '*.blood' ':!workspace.blood' ':!crypto/' ':!vault/')
+  [ -z "$files" ] || fail "No check covers these BLOOD files. Add a script to scripts/checks and run it here:
+$files"
+  echo "Every BLOOD file is in crypto/ or vault/."
 }
 
 failed=0
@@ -158,8 +158,9 @@ run "Clean tree" clean_tree
 run "Secret scan" secret_scan
 run "Markdown links" markdown_links
 run "BLOOD $blood_version" blood_toolchain
-run "BLOOD build and tests (placeholder)" blood_build_placeholder
+run "BLOOD files that no check covers" no_unchecked_blood
 run "Crypto vectors" scripts/checks/crypto-vectors
+run "Vault core" scripts/checks/vault
 run "Sync server" scripts/checks/server
 run "TLA+ model of the sync protocol" scripts/checks/tla
 

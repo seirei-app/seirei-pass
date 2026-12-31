@@ -35,7 +35,7 @@ provide { seirei.crypto.Sys, seirei.crypto.AwsLc } {
 }
 ```
 
-BLOOD allows the `toolchain` field only in the root manifest. If this package joins a workspace, move that field from [`package.blood`](package.blood) to `workspace.blood`.
+This package is a member of the workspace in [`workspace.blood`](../workspace.blood), which pins the compiler version.
 
 ## Where AWS-LC comes from
 

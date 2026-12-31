@@ -1,0 +1,73 @@
+/// Wycheproof `testvectors_v1` AES-256-GCM against `crypto.awslc`.
+///
+/// `scripts/checks/vault` downloads the file, checks its hash, and sets `SEIREI_WYCHEPROOF_DIR`.
+/// Without the file, this test fails.
+namespace seirei.vault
+
+@derive(std.Json)
+priv struct GcmFile { priv algorithm: str, priv numberOfTests: u64, priv testGroups: Vec<GcmGroup> }
+@derive(std.Json)
+priv struct GcmGroup { priv ivSize: u64, priv keySize: u64, priv tagSize: u64, priv tests: Vec<GcmCase> }
+@derive(std.Json)
+priv struct GcmCase {
+    priv tcId: u64
+    priv flags: Vec<str>
+    priv key: str
+    priv iv: str
+    priv aad: str
+    priv msg: str
+    priv ct: str
+    priv tag: str
+    priv result: str
+}
+
+test "Wycheproof AES-256-GCM" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio, crypto.awslc.Sys, crypto.awslc.Live } {
+        let dir = std.sys.Env.var("SEIREI_WYCHEPROOF_DIR") ?? ""
+        std.test.assert_msg(dir != "", "SEIREI_WYCHEPROOF_DIR is not set. Run scripts/checks/vault.")
+        let file = std.json.decode_bytes<GcmFile>(std.sys.Fs.read(std.path.join(dir, "aes_gcm_test.json"))?)?
+        assert file.algorithm == "AES-GCM"
+        let known: Vec<str> = [
+            "CounterWrap", "Ktv", "LongIv", "ModifiedTag", "Pseudorandom", "SmallIv", "SpecialCase", "ZeroLengthIv",
+        ]
+        let matched: u64 = 0
+        let rejected: u64 = 0
+        let other_size: u64 = 0
+        for group in file.testGroups {
+            assert group.tagSize == 128
+            for case in group.tests {
+                let id = case.tcId
+                for flag in case.flags {
+                    std.test.assert_msg(known.contains(flag), "case $id has the unknown flag $flag")
+                }
+                // The format uses only 256-bit keys and 96-bit nonces.
+                if group.keySize != 256 || group.ivSize != 96 {
+                    other_size += 1
+                    continue
+                }
+                let nonce: [u8; 12] = [0u8; 12]
+                assert std.slice.copy_bytes(mut nonce, std.enc.hex_decode_vec(case.iv)?) == 12
+                let key = std.enc.hex_decode_vec(case.key)?
+                let aad = std.enc.hex_decode_vec(case.aad)?
+                let msg = std.enc.hex_decode_vec(case.msg)?
+                let sealed = std.enc.hex_decode_vec("${case.ct}${case.tag}")?
+                let opened = Vec.new<u8>()
+                let result = try crypto.Crypto.aes_gcm_open_into(key, nonce, aad, sealed, mut opened)
+                if case.result == "valid" {
+                    std.test.assert_msg(result.is_ok() && opened == msg, "case $id does not open")
+                    let ours = Vec.new<u8>()
+                    crypto.Crypto.aes_gcm_seal_into(key, nonce, aad, msg, mut ours)?
+                    std.test.assert_msg(ours == sealed, "case $id seals to other bytes")
+                    matched += 1
+                } else {
+                    std.test.assert_msg(case.result == "invalid", "case $id has an unknown result")
+                    std.test.assert_msg(result is .Err(.AuthFailed) && opened.is_empty(), "case $id opens")
+                    rejected += 1
+                }
+            }
+        }
+        assert (matched, rejected, other_size) == (39u64, 27u64, 250u64)
+        assert matched + rejected + other_size == file.numberOfTests
+        std.sys.Stdio.eprintln("AES-256-GCM: $matched match, $rejected are rejected, $other_size have another key or nonce size")
+    }
+}

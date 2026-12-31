@@ -1,0 +1,1773 @@
+{
+	"schema": 1,
+	"format_version": 1,
+	"group": "keyset",
+	"cases": [
+		{
+			"id": "keyset-001",
+			"comment": "KdfParams: the default parameters",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "encode",
+			"input": {
+				"structure": "KdfParams",
+				"value": {
+					"kdf_version": 1,
+					"mem_kib": 262144,
+					"iterations": 3,
+					"parallelism": 1,
+					"salt": "24bcd139077c1aa62fec56053b021dc3"
+				}
+			},
+			"output": {
+				"bytes": "000100040000000000030000000124bcd139077c1aa62fec56053b021dc3"
+			}
+		},
+		{
+			"id": "keyset-002",
+			"comment": "KdfParams: the default parameters",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "0001000400000000000300000001fb07b79a37abd37590ccc03738b6f664"
+			},
+			"output": {
+				"value": {
+					"kdf_version": 1,
+					"mem_kib": 262144,
+					"iterations": 3,
+					"parallelism": 1,
+					"salt": "fb07b79a37abd37590ccc03738b6f664"
+				}
+			}
+		},
+		{
+			"id": "keyset-003",
+			"comment": "KdfParams: each parameter at its lower bound",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "encode",
+			"input": {
+				"structure": "KdfParams",
+				"value": {
+					"kdf_version": 1,
+					"mem_kib": 65536,
+					"iterations": 3,
+					"parallelism": 1,
+					"salt": "44c641f084f5d73e8184476f5e89f325"
+				}
+			},
+			"output": {
+				"bytes": "000100010000000000030000000144c641f084f5d73e8184476f5e89f325"
+			}
+		},
+		{
+			"id": "keyset-004",
+			"comment": "KdfParams: each parameter at its lower bound",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "00010001000000000003000000013da40119a74bfa52cd37312b3d3ac5f7"
+			},
+			"output": {
+				"value": {
+					"kdf_version": 1,
+					"mem_kib": 65536,
+					"iterations": 3,
+					"parallelism": 1,
+					"salt": "3da40119a74bfa52cd37312b3d3ac5f7"
+				}
+			}
+		},
+		{
+			"id": "keyset-005",
+			"comment": "KdfParams: each parameter at its upper bound",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "encode",
+			"input": {
+				"structure": "KdfParams",
+				"value": {
+					"kdf_version": 1,
+					"mem_kib": 1048576,
+					"iterations": 10,
+					"parallelism": 1,
+					"salt": "45e857142a37efbfe2a7bd80454f4444"
+				}
+			},
+			"output": {
+				"bytes": "0001001000000000000a0000000145e857142a37efbfe2a7bd80454f4444"
+			}
+		},
+		{
+			"id": "keyset-006",
+			"comment": "KdfParams: each parameter at its upper bound",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "0001001000000000000a0000000185e51ef7356f515b4479d305936afb90"
+			},
+			"output": {
+				"value": {
+					"kdf_version": 1,
+					"mem_kib": 1048576,
+					"iterations": 10,
+					"parallelism": 1,
+					"salt": "85e51ef7356f515b4479d305936afb90"
+				}
+			}
+		},
+		{
+			"id": "keyset-007",
+			"comment": "KdfParams: an all-zero salt, which is written out. The field is not an id, so zero is allowed.",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "encode",
+			"input": {
+				"structure": "KdfParams",
+				"value": {
+					"kdf_version": 1,
+					"mem_kib": 65536,
+					"iterations": 3,
+					"parallelism": 1,
+					"salt": "00000000000000000000000000000000"
+				}
+			},
+			"output": {
+				"bytes": "000100010000000000030000000100000000000000000000000000000000"
+			}
+		},
+		{
+			"id": "keyset-008",
+			"comment": "KdfParams: an all-zero salt, which is written out. The field is not an id, so zero is allowed.",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "000100010000000000030000000100000000000000000000000000000000"
+			},
+			"output": {
+				"value": {
+					"kdf_version": 1,
+					"mem_kib": 65536,
+					"iterations": 3,
+					"parallelism": 1,
+					"salt": "00000000000000000000000000000000"
+				}
+			}
+		},
+		{
+			"id": "keyset-009",
+			"comment": "KdfParams: empty input",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": ""
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-010",
+			"comment": "KdfParams: cut in the middle of kdf_version",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "00"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-011",
+			"comment": "KdfParams: cut before mem_kib",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "0001"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-012",
+			"comment": "KdfParams: cut in the middle of mem_kib",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "00010001"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-013",
+			"comment": "KdfParams: cut before iterations",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "000100010000"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-014",
+			"comment": "KdfParams: cut in the middle of iterations",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "0001000100000000"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-015",
+			"comment": "KdfParams: cut before parallelism",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "00010001000000000003"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-016",
+			"comment": "KdfParams: cut in the middle of parallelism",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "000100010000000000030000"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-017",
+			"comment": "KdfParams: cut before salt",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "0001000100000000000300000001"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-018",
+			"comment": "KdfParams: cut in the middle of salt",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "000100010000000000030000000148825c926345b51a"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-019",
+			"comment": "KdfParams: one extra byte at the end",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "000100010000000000030000000125cb9b6a49a765c848e090f0fbd2cc3b00"
+			},
+			"error": "E_TRAILING"
+		},
+		{
+			"id": "keyset-020",
+			"comment": "KdfParams: kdf_version set to 0",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "00000001000000000003000000018551513de12a9f2000adc208e1c87fd6"
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "keyset-021",
+			"comment": "KdfParams: kdf_version set to 2",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "0002000100000000000300000001f158099bf62a60b309043bf1073f4178"
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "keyset-022",
+			"comment": "KdfParams: kdf_version set to 65535",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "ffff0001000000000003000000013d95d99e31ad2531274bce0bdd465c20"
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "keyset-023",
+			"comment": "KdfParams: mem_kib set to 0",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "0001000000000000000300000001d0536cdea7fc4d59f516f3db03675bd0"
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "keyset-024",
+			"comment": "KdfParams: mem_kib set to 65535",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "00010000ffff0000000300000001fa016bd961ea03e121616847fbafbfef"
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "keyset-025",
+			"comment": "KdfParams: mem_kib set to 1048577",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "0001001000010000000300000001ba7722d2c834d24f8921b49aa1b24364"
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "keyset-026",
+			"comment": "KdfParams: mem_kib set to 4294967295",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "0001ffffffff000000030000000175e21de15a1558f7042e06563c2f536d"
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "keyset-027",
+			"comment": "KdfParams: iterations set to 0",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "000100010000000000000000000164508a02b7ad0cb750e5ac087099a7d9"
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "keyset-028",
+			"comment": "KdfParams: iterations set to 2",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "000100010000000000020000000170fbd57c6d06d93cd5945c99eb460442"
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "keyset-029",
+			"comment": "KdfParams: iterations set to 11",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "0001000100000000000b000000014ed1843c78df540fc7076fb4509cdb81"
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "keyset-030",
+			"comment": "KdfParams: iterations set to 4294967295",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "000100010000ffffffff0000000198a6adaf2453a05a097b9e8066621182"
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "keyset-031",
+			"comment": "KdfParams: parallelism set to 0",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "0001000100000000000300000000bd31f003180ecf39b5569195aa72e03f"
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "keyset-032",
+			"comment": "KdfParams: parallelism set to 2",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "0001000100000000000300000002179d90058158c6474aaa0dfd88af2ba8"
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "keyset-033",
+			"comment": "KdfParams: parallelism set to 4294967295",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "decode",
+			"input": {
+				"structure": "KdfParams",
+				"bytes": "00010001000000000003ffffffff176af13b45640226c02816a02bb76e6a"
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "keyset-034",
+			"comment": "Keyset: a typical value",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "seal_object",
+			"input": {
+				"structure": "Keyset",
+				"value": {
+					"account_id": "ab9510f51e5bb1dc9ab4ba1d0970c9aa",
+					"account_key_id": "67f190b7bec503a7b7babe23ba463db1",
+					"secret_key_id": "97462ef1b54527125e6a82ff3c0f3f50",
+					"kdf_params": {
+						"kdf_version": 1,
+						"mem_kib": 262144,
+						"iterations": 3,
+						"parallelism": 1,
+						"salt": "29864bff161767672edc36741b7a813f"
+					},
+					"account_key": "a934092c7c6cc11dcbb73ceb620cb12a462d5cb597edc8b62609dc1903031908"
+				},
+				"keys": {
+					"unlock_key": "4ce14984c11c34b1bc5ce02eaf73aaabd1013e9779fb47e118972b6d19d5c646",
+					"secret_key_id": "97462ef1b54527125e6a82ff3c0f3f50"
+				},
+				"seal_salts": [
+					"077ed2f2cd9a50ccaf70a048fde2542b8139a1a8ff14fd826d7af8f0eda23d8d"
+				]
+			},
+			"output": {
+				"bytes": "5352505600010001ab9510f51e5bb1dc9ab4ba1d0970c9aa67f190b7bec503a7b7babe23ba463db197462ef1b54527125e6a82ff3c0f3f50000100040000000000030000000129864bff161767672edc36741b7a813f077ed2f2cd9a50ccaf70a048fde2542b8139a1a8ff14fd826d7af8f0eda23d8d6c591462a80cfcd50909b7975ba6eee7ff70fc2073f453fbcb3b4fb1a717c6ae1d74d1a269061d9b771924764168645f4bd4c6dc8e6a847342cce1bc9f5bfbd285fad8fec7d362867b6ff6e74c5458f6",
+				"sha256": "4b09f206554abd685e5720b04bd19eeedaa8eaa2708167dc26e7e80627858c0e"
+			}
+		},
+		{
+			"id": "keyset-035",
+			"comment": "Keyset: a typical value",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "53525056000100012f8236d302fb59e0e8fec0568881e115b86fae687a985703c82c606e36e68547c4ad63633d2e2fb3e10932f6d40420f0000100040000000000030000000139c797f235611b7496ce2b0f519e0db5bcfcdc35aba86afcf302105277af15689e3859cbd4bb84ae645e74667fb5b6a99e08d9ea0cc0e85b0e13b84aa64af97015e80b2b236e04ee7268c81291fd8386f4d60558440b8f35b6d20da01e9a01a88d784c13eae27dfc6e24022b0cae37cf5022b8b92c1b89edc73606ea4ce4e995",
+				"keys": {
+					"unlock_key": "be8d07da33555e06acacec4ffa1b83d915829e3599307312222dbc5ef90e9f9d",
+					"secret_key_id": "c4ad63633d2e2fb3e10932f6d40420f0"
+				},
+				"reference": {
+					"account_id": "2f8236d302fb59e0e8fec0568881e115"
+				}
+			},
+			"output": {
+				"value": {
+					"account_id": "2f8236d302fb59e0e8fec0568881e115",
+					"account_key_id": "b86fae687a985703c82c606e36e68547",
+					"secret_key_id": "c4ad63633d2e2fb3e10932f6d40420f0",
+					"kdf_params": {
+						"kdf_version": 1,
+						"mem_kib": 262144,
+						"iterations": 3,
+						"parallelism": 1,
+						"salt": "39c797f235611b7496ce2b0f519e0db5"
+					},
+					"account_key": "60a39c504444a2e3f128a6bd3e11a2609257c97f5c48ee3aacba75eb995c1b06"
+				}
+			}
+		},
+		{
+			"id": "keyset-036",
+			"comment": "Keyset: each KDF parameter at its upper bound",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001040e7033888c15ed55df4c14cdf1cea0d9ea078e7b6a268ae9a4fce6709c6523bc9e7ab715e02174971b2bcacf6927ac0001001000000000000a000000017f7f8cc082cdd48a66eb97a1a7607d6c9fb06807be391bc9232bc634d3261f01658825e134cd1b27d655211a385796b54b5083b1adb68895148ac7847f3980738bb4d7be4c78435b77465d60f65ffd900ece9f1314159ac82f6165ca230c58927d148db808a3a3b4f5b080718e1ab8741d00499cd156cc0e0ebe5db513666cc0",
+				"keys": {
+					"unlock_key": "e0906547d01485ac7d75fb831dac1e3668994aa60cfad0234b2ffec5cf2ff39b",
+					"secret_key_id": "bc9e7ab715e02174971b2bcacf6927ac"
+				},
+				"reference": {
+					"account_id": "040e7033888c15ed55df4c14cdf1cea0"
+				}
+			},
+			"output": {
+				"value": {
+					"account_id": "040e7033888c15ed55df4c14cdf1cea0",
+					"account_key_id": "d9ea078e7b6a268ae9a4fce6709c6523",
+					"secret_key_id": "bc9e7ab715e02174971b2bcacf6927ac",
+					"kdf_params": {
+						"kdf_version": 1,
+						"mem_kib": 1048576,
+						"iterations": 10,
+						"parallelism": 1,
+						"salt": "7f7f8cc082cdd48a66eb97a1a7607d6c"
+					},
+					"account_key": "ce9750392cb2c6701a136a9582100c1fd655c18aa3cc5ec08d8613c10d95a123"
+				}
+			}
+		},
+		{
+			"id": "keyset-037",
+			"comment": "Keyset: empty input",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "",
+				"keys": {
+					"unlock_key": "5d6304e271019befe98e2bce9e75e513a598615327f9ac6fe44477f0cfc6dce5",
+					"secret_key_id": "2aac3b3544366cd3183c10f231841f58"
+				},
+				"reference": {
+					"account_id": "48c59baf12f3fd7b26dc90d9fbd58e6a"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-038",
+			"comment": "Keyset: cut in the middle of magic",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352",
+				"keys": {
+					"unlock_key": "81c0cf2ed2f626352027f26507b18d3b47122eeb3a15ce6a514ff6eb3d7ecfc3",
+					"secret_key_id": "ad106634793c73756195f1cce7ec8de8"
+				},
+				"reference": {
+					"account_id": "af1aceb061d1f62e654b8db94a7dfb4b"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-039",
+			"comment": "Keyset: cut before format_version",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "53525056",
+				"keys": {
+					"unlock_key": "c68af6087ce1bbe9c334554b89577844720b56c10b8cc1d71fb7282850d3d0a1",
+					"secret_key_id": "5e77c8c0e71028bd0d3fa2805b07b941"
+				},
+				"reference": {
+					"account_id": "30f14636ac9c27b379437750d9026d58"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-040",
+			"comment": "Keyset: cut in the middle of format_version",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600",
+				"keys": {
+					"unlock_key": "3225713e04a4ed43672cdd661d12f9dd4dd8a3dda222f062c0709919240c61b4",
+					"secret_key_id": "fd7b003430bfa18e0decbb4fec0ffbab"
+				},
+				"reference": {
+					"account_id": "72d4a97d56590337fe2f99e6b4b56fa3"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-041",
+			"comment": "Keyset: cut before object_type",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "535250560001",
+				"keys": {
+					"unlock_key": "95cd2458d8270f5e5ff0abffabaf96f35feda7e04884193d439329fff3264505",
+					"secret_key_id": "31de671fae30b2d2d686a11eb9c5f2d5"
+				},
+				"reference": {
+					"account_id": "ff8e6b78cc5d27ba99256778ea355ffd"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-042",
+			"comment": "Keyset: cut in the middle of object_type",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "53525056000100",
+				"keys": {
+					"unlock_key": "37be7cd6a34f0505f20229262f7d00b0597c0037ab635fe5daeb2cac16395801",
+					"secret_key_id": "33d83ff893a35178614a01dff6f5abba"
+				},
+				"reference": {
+					"account_id": "5b7339d2e42c8d08fe27630860fd574c"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-043",
+			"comment": "Keyset: cut before account_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001",
+				"keys": {
+					"unlock_key": "1943952946ef995e8b29ec39eef401e93a85c08f44607d80e0f4de0528b761ec",
+					"secret_key_id": "4af509c9f0270c1f7ee23ec82952f487"
+				},
+				"reference": {
+					"account_id": "89037a4a989142c79ad26011082d98e8"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-044",
+			"comment": "Keyset: cut in the middle of account_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001914c840d1552d36f",
+				"keys": {
+					"unlock_key": "f829489f1ed4620e9e04cdcb455d7a460edb20114c2d2c68abffcab58089f8b3",
+					"secret_key_id": "8b534ad01e5112265a69bc77ab4e2fba"
+				},
+				"reference": {
+					"account_id": "914c840d1552d36f279246911f0f065c"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-045",
+			"comment": "Keyset: cut before account_key_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001a9b178af5215c9c0eb10a79bdd8f22cc",
+				"keys": {
+					"unlock_key": "3cd2d61ce2f83aafef1dbd97bb14442ae94e75e35a64417158140255634cb8e0",
+					"secret_key_id": "d207bff574400bca2fe38c1ee9cb5ec4"
+				},
+				"reference": {
+					"account_id": "a9b178af5215c9c0eb10a79bdd8f22cc"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-046",
+			"comment": "Keyset: cut in the middle of account_key_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "53525056000100015eb155ffe0c0d1d8f6d86c02ba4f10444954afcab8cb9511",
+				"keys": {
+					"unlock_key": "e666bb6fc0ffb5798b087c30abfc4cf32f4e8e99b8797237ece6f5c527565170",
+					"secret_key_id": "f4f3cde31f96e8238f85a5998ae1ed45"
+				},
+				"reference": {
+					"account_id": "5eb155ffe0c0d1d8f6d86c02ba4f1044"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-047",
+			"comment": "Keyset: cut before secret_key_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001fb38736d116689d241d4cd49cb7ea38c7af0c0d69e0a3aa1dfa9840012ed49da",
+				"keys": {
+					"unlock_key": "68f70ae2e0f1455e6a74efbd0b9c02cb59efd8f21b0a6d1a3390be7087d1ed87",
+					"secret_key_id": "fc64e704741882ce57fa984b2194b770"
+				},
+				"reference": {
+					"account_id": "fb38736d116689d241d4cd49cb7ea38c"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-048",
+			"comment": "Keyset: cut in the middle of secret_key_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "53525056000100014ce3197b10230b5903a111b79e22181e7d2679fee76307d3497051a4b1f61e9abee63401bb5f5f71",
+				"keys": {
+					"unlock_key": "28f1da1aa82456a3a678e568790030aac7ee7b1e90c07bf3dd3c490756a3be46",
+					"secret_key_id": "bee63401bb5f5f71e69b4e3b44019124"
+				},
+				"reference": {
+					"account_id": "4ce3197b10230b5903a111b79e22181e"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-049",
+			"comment": "Keyset: cut before kdf_params.kdf_version",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001b246ea67a859dad8acc4bab2088bcaad5d9a7474f9d34d7212ded125a292774641c4046f75f3aa45628c70407b555864",
+				"keys": {
+					"unlock_key": "cec1e49148761f6566874e5d051f6ff21acadb0151f973c5623d4044c8d235f0",
+					"secret_key_id": "41c4046f75f3aa45628c70407b555864"
+				},
+				"reference": {
+					"account_id": "b246ea67a859dad8acc4bab2088bcaad"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-050",
+			"comment": "Keyset: cut in the middle of kdf_params.kdf_version",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "53525056000100010d268809aef10abbf84d33550200c76347a5874644bb6aa55ecc5c69aacb888b40cef602f6ca017c8f73d4628228616600",
+				"keys": {
+					"unlock_key": "f74d2aa04bc6ec618dbe3dfce8c14b4404a68bf5f4999a63adfe653c4ecd057a",
+					"secret_key_id": "40cef602f6ca017c8f73d46282286166"
+				},
+				"reference": {
+					"account_id": "0d268809aef10abbf84d33550200c763"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-051",
+			"comment": "Keyset: cut before kdf_params.mem_kib",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "53525056000100010d42462f80b538cb452eebc4bc3b7bcd52e68deb73e5a0265f2b484a3becd9a15dd18da655c854b92da608d11fecc1150001",
+				"keys": {
+					"unlock_key": "8bc324a0b0df7acd2d590065a20263558f103fa8b94bc5e8b70cfc91f97b1e9d",
+					"secret_key_id": "5dd18da655c854b92da608d11fecc115"
+				},
+				"reference": {
+					"account_id": "0d42462f80b538cb452eebc4bc3b7bcd"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-052",
+			"comment": "Keyset: cut in the middle of kdf_params.mem_kib",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001ac025ee36941e26679377cf0ae87283ac1f006689002b5aa3f3b31708783af86507c5b5cfbd21d9fe008e6fec0fe950a00010001",
+				"keys": {
+					"unlock_key": "37dd2885ae5a2d3d9a48309d84fa28443907eea6db89749ee97ddb0130c5e189",
+					"secret_key_id": "507c5b5cfbd21d9fe008e6fec0fe950a"
+				},
+				"reference": {
+					"account_id": "ac025ee36941e26679377cf0ae87283a"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-053",
+			"comment": "Keyset: cut before kdf_params.iterations",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "53525056000100011da75714994bf74b2d9762049b62c64c891abdcfdff6264920adc63f62e20f2cff175e4dc42b450d65f3d631cbcc6a8b000100010000",
+				"keys": {
+					"unlock_key": "1bb9c6b77a6dbe6859ef8adb78e4454180112b153f3e7ea189fa7d92578c7403",
+					"secret_key_id": "ff175e4dc42b450d65f3d631cbcc6a8b"
+				},
+				"reference": {
+					"account_id": "1da75714994bf74b2d9762049b62c64c"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-054",
+			"comment": "Keyset: cut in the middle of kdf_params.iterations",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001a7b53c94ac0cd554f2b8832a2f71f10474d15ddb8c9c5d36be0371a44bb6d8596f604a1c456e4eb606c282506c53eba80001000100000000",
+				"keys": {
+					"unlock_key": "ff540c88c15de830216a7044c87c1283bbb73dd22bd4c1f7c7cb465bc87696e6",
+					"secret_key_id": "6f604a1c456e4eb606c282506c53eba8"
+				},
+				"reference": {
+					"account_id": "a7b53c94ac0cd554f2b8832a2f71f104"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-055",
+			"comment": "Keyset: cut before kdf_params.parallelism",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001b9f1196526d33e5a9a62f413a55ebd40d2805c81f3789a21d9ce7bf8d2c87df574ab6818c8a6db808d57d663a8819c1500010001000000000003",
+				"keys": {
+					"unlock_key": "ace25c275e9df1dd931dadea59bd610cfc503b9da1a3da2cc96b65220cb16942",
+					"secret_key_id": "74ab6818c8a6db808d57d663a8819c15"
+				},
+				"reference": {
+					"account_id": "b9f1196526d33e5a9a62f413a55ebd40"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-056",
+			"comment": "Keyset: cut in the middle of kdf_params.parallelism",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "535250560001000186ad9062f3bdc020f83edcd734c59eb35abd8f284cdca602cad4acd2079aaf5d08d0de6a195b2f8047d325bb68a00e22000100010000000000030000",
+				"keys": {
+					"unlock_key": "f4ac87d7479aa2b087699fc0e82f17825ca9f8c4683a5f99ca1c9b06dabc10db",
+					"secret_key_id": "08d0de6a195b2f8047d325bb68a00e22"
+				},
+				"reference": {
+					"account_id": "86ad9062f3bdc020f83edcd734c59eb3"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-057",
+			"comment": "Keyset: cut before kdf_params.salt",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "53525056000100013ad5beeff5d85e6d8a966b41b80734f0d8a5679707a76094f07bb372502814761eb4ebca3aaf09bc5887fac81d79037c0001000100000000000300000001",
+				"keys": {
+					"unlock_key": "34ea322b2340ab6ff2c23cbfc4bcc8a6494eda14acbd74eaa9159299e8685f06",
+					"secret_key_id": "1eb4ebca3aaf09bc5887fac81d79037c"
+				},
+				"reference": {
+					"account_id": "3ad5beeff5d85e6d8a966b41b80734f0"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-058",
+			"comment": "Keyset: cut in the middle of kdf_params.salt",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "53525056000100011b87f152f12ed8dac3dc5a1bb61081f64e0eb6fc20b7d80f0838aabcd6520de6db56566eb6f00b4e28e49ccef6a1b3990001000100000000000300000001e4163fc264b78be9",
+				"keys": {
+					"unlock_key": "5ab7b84a7c2c4d996e19d54dfc78702e1ea77f33befbebdb03f3dbaa0dad36df",
+					"secret_key_id": "db56566eb6f00b4e28e49ccef6a1b399"
+				},
+				"reference": {
+					"account_id": "1b87f152f12ed8dac3dc5a1bb61081f6"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-059",
+			"comment": "Keyset: cut before sealed_account_key",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "535250560001000187cdc23c6068ae4c4d6d76e3ce1605c6331b173b72fac2e201de03cb4a4a4a593e9b219770e851caaca29606df3cd5e400010001000000000003000000015e065c9f26affce4b0a411cf503861e6",
+				"keys": {
+					"unlock_key": "fb28b416eb7e81f45eb31cfc4b8058015455344b9a67dc7ea2f47e1701f947b1",
+					"secret_key_id": "3e9b219770e851caaca29606df3cd5e4"
+				},
+				"reference": {
+					"account_id": "87cdc23c6068ae4c4d6d76e3ce1605c6"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-060",
+			"comment": "Keyset: cut in the middle of sealed_account_key",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001e54f426cda025386f1ca22a7253b437e20e6c73aa202f6e78194849e629c13ffdf1dddd28a84777946dd475b9a2830490001000100000000000300000001f14c7cabc9965880f3e9025de014fa41de2c8fb458af536562995b84a6f55d899ee41535482585afcd4d26fa8d6c997a295a895a804183e383d7e2fd5e5349e8734bbda48a7ccf0e",
+				"keys": {
+					"unlock_key": "a758e3cc0b5512d65d7391796da69b4f8dd0ba053768507df7dcbdfa9f005cfd",
+					"secret_key_id": "df1dddd28a84777946dd475b9a283049"
+				},
+				"reference": {
+					"account_id": "e54f426cda025386f1ca22a7253b437e"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "keyset-061",
+			"comment": "Keyset: one extra byte at the end",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001ca3fce93de46d5cc0854f670b4beb5cd8dd6af59f86c8082e8ce3bb8d7b7fe5299cd3cb68e716bfa1f6f6897f8e8c96500010001000000000003000000011da6e1abafa03bed2ca8d090d7160061d720a6b74b082508db5ac3eb91231189b55ebaadbfb0bf43905675958dbfb5f93018f1adc98a8ceb5624e06a9e3861976b3d6abacfee1d00c81223548c69e3102ffa2ec88f9118259cb0e5e09be163a5444ff528ab9b8db332d1abdcc3e5ecac22a8ae74bc3406ab1e8d715c88cbc99700",
+				"keys": {
+					"unlock_key": "8af2088ca1504a0640bd897031c42db340e1287d61d091bebd3c47dc3ed02f03",
+					"secret_key_id": "99cd3cb68e716bfa1f6f6897f8e8c965"
+				},
+				"reference": {
+					"account_id": "ca3fce93de46d5cc0854f670b4beb5cd"
+				}
+			},
+			"error": "E_TRAILING"
+		},
+		{
+			"id": "keyset-062",
+			"comment": "Keyset: magic changed to SRPW",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "53525057000100016c8c885b1b21b2bd8e43e402aa750013699550ab9adbee81f7511e4255af45b84ccb01b5b533990cc72eba6a90810d950001000100000000000300000001ea3be8a57353ff73c837259287d01f13c7b90fa07b60afda76e084714298bb1563370888b24d7454385e331229548535af12ec6c68b8007bbbbf52e497cc912f261ef58de99310bfa771be00ab4903d61b3b94980f09dc735d244d53f57bc801c7173a73e0686746db3ef256de39f02f4d04483b08ece49ecc6a6c46c1d56a11",
+				"keys": {
+					"unlock_key": "6a8e7446ed734a35f16cabc9a7a967a2d4cbfb3fc06405f0deb8f378bf6edbcd",
+					"secret_key_id": "4ccb01b5b533990cc72eba6a90810d95"
+				},
+				"reference": {
+					"account_id": "6c8c885b1b21b2bd8e43e402aa750013"
+				}
+			},
+			"error": "E_MAGIC"
+		},
+		{
+			"id": "keyset-063",
+			"comment": "Keyset: format_version set to 0",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600000001fc1a81ee4ca48359387ebafd2fc13d24e89460078003582e9f0b228f10c940bc9d1d4a9fde545b27ea062ffcf839315a0001000100000000000300000001d2d29f59ab1ae629121d6136392a198be9e37704a1c0ea3d2f76e091de724ae14f037930e0b46a5401980f1c77e1cf1b53b4979bbcf48adc5466bd3e82fbb401009f13a63cbf6304b7d73adeb45b9a4eddef20e5980d9067d5adc61e74dc01170ee9a149df81fbccae603207c0fc839408772fab82531f62a5b879e56ef0d885",
+				"keys": {
+					"unlock_key": "2c3134f3258ed3b2c28d37a8983ebc67edfc9f412543d0108f26d49856dfc4da",
+					"secret_key_id": "9d1d4a9fde545b27ea062ffcf839315a"
+				},
+				"reference": {
+					"account_id": "fc1a81ee4ca48359387ebafd2fc13d24"
+				}
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "keyset-064",
+			"comment": "Keyset: format_version set to 2",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600020001199eb6c47ffe90681ae416003dbbcdcdb9b825354eafdd3ee0fa9dcaeab344f24deb60c33af01f95ff6947aa3cf22eda0001000100000000000300000001d66d6b57602c3e78b604b75ab38ee443dc01317fed27d0e864da633fbe065e2545b523d4c3d14b9ddf39a40db1de0bcddef06c5b40d04595e548773894c69d8727131c6763f76930b223b2fd9a6c710d890b53ad3413fb9a8018e7e791b15c447b66caf1d534874167cb5fb0990c134247b14ebf88292ff2e11277dcfb9bbe9b",
+				"keys": {
+					"unlock_key": "d12ffcb75482269f48d1b09e3d5a196372882f22fd729f8d66c44209d0259dbf",
+					"secret_key_id": "4deb60c33af01f95ff6947aa3cf22eda"
+				},
+				"reference": {
+					"account_id": "199eb6c47ffe90681ae416003dbbcdcd"
+				}
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "keyset-065",
+			"comment": "Keyset: format_version set to 65535",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "53525056ffff00017d755d0b878e0f0ab95f7c531e6355ae70a138ad29b635cbecfb166747c76b2c8a730d14d3fd7a545786ef19d28505e0000100010000000000030000000188df68f6cfe95cad940a3db53f2f59044433eb2908a0d768e4f7299650399720a4ff43b80850bcc67c6fe4a91b609fc5e8479aa6ff84b0aba607025694c72ecdd1fa87b12ff9f15fea0e2bac04a66cc258ecac809461a39b90691514224e59631c5f9f9f589ca0c10e548fbe8e419b4ff622398e7280d55fe89a255f8d783174",
+				"keys": {
+					"unlock_key": "7d29c32d5ba17903eab10a9151626a61cba07b31b3dba0c759a24529bfa57a60",
+					"secret_key_id": "8a730d14d3fd7a545786ef19d28505e0"
+				},
+				"reference": {
+					"account_id": "7d755d0b878e0f0ab95f7c531e6355ae"
+				}
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "keyset-066",
+			"comment": "Keyset: object_type set to 2",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "53525056000100021c8fa2f75b9ef3cd9e058a8d3f9bfae5dbec18ce17191a910cee021e6a0a03ffdb08463140418690c50cabbf76cb595e000100010000000000030000000148769c6beb0f94bf7156dd1008babf6cd915c3f7d23337a0c12960916801a2e2d5b8e72ed67b14e4fc32948b8235616d0b4b26404aa3b6d933db10cc6bf979b067a6b730d7ec6b67427df1dd6aed215dddc30340788b5adb6404c19ed47aa1e49b70d56ea734d61437d91d44e8ed288b641c160ba502fbbf5deaa24fd006e5ca",
+				"keys": {
+					"unlock_key": "1a443606bf1bb4bc630ba2f0a9353f91599e2978a41e0b3be55888d325843dfc",
+					"secret_key_id": "db08463140418690c50cabbf76cb595e"
+				},
+				"reference": {
+					"account_id": "1c8fa2f75b9ef3cd9e058a8d3f9bfae5"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "keyset-067",
+			"comment": "Keyset: object_type set to 3",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010003cc04b510e1c3a8eec1885e8a43f1263e6e11c6848af097ed1c84ad555ff2bba240f03bb7e7fd52445d884e71cfdf5eb70001000100000000000300000001b20f2fe27e9cbc1c619a1f30576a8a53af2fae9a96470559b7c954430c0826718b8b0ef1dfb241f7a5dab14fed332c39ecef02fd41640f0bbe4224fd077bf72a3737485db74e0ea6384afe884be9cb962abc67029509869d3a479892e2eb09e75ddcfa48404d4853fa61ac63b61e35b97036a64702ea31a3f1f137aed006b426",
+				"keys": {
+					"unlock_key": "90d7f384c488474ccf5aaa63d45c72cc7f4d5b80238b5d37d4418fd868878c62",
+					"secret_key_id": "40f03bb7e7fd52445d884e71cfdf5eb7"
+				},
+				"reference": {
+					"account_id": "cc04b510e1c3a8eec1885e8a43f1263e"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "keyset-068",
+			"comment": "Keyset: object_type set to 4",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "535250560001000402fd9dd6c14564f0384ff8e95757fb4a87a73f7585da01af4d03cfc4ff64325a0ef22433dce0bdcf1d45da9d58af6124000100010000000000030000000167ea20cd945d5bdf20a2340a01af21c02bd58ec5ad1dc454480b272c0b1570882a3fb75fe1a1fdd2336e662c16cd0821a31e4807839ba004ede1a847602a9605685bb64941ea346db636e85aa6debec17affb45b5b9743f3464667b6c4486e2179e3b6c749d69b6dd4882d62ea844b1e628d744fc6fe27401421b33462dd2a9d",
+				"keys": {
+					"unlock_key": "7b5db615ee59d86378d697af317266870188a1ab10cfe007f5d81ad1b18d4fee",
+					"secret_key_id": "0ef22433dce0bdcf1d45da9d58af6124"
+				},
+				"reference": {
+					"account_id": "02fd9dd6c14564f0384ff8e95757fb4a"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "keyset-069",
+			"comment": "Keyset: object_type set to 5",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "53525056000100054706924fc45fa800e44fe617fe48b31f073d85cd909af39c0d7de957cbfb7192885a333ee18c91b483a58f67561e544000010001000000000003000000019aac4c414510eb277ca631df437e20bcf2eabe22653b373878deb0a8f5a99c827125b6ebc3007664682593fa73ee73236fff67bdc4aa182e0a3174cef48d71573d7814007d49b97644e34c916fe5ef5130fe2b7b3ba0171c6492ed8606aefa10258d90ab4c6d2207b4822ae08129c5b2aaf96bde41d1897396eed7007671b816",
+				"keys": {
+					"unlock_key": "8f8b226770feae7e8f984bf95e0def78a0a942bdbc007cada5ed9b8a31c580cd",
+					"secret_key_id": "885a333ee18c91b483a58f67561e5440"
+				},
+				"reference": {
+					"account_id": "4706924fc45fa800e44fe617fe48b31f"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "keyset-070",
+			"comment": "Keyset: object_type set to 6",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010006594e18b3719c72da8c2ce03634b05999ee1a996432888a184ac66b018d0eb0192f49b90779c4aef694ab7928d81d254e0001000100000000000300000001ef1450473b4788dc422f80d45a2656412101304709c15a4d201334f3bd47ab47edb3657cf60b3646c960d75e5d5cade15aa310428d631d7a1db76d3a62f85ab9b45cc133f0799b43fe6008035a61dfa9083e97dc8f8a6ed6bde0734a74c30c9388bca0cbeaa8c7e273be1e4d59b0fe6cbbd412b02549ad09b9a9ac119d7d9aeb",
+				"keys": {
+					"unlock_key": "244f18e39229a7149c7e9c372e8c54c2304cb67ff98a1ee3bc496e03e7d9e9f0",
+					"secret_key_id": "2f49b90779c4aef694ab7928d81d254e"
+				},
+				"reference": {
+					"account_id": "594e18b3719c72da8c2ce03634b05999"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "keyset-071",
+			"comment": "Keyset: object_type set to 7",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010007e7dede209dac4f77c5e30f69e17e815569d80c29336b46bca077092d53790396d620a96c0d39cb922c8a98465806c6bf00010001000000000003000000017582ff1b55e23ab0554ee367ceba2b28d3b1ac5b491305b9341a20cfc2cce9dfb3d258ed627d36abd0e5eeb328381ed863de676f25c7f7329def079ad5383f8f26abd80ec63c7fd9270a5e275678726fec610a48446971c04193b461a286a5ba9e58ad1b974a73594e5d4363d854ad1ae58a25217c8502a119383a49808bf0e9",
+				"keys": {
+					"unlock_key": "f1b644fbad33ba870eb8de9b7ed08d5827e1a5b46ea231cfd2ce7d1157aeac7d",
+					"secret_key_id": "d620a96c0d39cb922c8a98465806c6bf"
+				},
+				"reference": {
+					"account_id": "e7dede209dac4f77c5e30f69e17e8155"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "keyset-072",
+			"comment": "Keyset: object_type set to 8",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "535250560001000858fc9d468656633505b54545fffd7c65a3243664996f5789186a79692b0dccc365329a3223a60623dcf463f0dcf4618800010001000000000003000000014814ec0c352ed78059d820e50f1838bf2db3d9daef5a20dec2d70e00ce062592092e7e6ab4fc1186bb38fdd4c9b85cf9d8ea505192590f4a6f41a43c537d75ce6fc1d410fa270ca686f480ea88935a74c2ac9faa032d7b2594563ee5c6cf44a2c37b05ea229be4e4468098d6c6760f27842747977c68302a96173a4a6d76b38d",
+				"keys": {
+					"unlock_key": "261447b230809d7b351189d962c5e6226029d5e0f754cd86ab15643a8322d1e1",
+					"secret_key_id": "65329a3223a60623dcf463f0dcf46188"
+				},
+				"reference": {
+					"account_id": "58fc9d468656633505b54545fffd7c65"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "keyset-073",
+			"comment": "Keyset: object_type set to 9",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010009faaaf69856f60196f5187fd46efc2e92be6eaba57585d8c727e607e3e9853d65b6b44980595a8beaf28d47e71535ab9300010001000000000003000000013e917b8700d042af297528606c62e9bd61a89fd741e5ee83955beacf03a1f56fe9871bc2b0feab1b5c973abf4cc6e734258293bfcc012a0ec54f580cb8f9f3e62bec60095978f0e8cd0d9ec12e9499f728eb00396192a7cb002114b7fbc0ce1732359fd5f70265d5ff13b875c2451a1a28ac8873445d39d798f213923bfbee8d",
+				"keys": {
+					"unlock_key": "bbae39efdfff2a6381d596485ad77ba68e8e2b3b1353d995530d9a65c557c84f",
+					"secret_key_id": "b6b44980595a8beaf28d47e71535ab93"
+				},
+				"reference": {
+					"account_id": "faaaf69856f60196f5187fd46efc2e92"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "keyset-074",
+			"comment": "Keyset: object_type set to 10",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "535250560001000a551066edb22e6edd29dd5ea240879ef2a2d9ae31849ccb9fdefe90d59d70a0dba9c6980aa5b86647fb5991380ff7d06600010001000000000003000000014fec1f864fce555f322f4593156be80df8be33d3951a0051878d3d2c28dd45a54e72fb54a09032a7a9dfd2e7e5fd434131d82f417447e52449155e149a43d73427eea48f11c18bdb0af2ff37d6a60bf290d232da2f9230575bb4c2a8bd0df9e0ce3f72dda5850dc6664b8fcdf792d6aa62c56921186ec916b6e493d5934642fc",
+				"keys": {
+					"unlock_key": "66278c714ec329b46fccfda1ae1634bbc95c9de32b466604f44619fbe339b9b9",
+					"secret_key_id": "a9c6980aa5b86647fb5991380ff7d066"
+				},
+				"reference": {
+					"account_id": "551066edb22e6edd29dd5ea240879ef2"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "keyset-075",
+			"comment": "Keyset: account_id set to zero",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "535250560001000100000000000000000000000000000000f6be7441ae10a119c0f47509f0731a53c22e3862a5c7ba25e6be72153f57825600010001000000000003000000012968266880e47c3ec90141506cc680302a57c1a2a91cde8a5e9ea9f27043d3318611051cdbd36cb2bf8f70a3bb3d4d39aaa85d67c657c48d5ba9dd389f232c240928cf9124414a35664d944d3991ce287c89c46fd30857df4d39e26f712bf4cd6e3d5f95cc98e5c2820954c3335bdee9b43fab6cdcbdcffaf12f8f1919dcfe3b",
+				"keys": {
+					"unlock_key": "ecf9c2fe77c2080411b6183d0629a2ace1296c0501d221508296a512e532cbfa",
+					"secret_key_id": "c22e3862a5c7ba25e6be72153f578256"
+				},
+				"reference": {
+					"account_id": "694200570fe83626552bb2ccc61b2e12"
+				}
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "keyset-076",
+			"comment": "Keyset: account_key_id set to zero",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "53525056000100018f96b23c2f0269287c4a44b996f539c7000000000000000000000000000000005ea502d7f453082a9c299b2c2ea2a91700010001000000000003000000017552d33846dee32afda4b542098a29b4011551475569609d6eec86587ea37fc897c6db507770b4a244c76d4178c8e598fe3d2d541fb8afc94f7285aa46dc5d3854c6998276bcb21cd579772e0a9f9b82d804bb6c71bd6215e96f4ffdecfdb2b8ce5cadf39a098a46eeb7b3170bfc58c54b53f841a228cefa810c6c280e8646c5",
+				"keys": {
+					"unlock_key": "fa22cded86a973dae2245a1a32eb8144b5d314737887ea4bf9f48f320de49d07",
+					"secret_key_id": "5ea502d7f453082a9c299b2c2ea2a917"
+				},
+				"reference": {
+					"account_id": "8f96b23c2f0269287c4a44b996f539c7"
+				}
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "keyset-077",
+			"comment": "Keyset: secret_key_id set to zero",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "53525056000100015fd6eb46fce605da7f29cd2665b56fc3490df165fbe5657d97054f72d43387a5000000000000000000000000000000000001000100000000000300000001195f5ab827e812bbf25adbd0c16c9de67a649ca16ec6d3adc513cc4616cf18c3c4408a1878c979720f568dd2c25b527ddce9eef50e5730b3c368b10c8e84fe453bc1a972655d7ba1caeac95b1ee470485052c61366735142d154b85f70beee0b5706faa704569fa404208e35da1b9b70d59339f6a6274b66b7212c044d50990d",
+				"keys": {
+					"unlock_key": "acd4cabdd4fcd056175b3b4318f0fb7e9fb030aadcc326c92e997833d8a67477",
+					"secret_key_id": "1728d6546e32c5806d188fa2ad368cb3"
+				},
+				"reference": {
+					"account_id": "5fd6eb46fce605da7f29cd2665b56fc3"
+				}
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "keyset-078",
+			"comment": "Keyset: kdf_params.kdf_version set to 0",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "53525056000100019d10a4536906d319219c40012472f162cdf9602fb1a5e69e9b99aba6617f1ea78388601e20fb0e60046f8cd7b6025aa00000000100000000000300000001e0cd67b1e0b733943d10434b5bd4dc902d926c1d939b453accb68e35b1a3452f1ea619ae58d27da7d8f58ca66dd99f25b9145fb2d685c4243a03ac57b0af235785da6cb18c30bc460c22360e7767bfe473581aa31c01248c7b95287e0b5ba9f69a135c1d16115cd14bc10070d584f8036a9d28a3f58481a0ac5988fdd50cf248",
+				"keys": {
+					"unlock_key": "0bf2630c49b1a8854864b39e9449f1091f2cfebaee91c8dd3bd1da2a5987327b",
+					"secret_key_id": "8388601e20fb0e60046f8cd7b6025aa0"
+				},
+				"reference": {
+					"account_id": "9d10a4536906d319219c40012472f162"
+				}
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "keyset-079",
+			"comment": "Keyset: kdf_params.kdf_version set to 2",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "53525056000100013dc0ceaa0d9c6051491e6c2fb06b820a2c77a2a9fc3c8a5233fbdf79885c7a9d241f4c50929b3a6212f37e20a69852fe000200010000000000030000000191da94f0524c558bb3d808d89ca3bafe84e472e01d1cab7de246ceed84965d9113dbd051e2043f6113fefa401789deb2a5c00b96e03398e28a416c18d7d5600c931482c20a4dba1ffa36fbae544084a6e3dfe59e8e1cc7c172030e268cda61004d8042f3fa983dfb2be0baaf535a804d4dd445170cd2bb6622f3326fd22c920d",
+				"keys": {
+					"unlock_key": "39667b004d0476bd60d3c2f14ec5d03f1923bda67032a888b3b748c487bbf90d",
+					"secret_key_id": "241f4c50929b3a6212f37e20a69852fe"
+				},
+				"reference": {
+					"account_id": "3dc0ceaa0d9c6051491e6c2fb06b820a"
+				}
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "keyset-080",
+			"comment": "Keyset: kdf_params.kdf_version set to 65535",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001c069ada5725bfd85bf218e25e6b8403d7bfc7c405b0f524e0b5b3cd85cb5e89604c42eb0ece25be348631a6de7dc4f49ffff000100000000000300000001501aecedd90877c837bce3caad2f49ffd6baec0dbde0d47f15e28c6b3165721c11e19072f18f9a6d08b38764850cb164529d133960bb08ab07c249e2e1d90ed2aa767da09014da32bfc5bac3ccd30566d881438277be254911767340b5e440a1334db10639e289754b420584da77fbbbef2629c5adc232dc039362830b76387d",
+				"keys": {
+					"unlock_key": "883685057ab56a82ac3195b2f364917453cd98b85978aa15d3702a4b41f509e4",
+					"secret_key_id": "04c42eb0ece25be348631a6de7dc4f49"
+				},
+				"reference": {
+					"account_id": "c069ada5725bfd85bf218e25e6b8403d"
+				}
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "keyset-081",
+			"comment": "Keyset: kdf_params.mem_kib set to 0",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "53525056000100018720333708dc4e3dea4f78ada98998ea7059c4f21d8bb6c6b06722ea119003a80aeb887ed6d53499d51e33608f47954200010000000000000003000000010e44f630fb1dc0d57befa4b689b588c06f447cd5da30cf960af9032b0fbaae746043d075068eca6773d735ae5286e9e28476f4b67246bcc5ff5c501e88e99ebb740f695a298d8fbeb3a3a338e09403ff06941f965ffd51801fd70f040cecc3829729fad5ecd3682a2985093986c3451d313f37df43602561f7987ec7f39a6c47",
+				"keys": {
+					"unlock_key": "ffa1ecf98071802783fb45fa28fb891e24b000555e6b5e18d1962494597d54d0",
+					"secret_key_id": "0aeb887ed6d53499d51e33608f479542"
+				},
+				"reference": {
+					"account_id": "8720333708dc4e3dea4f78ada98998ea"
+				}
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "keyset-082",
+			"comment": "Keyset: kdf_params.mem_kib set to 65535",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "53525056000100010a2f493e42f20df6aee3c31d57be2bedd28bedbced077d8d325936977d347fd1e79bf703603b6817353f9a79a28c1b2b00010000ffff0000000300000001d78f66e93be746f391f928f518e9d7512e7adb47e1df3c29b2a3ba240e7724d3608da6890c98a66e1fe7c25983bcd5021e2950d95fe4930f195c4163b4d0c859605493fddc42e9da34bf0079195a319fe2d0ef09695e7c1ed16caad9d68927dc0d310948cdda470f93ffa2992b4228fc14c9d1f1b6178c5a9282d8486dd6d087",
+				"keys": {
+					"unlock_key": "e1e7bd418cdca05ba6dc767db0cc04f6c90770e8568d0e363ae58e76fb54e833",
+					"secret_key_id": "e79bf703603b6817353f9a79a28c1b2b"
+				},
+				"reference": {
+					"account_id": "0a2f493e42f20df6aee3c31d57be2bed"
+				}
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "keyset-083",
+			"comment": "Keyset: kdf_params.mem_kib set to 1048577",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001eaae68d2889c0614ed2c28cf602f2f7aaa15814726f0398e7b21336b418b79ef9040f9a3e698db39fcf7f538879420700001001000010000000300000001d2b5ea04115757eab4df8682fc9e029f59198c93e72710b80af07e8eef89b245975eb02d9bbb5a948b4da0583cded79563e7d99fc4cc7cdd76d7d041f4a19e9061bef892b88eebd383ee6bcf3de52a103abe8f2e584fec767e72ca9ed34112ab8f4c4864ef1a9ff21d9785126edfb1db524e700eaeadb83bb7cfbc9eae46a8fe",
+				"keys": {
+					"unlock_key": "ffdad790a948b1786b9dab2ffec4b10d8c4040b7528efdb16edec381357563a4",
+					"secret_key_id": "9040f9a3e698db39fcf7f53887942070"
+				},
+				"reference": {
+					"account_id": "eaae68d2889c0614ed2c28cf602f2f7a"
+				}
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "keyset-084",
+			"comment": "Keyset: kdf_params.mem_kib set to 4294967295",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "535250560001000192534b10daa33e8e3c91ebf9bc806f4c2dd893a331b99222f0ea961621c13f94db8d1a9b08e5dde78be90dcdf50639ae0001ffffffff000000030000000197fb0a2393938b58b61ea0f6df42d3f526a88ea1b808bfc83ae2db07dd112c6ecb65c93a401b9f7c0190092ff280740dad1cfbe0bc3a928a2dac7436e00fe62e540823af6e383015837f1dfb266bc7249363f6f4beda63da004bb4c40841e9e8687fe499037af27650ac0ed49a91c24262dc3ee04f16ff1511d021f6280e89b3",
+				"keys": {
+					"unlock_key": "b2ad7006d562521bd047549a24aeb409343e90a2a518af11b399ddfe1605bd12",
+					"secret_key_id": "db8d1a9b08e5dde78be90dcdf50639ae"
+				},
+				"reference": {
+					"account_id": "92534b10daa33e8e3c91ebf9bc806f4c"
+				}
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "keyset-085",
+			"comment": "Keyset: kdf_params.iterations set to 0",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "535250560001000173830d05b6cf4c36b154a921a7f57a54e839de0bc7ffb688ac1bef0a2e795e5c11ff07bd36cad53d057af8b275668a5d0001000100000000000000000001d63f866734feb2a958d72b47b82fd6706cf5fe1032e491c062c4c101a4bc14caad87c6266b9620a7b1fb103a573d5dc238010b6570dbe40aa88835b97ec6766179081c5916bac3f803ed13b6f26323e35595f0747cd37e4731f5fe1b192871b84e15596ce12021b2561f7916dcc63f00580f260489b586326da6ff3d36b0e385",
+				"keys": {
+					"unlock_key": "dc684a7fcc158ad5856a3603ee0ee342b96d4c56b7d6c6b559d745aca2554ca0",
+					"secret_key_id": "11ff07bd36cad53d057af8b275668a5d"
+				},
+				"reference": {
+					"account_id": "73830d05b6cf4c36b154a921a7f57a54"
+				}
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "keyset-086",
+			"comment": "Keyset: kdf_params.iterations set to 2",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001ec340c5527c1d1ac2f32b68c5807f6bae42363f9e1ebff46e02d88cc80da2ec1247d54ab7681b1fd1bd461192a40d00500010001000000000002000000018cb7e0f17e61eebf7789fd70112f72e3d1378ea02f30e579b9228ab5c4201d06d78861e3f4d65c92b90fc23280286962ed5334a1ee5efdbcd80692a3ab2d82a3562e72725e930fbb4546bb5d743ec0a513e4c810718123beccccbf59764f280d9a89f6a6abc0a558c8eaed105b6b172571db2f3bc06729a6493941eb1f78e5ec",
+				"keys": {
+					"unlock_key": "137d7452d001219ec9807401714397e90dd58c829ad15c61f125cbffd9d1a796",
+					"secret_key_id": "247d54ab7681b1fd1bd461192a40d005"
+				},
+				"reference": {
+					"account_id": "ec340c5527c1d1ac2f32b68c5807f6ba"
+				}
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "keyset-087",
+			"comment": "Keyset: kdf_params.iterations set to 11",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001c3d767f141ec4d4bdf588aa5d7a6106214b05182488aced0eb2b5bc03caad7ae918dc02d90a7e34da183d6b2806eadc50001000100000000000b00000001e977773faf2c6fafd58de46e53351562de92733a780292ef5849e49d5b4c08f333cf6a7446e635ffe008cc23d7e6a54fb6a6ea7e6e8e7fc36e5e8ce77569999d012fc9c086f4de45d76664364d232fdacb0b03d8d244155e5fe96929abaafe0f62f691c75ae38bfcf9ddf142255211b9e45166ade4263f10d17a44c5ed432cdf",
+				"keys": {
+					"unlock_key": "ef3c3ddc31763a96996bbaa59f1f66c0780cd64df44dc97ef9332c4a81116848",
+					"secret_key_id": "918dc02d90a7e34da183d6b2806eadc5"
+				},
+				"reference": {
+					"account_id": "c3d767f141ec4d4bdf588aa5d7a61062"
+				}
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "keyset-088",
+			"comment": "Keyset: kdf_params.iterations set to 4294967295",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001559d5824a2f8d24c4ceb7d08b822ace03fe6ef37d00c29e49e66e956916506e4a3b998499170f7998cb86a83546ae8d7000100010000ffffffff000000019115eb8e50e0191068de5e490aa74dc3c1ca8465fdc05642359ea2e944ba99926913b8e811f8806ebcb918f60246eab876e3faa18076336caa9e1bfe7852a79828b036f78b686c3176d2911d53842cd2b9087222ad155758e65b9ca962cf416b86c3d35ad51fdd91e72e88c8c033a0a8bc3f4f1c756e76018e4090ce84f2a4e9",
+				"keys": {
+					"unlock_key": "ef81bd8c06cff71a2b1dd7b047980ca117e605748361f1065f231e67b7d6ae38",
+					"secret_key_id": "a3b998499170f7998cb86a83546ae8d7"
+				},
+				"reference": {
+					"account_id": "559d5824a2f8d24c4ceb7d08b822ace0"
+				}
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "keyset-089",
+			"comment": "Keyset: kdf_params.parallelism set to 0",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001e0029218580dde6fce957ac85dc1c1d59daee786ec4199aeb8cfc41d6d40b8859d20ed72c751d2166624d34339b113800001000100000000000300000000b5a7835daac2e51ce80c709088cdf88329af9c18cbe48d0bbf32ffe72edf4fe0d1c9f660322089c89e366491b8d623336acdc4a14611ba4cd44a5c5e174aeeac9e0ed8e190bc86d530fbf411dc9ac3bb07869e543f622b3555286c3657a7aa396028c8a42c2459c3d587a22a85cc5178db8cd14a601ba5e3c63b50973a1a845f",
+				"keys": {
+					"unlock_key": "67359f7791bf6b16c0970ad3b72e9533b4bdb68d628b152a28c82044fd60b3aa",
+					"secret_key_id": "9d20ed72c751d2166624d34339b11380"
+				},
+				"reference": {
+					"account_id": "e0029218580dde6fce957ac85dc1c1d5"
+				}
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "keyset-090",
+			"comment": "Keyset: kdf_params.parallelism set to 2",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "535250560001000102a1aa5ab9c8ab235732d367ce5f47965a17bab050c1073745743dd761722013146a521d92f99d6a6ae7ed6d32f8e9f0000100010000000000030000000205f574a4362f0cd1416c80907b161ea8067e8d8c23e349c0bcc3c918b71866c261114ac56b529561a0efbc9dba4c73e31040830d109236507c84ed5f588b37679d830a10540e03038bf3414e112c2c7ee57dc7fd70edd2864e7a93f385ee2ef80ffd73e73d175f2d4e576e38d4cc5c83bcb769846dd61fe7cf1dacecac3f7109",
+				"keys": {
+					"unlock_key": "75919e2083550a4efdffa95505236ec456167b201c5c5169ba68d4deec008464",
+					"secret_key_id": "146a521d92f99d6a6ae7ed6d32f8e9f0"
+				},
+				"reference": {
+					"account_id": "02a1aa5ab9c8ab235732d367ce5f4796"
+				}
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "keyset-091",
+			"comment": "Keyset: kdf_params.parallelism set to 4294967295",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001e87435484f5cd46afab936bdeb2739fb43b543fc3db113bd142b0556e0f32120f50d099b074c4db5d5f192017752126000010001000000000003ffffffff99fa281bc8302e6d19274472e83ab0eef1aa870598dbe64b8182849e654b163303d7db7141dd15d2c9192b72ba5b2038f7eb74077a1c63c03203175fc830de4b99138f6c912b7a1d93251c84de1c3ca096610fd490039c074c23d909b22380e9aa7780ebe9d5989f53de36a8a2585378586b058b52cf7b23c462d3b03b979325",
+				"keys": {
+					"unlock_key": "c89febc96180f6ef9cccabc3fa032e017809d1179bd86149babda8bab32765ef",
+					"secret_key_id": "f50d099b074c4db5d5f1920177521260"
+				},
+				"reference": {
+					"account_id": "e87435484f5cd46afab936bdeb2739fb"
+				}
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "keyset-092",
+			"comment": "Keyset: one bit changed in the salt of sealed_account_key",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001601f8eba3fd68b1ede7f8d9313b16a0c1d33e4d01f24fea875a6b4d134089135c4263f0c4a71d71f7baa07550ecd7e880001000100000000000300000001eaa70630bc9917ab0f55248672b0e0d94784e69d59bb23b157b08ed960d540c0916355e9d5fd638b74a2f8ae7c9f50532fea3423deae767141006315e120c59b52afb445ba42917f04ebad2fb6369e3ae90396a76a9bf8c1aa92e25a5f811a4c78e7ab56135c01b148ad8be7ffeef0f72aa4e17b487bcf099f3753bd3e3ecc97",
+				"keys": {
+					"unlock_key": "ec47105c31a00875b6d2d41b2f99d81ee8c91e409ae6c1617b2eec964b40171f",
+					"secret_key_id": "c4263f0c4a71d71f7baa07550ecd7e88"
+				},
+				"reference": {
+					"account_id": "601f8eba3fd68b1ede7f8d9313b16a0c"
+				}
+			},
+			"error": "E_COMMITMENT"
+		},
+		{
+			"id": "keyset-093",
+			"comment": "Keyset: one bit changed in the commitment of sealed_account_key",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001c725d777446b1575684db0f9c68aee534977603f08e09c7c63d494f3a7032937382e750c2dfbb47fbab4b68a72960a4800010001000000000003000000010d03c359d9b21d100662d63018277d06f013aebd3e393e3941f9b420b0a28ce6f8e316809483200cdda28f70b8b5049f7759d38cfc1405b5c4fa0520ed149cc195d5ee9d8d1a68c363cefe44b9dbf69063dfee772681ea199d2cc6f3aad20c9507ffb0cea16ed57ea7c682e9c75651b4857f038dadff1c8880ef8af77d7a1f16",
+				"keys": {
+					"unlock_key": "2427bdd812e6987e690f8941522bb4f99fc338ce8619530de049f387b3a6cb95",
+					"secret_key_id": "382e750c2dfbb47fbab4b68a72960a48"
+				},
+				"reference": {
+					"account_id": "c725d777446b1575684db0f9c68aee53"
+				}
+			},
+			"error": "E_COMMITMENT"
+		},
+		{
+			"id": "keyset-094",
+			"comment": "Keyset: one bit changed in the ciphertext of sealed_account_key",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001b511cc5c1718d3de406c04911d234f6ad9319d9b769ad63844840ed88d0bfef7760199bcede3f1cb3a537ef47fd59db50001000100000000000300000001bc02779220b2720d0518111adde64090ec379ae7f1e942f2cfc0e54b2b621640cf7c8990b393608cf88de93b397c0297feeffb5cfbfb41bb54219bff9668db3bc860d036512301ed6a2b3a2c3de4816cdc7abb3752d741b296d60709b09bcceeddea717a3356daace182e650e9a6bf76fec1f88e4071ed02bf4d831c04d3f74d",
+				"keys": {
+					"unlock_key": "e00670aea566639f9fb2cf90b585c3c469ac17649451bd03d5b88c233dd0c36e",
+					"secret_key_id": "760199bcede3f1cb3a537ef47fd59db5"
+				},
+				"reference": {
+					"account_id": "b511cc5c1718d3de406c04911d234f6a"
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "keyset-095",
+			"comment": "Keyset: one bit changed in the tag of sealed_account_key",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001b375c32ac169b0eec2def00ef3883564039e584b46b5e6ed8fab91cf1391d9eefc3801189463f8383ab602a3b770774c0001000100000000000300000001713eaa083ab8de8f451366525d4b7e59e02c168017fd9b0e838e58fb3637ebb6871a8030378359a9f08ec5fa4028f5484909ae9fbdc98931fa4d83c093e393a17d8005afe3752231b6261ee6564524a4ebc88029ae6710bdc3fcab6454a14aa5ee33bd460683fbd658eeef8327cdbc8d976563571f083a978c6d00f6bee735e5",
+				"keys": {
+					"unlock_key": "ee12a1f70022292b49e4181966857b60974a87fdfbf0f381806b7971f3f227e0",
+					"secret_key_id": "fc3801189463f8383ab602a3b770774c"
+				},
+				"reference": {
+					"account_id": "b375c32ac169b0eec2def00ef3883564"
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "keyset-096",
+			"comment": "Keyset: a wrong unlock_key",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "535250560001000117dcc5c0f2fcd4e24034a52ad6995565053a3c899e044525052d9f94cc6c33a6522d0173e7aad1b1045137d7c458ea4e00010001000000000003000000017ff4ded392933950f3bd15dc3850ac8c59044ec1363e0c48743f0766720897a57ae1212bef1c09bcf24d1004fa9e6191074bd1eadf249fc38d11d3399fb352febfc62dae4ff0884308d3cac407a692470b84b0224d363e2f68933505a56af53778e466cd151845d875154468ec39dba150219ae0bd2199dacd7e065b659dacc2",
+				"keys": {
+					"unlock_key": "f316d75c129c7e4a0ba9c22b0a96712ad3380a4ef421896de0c261c58d59305e",
+					"secret_key_id": "522d0173e7aad1b1045137d7c458ea4e"
+				},
+				"reference": {
+					"account_id": "17dcc5c0f2fcd4e24034a52ad6995565"
+				}
+			},
+			"error": "E_COMMITMENT"
+		},
+		{
+			"id": "keyset-097",
+			"comment": "Keyset: one bit changed in secret_key_id, so it names another Secret Key",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "535250560001000194241a2308c9805bd569e1622bdf36a698f6361f6d1f6f43def80bdc09eeb278de3a7b3efaf1a022157030ed0dd437050001000100000000000300000001191ac7b87f664905b96e10f56ebccceb86edb8e428e27e69a303d6a88bf7fe61af13faf7e38d7438912368f04cc706e3f8f79713edafec4067b4afc74618400bbb14f6172a9427790922280a43100d73d73c0115c556fd141efb77fba95d760884ac19591f9467fbca65bad137338877dacb9dcc15316a69693910e5fbc3eadf",
+				"keys": {
+					"unlock_key": "43c262cf72deb8fc0555601259d0bf4d275cc5930249427f3c4e8f1371fd4ed4",
+					"secret_key_id": "de3a7b3efaf1a022157030ed0dd43704"
+				},
+				"reference": {
+					"account_id": "94241a2308c9805bd569e1622bdf36a6"
+				}
+			},
+			"error": "E_SECRET_KEY"
+		},
+		{
+			"id": "keyset-098",
+			"comment": "Keyset: one bit changed in account_key_id, which is only associated data",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001d4e7fd9118137fbfddf9ef1a00c31307e276b7311dfaa979d850f64c8f6c163d860690944f286cb149d252a4907596010001000100000000000300000001218bf504def57000329e16c53cd798880d3d173a929d37ca04b3f5a6602f0086e676dfa538d96577b49551d784abe5e8fa1249705784bc02a02306140409865a2966028ec29a79db8df63325a504c41726edfd2058b8ec53809c2e9c5b0ca826ea7a346cfd3d3bd0448298683c343c44170c978fd0c209d298fa8127d6546d15",
+				"keys": {
+					"unlock_key": "4e9059aecb96db373f7de0db2f8e87f06aade3d91a680e1357aa8a1a40ffb67e",
+					"secret_key_id": "860690944f286cb149d252a490759601"
+				},
+				"reference": {
+					"account_id": "d4e7fd9118137fbfddf9ef1a00c31307"
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "keyset-099",
+			"comment": "Keyset: one bit changed in account_id, and the unlock key of the original, which shows that the field is associated data",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "535250560001000134565a3d2dc45dcba03fb2bb21698e63d2df5485a0a9185330df30ffdba4f1d67c3ce5398c11c588d6c22902a605004400010001000000000003000000018fb8e7e6d1cc176cb13bf70094ebbd5a8f24d17b4de672b1f5dc7824f84593c04acf8af673c7aef9c2efdd99c5d16e13dc84ba2b8a76e3f7a76b6b758e199907421376761a0cba636d4971a340320395298311f04bbfe4511d43b1e3026f0e87dbe86ae792b3443182fa899396f035e9c8e15282d808391859778556c2704e53",
+				"keys": {
+					"unlock_key": "9e3fd548587bf0b3e67d8034ac4c41b8dd5571f1775af30f5ffacb63222597ed",
+					"secret_key_id": "7c3ce5398c11c588d6c22902a6050044"
+				},
+				"reference": {
+					"account_id": "34565a3d2dc45dcba03fb2bb21698e62"
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "keyset-100",
+			"comment": "Keyset: one bit changed in kdf_params.mem_kib, and the unlock key of the original, which shows that the field is associated data",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "53525056000100014cd1152b2b0318547c22168e68677ad3c51a3b1dfca26114aaa7c72a8d7cd56e0d0d7e25bbf3c09c0343366ad3bb1e10000100010001000000030000000124fce9a45e729c8fcf89d5b9ab4a9b19c07a79d067006dea4257358bc9567aca84dbb4f43384a7646c92b43bf0ea59ad1aa6b104c850aad2d0e988eafa44cb9f559b48ef8528a2447e7affa3948b07fe377bf378c26ffb14265749c6e444649903b8af3c6681226a21ac13dbdf5df1f19d100019cb10597cea854f8728c8ccca",
+				"keys": {
+					"unlock_key": "3292a269f1d83114d8769f7f27476fdad50606c191bed059cc8cd3d974fe3c63",
+					"secret_key_id": "0d0d7e25bbf3c09c0343366ad3bb1e10"
+				},
+				"reference": {
+					"account_id": "4cd1152b2b0318547c22168e68677ad3"
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "keyset-101",
+			"comment": "Keyset: one bit changed in kdf_params.salt, and the unlock key of the original, which shows that the field is associated data",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001341af9915b46f52ac3f38bbb0cb3f54a6624d13ff7ba4d571b3c76c967c1688f7fc66fc0b08dea9e6ae4aa2787abdf2900010001000000000003000000019520477052e1e2dff9fe6a202c2e9443c24c487dc6364b8f2ca88ad1b3096bbdd6c8439b53381e4b44b0b39c3ba659f085b48949f3c4de82d9ccb977ee385a4d01fd7b7f461a8b02d881a11dcb56c6d8296fa7d441528ea6c6e87327fa673cf8d42a921e6bca0610232257bc4d974b8307e8586dbe85184b35442bd131b96e66",
+				"keys": {
+					"unlock_key": "292c8e22d3b9a4136cc87c95acea5f53b4030322f8a91695058b45415ca28ea6",
+					"secret_key_id": "7fc66fc0b08dea9e6ae4aa2787abdf29"
+				},
+				"reference": {
+					"account_id": "341af9915b46f52ac3f38bbb0cb3f54a"
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "keyset-102",
+			"comment": "Keyset: kdf_params.iterations changed from 3 to 4, and the unlock key of the original, which shows that the field is associated data",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001e0272513c12b4f09b93d964386b525e766452c74adebe33985a8204e0971348bffec25ef13da811859a773f95e7ea1ae000100010000000000040000000117154d5af2f7356fe12ba8e8bcc6497598d658f8f6baa05521c7804fe509472a9fd9f74a1461c5dbfe7ae2cc84d868d7a40462c7f235f351282b660089ab27a9f30ad51d57f7a07d1dbc877f4ff7ed8b52b4df55a7d828322a3d6e066a511574048ad55e5a743f33ad87c07dbe81a1d2a7fe987b01006237040e99cdcdb3e836",
+				"keys": {
+					"unlock_key": "9ff5eb104ce9e9f388325438a60d2a35a2b8e8e512df130ec58d088d24710d36",
+					"secret_key_id": "ffec25ef13da811859a773f95e7ea1ae"
+				},
+				"reference": {
+					"account_id": "e0272513c12b4f09b93d964386b525e7"
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "keyset-103",
+			"comment": "Keyset: one bit changed in account_id. The unlock key is the one that the app derives from the changed keyset, with the password `test password` and the field `secret_key`.",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "5352505600010001e44d54118899c9ca755af1424106dec13212949240589a82f3c1785a09b6ef5ae3026ee761ab6086d66a5943d6860ac800010001000000000003000000010961dc7786826e405fc50ffeee5f73a289786c751ce7c3fc2a5cceed3fc8a5c4ff6528cc5a31171a2550368c8788ca06d71c426cf20aca9328a85cf1d19ca2460dd0e6d012257f10202969d0cda61920d3f4edfbe7b19b7300b1c35d70e82f426597eb51f48b9f59244011b9db5319e2f761d3f333ff888bc2bcbf39dbd3c873",
+				"keys": {
+					"unlock_key": "d17be41615352db90a0bf73fe7b278c56ab410121cbaa1084069830abeaaf5ae",
+					"secret_key_id": "e3026ee761ab6086d66a5943d6860ac8"
+				},
+				"reference": {
+					"account_id": "e44d54118899c9ca755af1424106dec1"
+				}
+			},
+			"error": "E_COMMITMENT"
+		},
+		{
+			"id": "keyset-104",
+			"comment": "Keyset: one bit changed in kdf_params.salt. The unlock key is the one that the app derives from the changed keyset, with the password `test password` and the field `secret_key`.",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "535250560001000185d1c2af32be17e908b19a9ba84b4bab4cec28440d2a0c8ed0099c9479b157f8fe5b5baa3faf76900c3a999f37345cb800010001000000000003000000018b7f12488730db93d0f4f2fa6ca33af64f2947d2175c3836a0fe67c1e24a85d316bbd5941d2daa9944346744c9e94aa2263c9e0c8de4199a4aca3e3d4974262a693b9b3dcf3dcb49dcc8c2e70dfbe9bd8eac398ed1c2a5f658c1cc032055d6f2e748696d7a0ed2f126c941fe59e7b058d419ba69ce5bcfc4a6f7ac39934c4ac0",
+				"keys": {
+					"unlock_key": "721e30fc53ec7e7f415f5e166232228aab56963f580e413e61e3f23f988724c9",
+					"secret_key_id": "fe5b5baa3faf76900c3a999f37345cb8"
+				},
+				"reference": {
+					"account_id": "85d1c2af32be17e908b19a9ba84b4bab"
+				}
+			},
+			"error": "E_COMMITMENT"
+		},
+		{
+			"id": "keyset-105",
+			"comment": "Keyset: the reference names another account_id",
+			"section": "vault-format.md#type-1-keyset",
+			"operation": "open_object",
+			"input": {
+				"structure": "Keyset",
+				"bytes": "53525056000100014dfe0279807ee07ec6c07264bd3b776ebad47483e9df147e95cecad1dbc11e83dfe38547620bbfb553d5ad392db8b55000010001000000000003000000017e347fdcd60cbcab92bdb0e05201a851a70c22a54b60759aa57ec068e0cb1ee28bc1c7d47d5254d71c26cd999ed6a3da1ab8781cda319cc37176b69fa5b1ca1fe563b48e1bccdb59e076224e358c2de2817ff4321d0b0d4dd209a2c426ae712c4af869d6c69adc660ea995e9cb17d0567fda81d693175d3f4e834779bc895151",
+				"keys": {
+					"unlock_key": "64d354de84e53aa8820bdb74d171a69625cd87d8527d9bebdfb82b7ba4bfa742",
+					"secret_key_id": "dfe38547620bbfb553d5ad392db8b550"
+				},
+				"reference": {
+					"account_id": "10c431ed049d2fbfed11e082557b5fc5"
+				}
+			},
+			"error": "E_CONTEXT"
+		}
+	]
+}

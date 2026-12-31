@@ -1,0 +1,544 @@
+{
+	"schema": 1,
+	"format_version": 1,
+	"group": "head",
+	"cases": [
+		{
+			"id": "head-001",
+			"comment": "Head: a typical value",
+			"section": "vault-format.md#type-7-head",
+			"operation": "encode",
+			"input": {
+				"structure": "Head",
+				"value": {
+					"account_id": "d70e1a2c364f82b8c2fea992f1bd62c0",
+					"sequence": "283686952306183",
+					"keyset_hash": "2afd8a537622ca26318dfc047095e67c81bebadf91f0c227161e8579fcb9d7f2",
+					"manifest_hash": "cc3c08a2ac5cc1b56bc1fb829ad59ca3b8fe6618184ed1a371e060a1c9839b1f"
+				}
+			},
+			"output": {
+				"bytes": "5352505600010007d70e1a2c364f82b8c2fea992f1bd62c000010203040506072afd8a537622ca26318dfc047095e67c81bebadf91f0c227161e8579fcb9d7f2cc3c08a2ac5cc1b56bc1fb829ad59ca3b8fe6618184ed1a371e060a1c9839b1f461a796a7005d8f752c59efe8fb34f3effb785cf18e5470cc87db18034ba4801"
+			}
+		},
+		{
+			"id": "head-002",
+			"comment": "Head: a typical value",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "535250560001000770dd560576e0c36980c671b5377405960001020304050607e8f92e2adee689284882bc7809684b4b9eb09de124ef111a46e455502d4bd336bc34aa8f4d7e83ea4f25dd0a851fdbf00a6e227ad35403ea5d5450a0e916f883be4b90703e9d7d20d149b3d8f689ae128a97383e9666c93ef2734f61a0d54709"
+			},
+			"output": {
+				"value": {
+					"account_id": "70dd560576e0c36980c671b537740596",
+					"sequence": "283686952306183",
+					"keyset_hash": "e8f92e2adee689284882bc7809684b4b9eb09de124ef111a46e455502d4bd336",
+					"manifest_hash": "bc34aa8f4d7e83ea4f25dd0a851fdbf00a6e227ad35403ea5d5450a0e916f883"
+				}
+			}
+		},
+		{
+			"id": "head-003",
+			"comment": "Head: sequence 1",
+			"section": "vault-format.md#type-7-head",
+			"operation": "encode",
+			"input": {
+				"structure": "Head",
+				"value": {
+					"account_id": "f038624e93dee04e1fafcd5535a28c2e",
+					"sequence": "1",
+					"keyset_hash": "0be27c6a93581e7fbc5393a6fea01f782d8b0f32f326b9bb0d377a03104b7c1f",
+					"manifest_hash": "71ca2578cd96fd416e79a2f5ba6d1b37078abf32115115768e630b185847750a"
+				}
+			},
+			"output": {
+				"bytes": "5352505600010007f038624e93dee04e1fafcd5535a28c2e00000000000000010be27c6a93581e7fbc5393a6fea01f782d8b0f32f326b9bb0d377a03104b7c1f71ca2578cd96fd416e79a2f5ba6d1b37078abf32115115768e630b185847750a7319ad7e8424d2d40a6518f906f6dcfe0b2301f9993e6cfa09bb6fd0b3017142"
+			}
+		},
+		{
+			"id": "head-004",
+			"comment": "Head: sequence 1",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "535250560001000704f851e2878e7edfd0b75e14a22882c70000000000000001c780a1cf54fe7473352ea529141bf3fc914e0b2ec74dba198a64277c1cbeee9ff3241c3c58b2e75cf23a56ccabfabe888d2c8a64742abf1c227c1a1ef2ae0bd8d94848de2a058bf4e4d84c4ccc5e81da7b7d6dfdcf6346a8b1fc790670ce5b2d"
+			},
+			"output": {
+				"value": {
+					"account_id": "04f851e2878e7edfd0b75e14a22882c7",
+					"sequence": "1",
+					"keyset_hash": "c780a1cf54fe7473352ea529141bf3fc914e0b2ec74dba198a64277c1cbeee9f",
+					"manifest_hash": "f3241c3c58b2e75cf23a56ccabfabe888d2c8a64742abf1c227c1a1ef2ae0bd8"
+				}
+			}
+		},
+		{
+			"id": "head-005",
+			"comment": "Head: the greatest sequence",
+			"section": "vault-format.md#type-7-head",
+			"operation": "encode",
+			"input": {
+				"structure": "Head",
+				"value": {
+					"account_id": "4a6b30d4d2f7cd8bab146b2575273ce3",
+					"sequence": "9007199254740991",
+					"keyset_hash": "279f2b060701b78571a762d5115fd351537ae5bb83157ab1420d25bc2ff38a34",
+					"manifest_hash": "9435921f96b63ab986023b0af45b69a3d7fed581f24f3053418b8edb71fb1392"
+				}
+			},
+			"output": {
+				"bytes": "53525056000100074a6b30d4d2f7cd8bab146b2575273ce3001fffffffffffff279f2b060701b78571a762d5115fd351537ae5bb83157ab1420d25bc2ff38a349435921f96b63ab986023b0af45b69a3d7fed581f24f3053418b8edb71fb1392f38038ad39319c86afe92768c96df8114098b3672c654abde25030c9995587fa"
+			}
+		},
+		{
+			"id": "head-006",
+			"comment": "Head: the greatest sequence",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "53525056000100073cc2c55d4b0234321e8372a8a818dba3001fffffffffffffe769f6df0961fa64eedefd8842ae151ecbfdff8c39d3e918792b0e793324cfd5cd66d18c4b5c6cb9bdec3ad0c67f559155aa1efe4e5915fdac64ebed45ddc7fb2712566993859c9725c88b5c3b7a409c0e8dad9d7a659746163536adc5c662cb"
+			},
+			"output": {
+				"value": {
+					"account_id": "3cc2c55d4b0234321e8372a8a818dba3",
+					"sequence": "9007199254740991",
+					"keyset_hash": "e769f6df0961fa64eedefd8842ae151ecbfdff8c39d3e918792b0e793324cfd5",
+					"manifest_hash": "cd66d18c4b5c6cb9bdec3ad0c67f559155aa1efe4e5915fdac64ebed45ddc7fb"
+				}
+			}
+		},
+		{
+			"id": "head-007",
+			"comment": "Head: empty input",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": ""
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-008",
+			"comment": "Head: cut in the middle of magic",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "5352"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-009",
+			"comment": "Head: cut before format_version",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "53525056"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-010",
+			"comment": "Head: cut in the middle of format_version",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "5352505600"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-011",
+			"comment": "Head: cut before object_type",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "535250560001"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-012",
+			"comment": "Head: cut in the middle of object_type",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "53525056000100"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-013",
+			"comment": "Head: cut before account_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "5352505600010007"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-014",
+			"comment": "Head: cut in the middle of account_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "5352505600010007b1a56025a2829ce3"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-015",
+			"comment": "Head: cut before sequence",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "5352505600010007f4620b7062ef3a6f124e414c73645ce3"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-016",
+			"comment": "Head: cut in the middle of sequence",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "53525056000100076e48225412d741628c875f8c9fcff3c000010203"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-017",
+			"comment": "Head: cut before keyset_hash",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "5352505600010007edcdc80c95d02dd51f24eef954bff7a30001020304050607"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-018",
+			"comment": "Head: cut in the middle of keyset_hash",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "535250560001000778667406cf13ac4931ef34b2780722e70001020304050607216c7f3b99a65a76111bbfefd014c65a"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-019",
+			"comment": "Head: cut before manifest_hash",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "53525056000100071a926f6a6725ab96bb3e190e54aa6c7900010203040506076a24dbb8bb9dc4dfab7d1d6f997767ce40ee6b45e0d65e04e9cf479484e762cb"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-020",
+			"comment": "Head: cut in the middle of manifest_hash",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "53525056000100078501eaa2528168e17aaee5db2029bede0001020304050607a8ff2c7e8a6a9467f537abecd6df33b0270a33872e79ea785040e8cadf5dc0b5660b9b2f9aa2cafe42f0ebe89a50dc80"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-021",
+			"comment": "Head: cut before checksum",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "5352505600010007c7c2c2d75252cafde1d3bb8cf79b7e290001020304050607bbdf090d5f2984bbf2727db668c0abbe8dae5c3bbc0ba6a9e0313c75d17d0b678d97ff4d96e1a17800d56b5fb8b4b7f3749823abf275c226df00cd31f2b73773"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-022",
+			"comment": "Head: cut in the middle of checksum",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "5352505600010007bfbc927d1118fd39fd815357bd4b7883000102030405060781d6faf9da1836df5784c1b55f43f0bcf7339036e031ea03284247c21b91c55df36c34358887040d55263556130d747d7eb10d5d6108c72b4edc0719cdab6e2005d59d64d26a2ebb15b78b1afa1b7ab8"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-023",
+			"comment": "Head: one extra byte at the end",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "53525056000100073ca5e153d371c18646dbcd7f62bf03ae0001020304050607820378f226bf25c1fcd6dc61b0d6d7ab30819e371ab8ffff3bcf1e052a43127ec522570df0b51ad07e153f082024c4350e94a90bfd1d9056230baa0abd70b37d541bd2be784af6162ff74b8c62d7c3ca01d404e3677f8350d59b2ac75b734c3000"
+			},
+			"error": "E_TRAILING"
+		},
+		{
+			"id": "head-024",
+			"comment": "Head: magic changed to SRPW",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "5352505700010007863b52076882cc6f78f7c42a823a4c0000010203040506074b748bb921dee94fd2419264e8a53bc200fd70a82aea73af2e829aaca18afa0d90144a3c70555de48d5c7a9c853f3c33aa071cae8356a03026f719223d5575a5ea9a2f2a1e46c700b011a8bef776c56ff88458b40e34b2678475c3e588fc2643"
+			},
+			"error": "E_MAGIC"
+		},
+		{
+			"id": "head-025",
+			"comment": "Head: format_version set to 0",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "535250560000000765768207ed27f3c151731d2af2a5f63b0001020304050607ed3ee567abc82c200a2378d9524691d1f2a0487a037b4fb8050a47e31f03b7b630dbbbd723220c0eebe0dcf50a3d7128b998a24f26a68769905f31548bdb8d3e3cbf615ee75a2a5535c460e2332529a2c0fa5801ceac7e91777c59da2651fa69"
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "head-026",
+			"comment": "Head: format_version set to 2",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "535250560002000700ca43cb15fbbd1b53d2cf9947bdd858000102030405060706ac89eeed391b6a3619ac3eedd38d57ea1c7726466252468359fe5e15a9cf7a8b01b9e3be805a8e444b91a60065948b04c448e79fd121f934f763b7dfd607f685c68604ca8736b0a403341e89e49362a92fd81475c8d56e8d8e4a318f3cb815"
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "head-027",
+			"comment": "Head: format_version set to 65535",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "53525056ffff0007e4816b18d177f959a33c1a0195557e0200010203040506078316fd72d6671114f13b1aaa8c0215c77e45ac31b3635ff439e3d1951302982c386069338054856b2980cf667f78d7b0e9198d1b17a4f84194d34e42fa911b362d0964867e6ca2d1f8629a2f41498e04de21eab01a68fa2bbe5d4d284ca1e134"
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "head-028",
+			"comment": "Head: object_type set to 1",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "5352505600010001ff7d9edd3cb128707cb6875ced9c305600010203040506077ce97f73bf084ac29e02d290c820356753d425b31df5a19dba9b39ab0966b85856ec49f1ef9bfe43a6df55480619d6123d2b9b2df4697b3076216fe3c54a76ce9a9015661f77ce8117a290f70346ff948dc65a2bb1baee2d70134a3b2e979620"
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "head-029",
+			"comment": "Head: object_type set to 2",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "535250560001000283ef92a0f187231649a830527049fe650001020304050607b4c5677ac8e18fad69c111aa16170c13313c72e62c0ff240130332b0f1d0d168ca13947f875defd1399ff42653403642a2e8f9ec4fa73e9e695360dc99475a256fdfa544c962954bd0424fb823e50e465dc31af1edeadf47131ccd5b0f176dea"
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "head-030",
+			"comment": "Head: object_type set to 3",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "5352505600010003ef4b3d6b02b6cd96ae2c2a61eb2fd7ad0001020304050607a26b3b261534fad98f6cd606a38aab0bcd988cb59af3465b918a12b1d92032ae5d1fe008c27e5e3e71498eee2d6b9a42b2dc56e696a34fa6737ce4117b3ed75584234d59ee8ddefb6dc78cdee1b0bfd13c3fb017c03301697e2dcd3b3d22e73b"
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "head-031",
+			"comment": "Head: object_type set to 4",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "5352505600010004175c3586fb44946c50ea49f5d099a3370001020304050607421588b9efa0fb8ae83aaf3cf58fef5255282c31e82b1e854c05ec13d48c11f21e5a2e155db41b5216017a4f1f345cdfc6308c644c2b0e901f9cfec16a0d5714a90dc709dd7e44eb3e04c50f0ab5b49dd78798c9f9458232eafc128cc40cb40a"
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "head-032",
+			"comment": "Head: object_type set to 5",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "5352505600010005305a16d0f23bdb3464267b6af19adba3000102030405060735152a33271e5099e68600d051d49103200bfefe9a414cea520d720026350330efb0093adedd5b8014189b88ed5af0d278b24ead4395b989cf26174695f2c4f24067c71c6ee70e5d26da2942f5ee051e77e6da0f66f13c567fddcf531e3adb43"
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "head-033",
+			"comment": "Head: object_type set to 6",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "5352505600010006440bf6108711a93b506d5e5e8737f205000102030405060746efe4985d7f10b11f6de62d3d84e6968806071041bb7120914f82001c4e6acdbeba68be452a0935b7753ee7438ed1d2b5d610ac969a765227c68fc47ba1f8dac3c637d507b5a26662851b9580a88f6970377d090a1054d02f772eff2e9a1eda"
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "head-034",
+			"comment": "Head: object_type set to 8",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "5352505600010008d65b8f7f80a441f82909ed2c3e2732ef0001020304050607bd41547ed3f9201ac291daef8fbc0d39b1fc1d3b4aeb8dc8f49ad016eb05e7a8fdb00498c4db78456cf6b861d18d42ae4ba400d242785e9274f158060db50421484f70f0729438d0b59359525e642c300151763df2b439ead72ca2780ed3df24"
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "head-035",
+			"comment": "Head: object_type set to 9",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "535250560001000919b61e2f416674e3c1d97a859845db210001020304050607e72834567c2ee49f8e9f39462990400c502e65fc2b08de257c0e7235ae3c436aec39e38a592afb00162034b64b5f9037b077c36f43ee41a1959e5fb30ca4c978b15f43e339e5ff853b6035ba4c95495ad6c80c71ccc40eebffbc26b60d708572"
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "head-036",
+			"comment": "Head: object_type set to 10",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "535250560001000a9ef9879e610273c07fed50d798bbcd0e0001020304050607f62c9fe6db71747646c8c7b3f2842f950340c4c312148abe3804050c9f00d0a8c7927b3753370a74a25df4a07a87d58e3d6f79cc01071d3600120816c1f2ac9df757e4a81b8d4bdaf7285e385c222991f02e183741f609e75387233f34f89b84"
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "head-037",
+			"comment": "Head: account_id set to zero",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "53525056000100070000000000000000000000000000000000010203040506073bf5e456c4181bc3ac673405aba4dfd12daa5dee2ec79e40783934445b0f72a0a6622e16161d3e507e1609fc4e82f9bc90d6e04920e2bf2b624c4715adb8da8274bf811ccda9047b5fdc84717bd4fa36d5936002aa2acc142b11738db7439a9b"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "head-038",
+			"comment": "Head: sequence set to 0",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "5352505600010007b222a8853e4ce0d57d2ef116d8399ee20000000000000000afabea116699745ae7f50b8be33c6432a8a4c51851654f341f2b153535d5310a5b05dce18e84712c2cbfef2ed0fab3b801118d084cfb306707e4e51db218e2dbcd0fc40d78faff4201002b852201151c2f8b83f3f21e9486b264b904c2d96002"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "head-039",
+			"comment": "Head: sequence set to 9007199254740992",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "53525056000100079e5b3e944d6fc00dfc9bfcc74fd3951f0020000000000000cea23a7480a104bd05e9d2199f67ff0f31f16840dc10159d99a438f67539cda30ad5771603358046197632f5a4b932e3c6d65358e4333a81a7c34dc9f1485265afce0fc9e219d586dd5912f003c3ef23e3ec28ca5545d4f0f7d927f3196914c9"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "head-040",
+			"comment": "Head: sequence set to 18446744073709551615",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "5352505600010007409cbb29ee9ab62ba052697408e0cef9ffffffffffffffffc913b33af7a2a1d3216fc9248e1a3a86fe79a59e1ac5495b211540b712f2b9c688a12f68a52663a7d2d24d0a658c5a2e63fb0fbd514333fe2840e09f3b3c3096fbef7e30207aac540352031064242d1bed22e54ca9195a74ee37c87086e5dd49"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "head-041",
+			"comment": "Head: one bit changed in account_id, without a new checksum",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "535250560001000733045e180f8af144110501d8284144a70001020304050607f66554d67d0ecd692d50bc914ae06c7402b27e95bd7cfbe6aa8b41e0e486c943e714fd1481d86e5f65066674abb9b1efc46da68f8aa35f41bfba7bae7648235d365bda14e42ac8aa8faec3e6e13535470cb6a4e1727e1f9ae4aa8c333f43781f"
+			},
+			"error": "E_CHECKSUM"
+		},
+		{
+			"id": "head-042",
+			"comment": "Head: one bit changed in sequence, without a new checksum",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "5352505600010007df3b16576a48f5f46404669ced410105000102030405060635dc3193bd9dd7a8c0cc7ae8cb848594a44bbb55853f47067d9bb85ccc60ff2c67af2a21db84b975316d1996b7a93ff2780da59d17ae0f6743f244f2a4d1da239ecb87b96a2e56d1f70a21e03ac579ba9bcd266617ca600e2e221ba97845f330"
+			},
+			"error": "E_CHECKSUM"
+		},
+		{
+			"id": "head-043",
+			"comment": "Head: one bit changed in keyset_hash, without a new checksum",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "53525056000100070604c5db698a9e09b292fda2311dc2080001020304050607d1eaa9ae30117134d52479d1f27aa8cb09441fa64df7ab53c367113f76c3fc4941a456524692c939235990e5b709cd6a67be799019cd353e1bc57eb163cbacfb5c044c60c5d6cd2d67b37f39afb04aadaae74882abbc07ba608efc6270adc661"
+			},
+			"error": "E_CHECKSUM"
+		},
+		{
+			"id": "head-044",
+			"comment": "Head: one bit changed in manifest_hash, without a new checksum",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "5352505600010007e9e4ddd7bcc26569d11e80c29e6edb06000102030405060783ea5e458ae05a88995876b08b5d95db939dcda87b96067337ca936501eb90884dabea84e31c52312da6c9a33c55705a7f55b2fedd84ed1e100e9d6d424af07e37269ef84b3058ea1c943f4faf66942bb8263f7af12c268fe68f55ad6ec784a6"
+			},
+			"error": "E_CHECKSUM"
+		},
+		{
+			"id": "head-045",
+			"comment": "Head: one bit changed in checksum, without a new checksum",
+			"section": "vault-format.md#type-7-head",
+			"operation": "decode",
+			"input": {
+				"structure": "Head",
+				"bytes": "53525056000100073e37a5cf1277d3d7a1073f9d8eb00542000102030405060757f2776898b1bcc8e24ae43d993420732157b5b14a10d953927ec3d1e5a029681645cf3a221b436b86b44f841cf2daf35d27d3f4c978812c25eba5080fd3f41dd48c88f830aec7196cffa581115ba99f837c72036e7ffade9787f312d9f760e9"
+			},
+			"error": "E_CHECKSUM"
+		}
+	]
+}

@@ -1,0 +1,928 @@
+{
+	"schema": 1,
+	"format_version": 1,
+	"group": "device-key",
+	"cases": [
+		{
+			"id": "device-key-001",
+			"comment": "DeviceKey: a typical value",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "seal_object",
+			"input": {
+				"structure": "DeviceKey",
+				"value": {
+					"account_id": "598263adccf6d58872ed30cf2c1df64e",
+					"device_id": "b8d4a0f34150011b46d915dcd4d22919767ee8fad803966afc5bbd3e8a28af6b",
+					"signing_public_key": "c835c4617abd63f19ee6b66ee395e3beb026d16c6490a1604f2de99390919a5e",
+					"agreement_public_key": "68a8deb17d1231ac69a7da76652d6190f947080da9df2f87a71100255a40652d",
+					"account_key_id": "74ef5b16a0584bf579dcf24d8c68eb59",
+					"signing_seed": "ae202593272008f4892d82bf88a15faa186fae92cd4c23b6ee9c6744937ff755",
+					"agreement_private_key": "8271096a2c9f5844441273ab118740abcaf844c5301a3ff06861a9f026e3ed2d"
+				},
+				"keys": {
+					"account_key": "21d610b9cd48b1affd4eea362b9f841caf1e01881cad110782c724c1b161384e",
+					"account_key_id": "74ef5b16a0584bf579dcf24d8c68eb59"
+				},
+				"seal_salts": [
+					"eb20de808f64d8cfd13fb197d2513773d06437b51bd33c99adc793c766d16bcd"
+				]
+			},
+			"output": {
+				"bytes": "5352505600010004598263adccf6d58872ed30cf2c1df64eb8d4a0f34150011b46d915dcd4d22919767ee8fad803966afc5bbd3e8a28af6bc835c4617abd63f19ee6b66ee395e3beb026d16c6490a1604f2de99390919a5e68a8deb17d1231ac69a7da76652d6190f947080da9df2f87a71100255a40652d74ef5b16a0584bf579dcf24d8c68eb59eb20de808f64d8cfd13fb197d2513773d06437b51bd33c99adc793c766d16bcddb2be30d32966321ecdaaa6352494ee9e5745c1e3ea9ce5fd46f5c5c7b0353527547bad6c135941a20d999a83648fb2491b28720402c296ef1c066b4f8f8088ed6b8f8d4e1ddfb0d01b0f7c2ff4666063bc20263f96b7ffbdd3a1fd40beca6592013e557981543613351a3e86c41f9d7",
+				"sha256": "49ef4a8d0e1ebcb78bdd78756d6342ddda1334dcb8160b0290ca556ff4bc5d24"
+			}
+		},
+		{
+			"id": "device-key-002",
+			"comment": "DeviceKey: a typical value",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "53525056000100047834efd24a305e66dbda11c2a0c015e70f1cea3de67be24b5017d1f495291bb3e603e0fea6bd7628450e9493e6cf8a7feff2c836819d7c7fcc5a3b9f8437a53ccb94dfcbf7cdb5c346e69a2400ce18aa522e1d1165604fc36a60dc76878614651b9074e5db8e0c4200dcbc70f14b934234787e82e52dc394ded0fd383564499a76b8ef53cdd989f5937a732d7f3fb176d158622fb4eb88b1873d6d11110793e0b02fbd872deafea9d653cf3d264420b531ddffbaf3c0fd12d5295bd0977423eb39b75398d31dec551336b62044225e1ddcd20bcb4850ab1e036d2242deaa9c469c841fd97702a2a5c2807c078140c060eab35583ee125cd69c9521f4391655082695f5a5789ebdd9f2e9a80830db4e84",
+				"keys": {
+					"account_key": "53e73b9daa3015d8c682955d7340518a2fa99ac5439b6cbd7f6e1a50f2d660c2",
+					"account_key_id": "34787e82e52dc394ded0fd383564499a"
+				},
+				"reference": {
+					"account_id": "7834efd24a305e66dbda11c2a0c015e7"
+				}
+			},
+			"output": {
+				"value": {
+					"account_id": "7834efd24a305e66dbda11c2a0c015e7",
+					"device_id": "0f1cea3de67be24b5017d1f495291bb3e603e0fea6bd7628450e9493e6cf8a7f",
+					"signing_public_key": "eff2c836819d7c7fcc5a3b9f8437a53ccb94dfcbf7cdb5c346e69a2400ce18aa",
+					"agreement_public_key": "522e1d1165604fc36a60dc76878614651b9074e5db8e0c4200dcbc70f14b9342",
+					"account_key_id": "34787e82e52dc394ded0fd383564499a",
+					"signing_seed": "cc3aaf83a6db5ecd6214dcfe6aa282de2ef2b952b8c67cc2434a993c683812d7",
+					"agreement_private_key": "b9ae82465a5d19746b74adaf9ff70c9d11043fae761ad930238fd81c21992635"
+				}
+			}
+		},
+		{
+			"id": "device-key-003",
+			"comment": "DeviceKey: empty input",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "",
+				"keys": {
+					"account_key": "8c7285aa417bd9bc1bd51b9e7cb35186bb3b247f4ee0c1e93117137a51116c70",
+					"account_key_id": "4c79f0d41167d6824df50f27ddb0b476"
+				},
+				"reference": {
+					"account_id": "da898a25804978e58dc30033133672c2"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "device-key-004",
+			"comment": "DeviceKey: cut in the middle of magic",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "5352",
+				"keys": {
+					"account_key": "5d4b04f55465a6eac8bf925adbee492d418fb37c9bd8acd270225c270c0035bf",
+					"account_key_id": "0d8923b13ba0caa4766bd98fbb36282d"
+				},
+				"reference": {
+					"account_id": "ce656ab003a9ad7cea70d60de704ebcc"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "device-key-005",
+			"comment": "DeviceKey: cut before format_version",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "53525056",
+				"keys": {
+					"account_key": "b357fed2b463f75ed47c66a475f2356cb18390fa8bf7609e7ec304b7b926e684",
+					"account_key_id": "059fa2a2902c53e93671e79ae6a26d71"
+				},
+				"reference": {
+					"account_id": "2eaffec76f548d7e8f842dd95bc1acb5"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "device-key-006",
+			"comment": "DeviceKey: cut in the middle of format_version",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "5352505600",
+				"keys": {
+					"account_key": "eec7ca83c49a86ea69ddc51d1d7526432f60215d441bebe92cb7b3815ed039b8",
+					"account_key_id": "345276d53854fd8076e5ee8436775475"
+				},
+				"reference": {
+					"account_id": "c90b6339c19d92943d6952002ff0f1bb"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "device-key-007",
+			"comment": "DeviceKey: cut before object_type",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "535250560001",
+				"keys": {
+					"account_key": "6a5606f0e5bf1e847ccc53cda852253be4e038af782320bf9063d77b56c51713",
+					"account_key_id": "59a34c4a825cf104506db352cbdbd476"
+				},
+				"reference": {
+					"account_id": "b226777fd09f4be89404b45c96b5ea76"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "device-key-008",
+			"comment": "DeviceKey: cut in the middle of object_type",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "53525056000100",
+				"keys": {
+					"account_key": "4f5950645594ac0078c5c012a286c969ed46585a7d5b2999bdf1b0fd8c9d166d",
+					"account_key_id": "424de8365704547672d66a5e120b3a77"
+				},
+				"reference": {
+					"account_id": "30ba52d8f7c2a23da8ea91efbf8002c5"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "device-key-009",
+			"comment": "DeviceKey: cut before account_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "5352505600010004",
+				"keys": {
+					"account_key": "804260fd599429be84ea1ce9347c84384c7b00c6fd741b515dde16dc1282a545",
+					"account_key_id": "5c920abdb12ab318d87c45b40806b722"
+				},
+				"reference": {
+					"account_id": "2eb1416952147747f108c5fb0a2b26e6"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "device-key-010",
+			"comment": "DeviceKey: cut in the middle of account_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "5352505600010004beb249625b500d9a",
+				"keys": {
+					"account_key": "a6a331eacc5b9a06789f5c07fad4a7d49c7035bc4d797491549f7b0fe61bad35",
+					"account_key_id": "699fe5b8fd6f7f5860946100c55db53f"
+				},
+				"reference": {
+					"account_id": "beb249625b500d9aaf53e20827bd40bb"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "device-key-011",
+			"comment": "DeviceKey: cut before device_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "5352505600010004c951aa2dcbd123ba085ecd3e335475b8",
+				"keys": {
+					"account_key": "bd1158e3e56596226118f9e76601290c185807b61088321912f3e968fb9a194b",
+					"account_key_id": "c2aae44af2449858c125e55c2978fdb5"
+				},
+				"reference": {
+					"account_id": "c951aa2dcbd123ba085ecd3e335475b8"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "device-key-012",
+			"comment": "DeviceKey: cut in the middle of device_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "535250560001000456da92eec84ff88e4f0764ac4bb04ec5ff1889c722599c72af61e0a83e9af7cc",
+				"keys": {
+					"account_key": "ffd56392d15eabc34bc9c1efd53aa2640a519ca3de85bda3bb37b0aeabea4c61",
+					"account_key_id": "33a2aed7dd2b1bcfe77f50e307cc4410"
+				},
+				"reference": {
+					"account_id": "56da92eec84ff88e4f0764ac4bb04ec5"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "device-key-013",
+			"comment": "DeviceKey: cut before signing_public_key",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "5352505600010004c55718a33bf446635f4cd3c21ba31ed635d1edda8acf1718d662aa0b52374e5f20550915a6395d2ba343fcdeda739425",
+				"keys": {
+					"account_key": "dd9f0cff44354368e76e018ca3f8388819213f65f4d1d71ac5c56e6d84fe08d3",
+					"account_key_id": "dd264010c964bd404f917073eff02bd3"
+				},
+				"reference": {
+					"account_id": "c55718a33bf446635f4cd3c21ba31ed6"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "device-key-014",
+			"comment": "DeviceKey: cut in the middle of signing_public_key",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "5352505600010004d884550cc3d2c9c36021df3a7acbd41902a7edf05ad00b730eddba37a041580850e473fb9ee6775e3d2f7b3d81d4581223882427f64b641f22f82867db7029d6",
+				"keys": {
+					"account_key": "31a1d8383759658028ef7a93f798f0390ff1a66fcf97fce870f19346346bb23e",
+					"account_key_id": "438080a8e2b540196487c4059823ede0"
+				},
+				"reference": {
+					"account_id": "d884550cc3d2c9c36021df3a7acbd419"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "device-key-015",
+			"comment": "DeviceKey: cut before agreement_public_key",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "53525056000100040b5d0821a25c7490129db71387878532600fe18e38e2b86c916f0cbf793c78881c217be16ac25d4248413db9dbc3af1d6ff01f4cdb7b4fb16e1af7bf5cc2d8a55a891ab481ecceb0bab924bc4cd34fbc",
+				"keys": {
+					"account_key": "c4eb903fdb8c1f38a9cbc1082a53c7dd642c363cccd553d1a101e8f4aa192000",
+					"account_key_id": "4e0c78bc4665039d2bce61c40acf0fd6"
+				},
+				"reference": {
+					"account_id": "0b5d0821a25c7490129db71387878532"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "device-key-016",
+			"comment": "DeviceKey: cut in the middle of agreement_public_key",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "5352505600010004124704b329a15bf6a47c3cf3de791abbf92bf81c0a52b18b22235d2636f54ddc04288767ae7a96daaa4ac2f0ee70c9bdce44c3397368901502ff4dac133d22a757f4769bc14cd6e6cbf5e2ab2555445ffe3538ff2cd40a505130c060925b4487",
+				"keys": {
+					"account_key": "6891dac463ec959a109f4388e7508c12255161535a927f4077d240d325dcc052",
+					"account_key_id": "8b3df21b72f9d6672c01ba6e8877599d"
+				},
+				"reference": {
+					"account_id": "124704b329a15bf6a47c3cf3de791abb"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "device-key-017",
+			"comment": "DeviceKey: cut before account_key_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "535250560001000438f75372e3c8fd3b388724d0dd49c0cc67cd60feb57215829d739e7e8119067d2ec2d71be1b3feedebb26cff21b1c03ece884bed1f6d12f3c7a210afdc5ad4a959c505ffc0abce7ce2cbf01eca979d47d1aef6d51690c7057fad8691d57ad442b86126a28d1d8d1e110ef34d0850241f",
+				"keys": {
+					"account_key": "2e4cbb4d561d085c661944eba95fe19bdb3754df295c53a8f14a834236c20fc7",
+					"account_key_id": "5d7ad4e36fc4b5b02f1030242d5e8edb"
+				},
+				"reference": {
+					"account_id": "38f75372e3c8fd3b388724d0dd49c0cc"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "device-key-018",
+			"comment": "DeviceKey: cut in the middle of account_key_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "5352505600010004b5c6702d63cd596be55334189a7c5be930330ad57139d17e29ef288e6068969d990e63d51de0ffdb26367be0c82b1f8f516e3ef7e66797483065f0f4bca3ff165aac18ceb2a7342280cf5741179827e7695a7e6722a3d579f9bf3cad3bd8c5acd9e335b9fca1779bcd842282584fe00cf2fe8cb1bfa46967",
+				"keys": {
+					"account_key": "2ca90377058bfccff469fb1e0b530293eb4da96059c68164eb4d3547db0c9a68",
+					"account_key_id": "f2fe8cb1bfa469671621739d6a2de5c2"
+				},
+				"reference": {
+					"account_id": "b5c6702d63cd596be55334189a7c5be9"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "device-key-019",
+			"comment": "DeviceKey: cut before sealed_private_keys",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "5352505600010004c00445cb9908baba4b394532bf9dc1b52b0de8ca44fa683981e00789fbc181a48d2c8f0ae9b9cb433d04c9f5e5e62c3694f5476aec66193c648726601eae752496c1a2bcfbae88286d872171a8df3d8c2ea7a644d3a9f5eca64459ae0c07147965816376deb24c4cdb2bf07a45a5364449fb8aa9f51a509e7db30e273649845c",
+				"keys": {
+					"account_key": "d24a262c6b221564ba44e3c577f9e4018a0957beb0cb96b715b547f465c3de61",
+					"account_key_id": "49fb8aa9f51a509e7db30e273649845c"
+				},
+				"reference": {
+					"account_id": "c00445cb9908baba4b394532bf9dc1b5"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "device-key-020",
+			"comment": "DeviceKey: cut in the middle of sealed_private_keys",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "5352505600010004dfe9ac4364bea685cf12dcac596642172345527a944be18a7d385c3541a25f6b7c48afa298a6eb2666bd48e637344135ac383a93a1397e0f2bbea304f66740ed7626108e5c57ea50b6c98270208b351c288b6fd3e6a94642d3062d36bc60d12f0d812661bd10b661bfa7b36dafe9057630bd2fbd62a7b6569874b89ccb09372bf69da25e797afced2563d56f81b35f5b1f2cc4dfb976c01a2f74fee14d70899d75e0e31e9284c573e43ed29b0ce9fd33aa8bd9ceb3a65bd08b931f15887cf6ce418a1e19cca93de4",
+				"keys": {
+					"account_key": "ca356240a3d84443e2d75f174c556aa370a6fe246c12f3227ccf6118155c36c4",
+					"account_key_id": "30bd2fbd62a7b6569874b89ccb09372b"
+				},
+				"reference": {
+					"account_id": "dfe9ac4364bea685cf12dcac59664217"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "device-key-021",
+			"comment": "DeviceKey: one extra byte at the end",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "5352505600010004ba097e726fd7982b9f9a1729af95738282c7ba3fc777dfa4fb048bcd073dab85c6b47f8b4e36544cb5564988449a27b2c9d0d3a297af4566066bb8726709d2a3dabc34b1eb99c0657642846785eea5fe9d88349fd6a772090ac6d5e15328ae352fa0cd9000576b1db997bb6e31ca18746334d16608942bd4d65818ca1ae9a99814967cd5e78be6549e1bf8e4557b8495ed42530d98a589c2ac599d8756186cc1e08c3f326350052f291651838ea8230bb7a48ac16ddae9583fe358416c344ffb5582de3c967998e1670d0db60283289c58cb6087408155f4c6d5b12603cc6c4107844be33916133bcdafced9e32c1e6bacb2d2065b683af1c5d2102ed3aa6f527d22cdd351bcf576d1e2c1336943443500",
+				"keys": {
+					"account_key": "b58ae54bc31bd4c1bed82e1dcd009ef22d0d3098b77b15313daf3ebc74cfd86c",
+					"account_key_id": "6334d16608942bd4d65818ca1ae9a998"
+				},
+				"reference": {
+					"account_id": "ba097e726fd7982b9f9a1729af957382"
+				}
+			},
+			"error": "E_TRAILING"
+		},
+		{
+			"id": "device-key-022",
+			"comment": "DeviceKey: magic changed to SRPW",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "53525057000100041a2b943abe8a72cb14cd7a0144bcd4974848be18496d598dd14628b8648aa54b31576a6af7f87e4f123fb5e7f13878fc047ac05af584b066613ba5ff5783c1f246cd0eb26f8c5b1496bfb672989109c636dc07fe78b845630b006017610c68ccc953fb8898592f0e1b290e6207fbb64e6b7a93e92513e0391fe3915fb50c187abe6b792462e129962f0fba36d6562bb477a05d30e1fdde89c662c57d44451ecb6a182189ed51a4819da2c6e1a32fbc4618381b0b7b531e14dcc837a288e53d3ba4139eba7a402720959a93174bff0333a33f4bd330c514c4e964f72b7e92f67e08b76dc1955d64a6c1d2cee84e3154e03bb48786b3e8cb108e209dbcab4549fbd9f14e14dcbc062d08c0f956b0f56418",
+				"keys": {
+					"account_key": "93576af86bc7ff716a147da75ad02a1b3718751cb04a290e42b995dcb791cdb2",
+					"account_key_id": "6b7a93e92513e0391fe3915fb50c187a"
+				},
+				"reference": {
+					"account_id": "1a2b943abe8a72cb14cd7a0144bcd497"
+				}
+			},
+			"error": "E_MAGIC"
+		},
+		{
+			"id": "device-key-023",
+			"comment": "DeviceKey: format_version set to 0",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "53525056000000043c4da0822b2a446feb81d668b82e0dd9e73d9aca95c7ad22777f0c01e2c899172190b5633be2840fe35d971d6a3a8bd12a07ed60d46411c589ad8e3e07fd4d3c840e816f33714d8eca675c30f281547aef0a96ac5bbe7a1c1f4ee28fbb8172e26c4126ebf6b1f2fdd33c688ec4bd4602bbc68903ab39f2a5a3f6420ce93cb869b157b9d9780f82225f0534b89f74a9f205069ca5b48f46058fd02d53c843133004a84ba470d8f14bc8e05001e43d344768a9a2941d532a3b6985bf5a32a137246abf2a8eac650860c01e841c438e645721b05cdc091431179288af05a3c348469032cecbde404248152cd87d047c9345f72b9f49475a4396c08a78cb8e68949c4648d85be2b0b2b69aeb13947a2be350",
+				"keys": {
+					"account_key": "51ae0636a3a65ff64f76eedd295d810c8ac24630705c77c540a518d1a4fa6d71",
+					"account_key_id": "bbc68903ab39f2a5a3f6420ce93cb869"
+				},
+				"reference": {
+					"account_id": "3c4da0822b2a446feb81d668b82e0dd9"
+				}
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "device-key-024",
+			"comment": "DeviceKey: format_version set to 2",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "535250560002000479743665e599cc8d15527aa8d98365d1b80dca31932fb9467f09731e3cab485d9257881a23b05524b6020761edbcf50f0a4a18e809f8fec1d6d6397efba691880e77b94cb5d82e3061b75ea8c66a340a80cc5098de64ee51626bdf11e83941ec0c919ca8ecff14170015938169db30590db67de16a31f033871c7283de9c41c2522291311c1951f0f2c6d5641297f632986bbc38f260d8367d498e8d619af43bb75f3415f7329e8bd9e19abe001786cf264f7aeca01bb05719b877f02e2edbcf89e6e79ae56e3bf23063e9b37a6fbf22e3343ae979485907b8d31ed523f1aae8f39af92e85bf3ef84ce71b4cc3bd8c9a553013a8945056dc13bd21752f8c75684b1d50da534e788a5d3b2f7c46260f88",
+				"keys": {
+					"account_key": "84e571df41e34407fc8b0e1a4fdd1585e93a4110e71378f452f03176c939822e",
+					"account_key_id": "0db67de16a31f033871c7283de9c41c2"
+				},
+				"reference": {
+					"account_id": "79743665e599cc8d15527aa8d98365d1"
+				}
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "device-key-025",
+			"comment": "DeviceKey: format_version set to 65535",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "53525056ffff000461b4abca23c8ea744f8031a4ef2ba9627db348266a43fc4bd83dbe429bb4f43590d8e0a87a57107a4121636e0bba6286d643add99efc6f9f225be773ba950f080c40a0929707f5d7e9a4f04ef6b9e290d11fa923692fd4f1adf08c7f049f409dc127b6f0d9da0f600d96b2a4ce89aa1a60bbee007c02293495ab46d94cf71df3a01f4f34e00752886bc7279fd6bf1b7a21988c794e292fd959d496326c37b4180c0e1efa4596f041c0d563b227ae7c29499ae536197027df21944998a9e9989c2b4aedcfbf3d8658f9635dee38607a157084f7e76b4da3cbdca1ce4d509a38d05abb608197935b31fd16283327a0b76bab7f95beee75754ed7c9a7e370bd74f4ec58d189d741dd97f80b199962c10f3c",
+				"keys": {
+					"account_key": "14f535a44f89dde6e593a14454cee155b604f72c01191b0c43b3f66815239636",
+					"account_key_id": "60bbee007c02293495ab46d94cf71df3"
+				},
+				"reference": {
+					"account_id": "61b4abca23c8ea744f8031a4ef2ba962"
+				}
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "device-key-026",
+			"comment": "DeviceKey: object_type set to 1",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "53525056000100015c13565b3dedc41062648281ef2b473356cdc2fea1fc33575ba4657482c0372eba07827c642e2fc5cc0c5dabd7048cd9c1ca678bb080e5bc484bcccbb69cee261d6ec79f1687cdfb22c04b68c3a70f92cbaa5ec3c33e6094e77fdef7578032bd402fe9b59445159300ea1f998089e45ccda798e9055b6a464326e0dac5e066e7c27ea16561eace073448a68a08af973564b9a194a933192ab2344600072f2be9270460fb3c7eda6d96812983a61e664570673159726b7d318d82eabb2e1d3db443c8c0c2d96b67aa2ab58a6becc9901407cfbc49e23af21e0b601ec80523daafc6fb90007aad5b76813982d202608a57a251be8dd90e09d4e5196ae1f35d6c0ab64d98d55348a223aa86c3d818be36cd",
+				"keys": {
+					"account_key": "d81e717f190d6d59d8596c96603d5a573ea58794445b84e238a36961064d53df",
+					"account_key_id": "cda798e9055b6a464326e0dac5e066e7"
+				},
+				"reference": {
+					"account_id": "5c13565b3dedc41062648281ef2b4733"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "device-key-027",
+			"comment": "DeviceKey: object_type set to 2",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "53525056000100026c8d1d5d93c9617076589f8796fc5bbf0f80bb28233353dceda6e0b58d6388611e067aaa20e13c067dd286f107563e2c831aab0b28fd604b68562fb76bb4091385f1939ce4a26fa026973bfa6e02bf789ae74e80f5af09b6aa4ada274ef0c222332fd5a09a37f474c9cf312e7505d107588a26d0bfd1eb15bcbd73de883d38492e8518e3c24359e43f2fcf2a929da190e84f8545d2ae840119a49e32a9f990d183dec32367b4ba7edfda72f7dfd2ea171133beaad1ce212204726466f0f3e4ae842b19d489512f9924b61ee679d30ceee9a4ddfca5ef8db28f9103858366405b1cd79aa34979092fc172e6e96627c2bac6a59d32307f8cd995df41780fb8eed878da1a18b1ba75a4dd9a1120dc3615d0",
+				"keys": {
+					"account_key": "32a3326dc6e8b780525bba3bcc233e4e6a5917653c99992e93fa9610a51118dc",
+					"account_key_id": "588a26d0bfd1eb15bcbd73de883d3849"
+				},
+				"reference": {
+					"account_id": "6c8d1d5d93c9617076589f8796fc5bbf"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "device-key-028",
+			"comment": "DeviceKey: object_type set to 3",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "5352505600010003b4f0ca0a3668957c51952f4818acba71b96c82fd7ccd9e70578e84df51b130fcdd59979fd73b3677c11316bbfaccf800f610b9a002d74d3c2c756151f08beb0928159018437a731f6abd3b8210dcbbd632c443b446a88803829509c0ab55e1487c2e2fb84363a00bb57fab85ccc7f824ca0548ea594ba3cf4572ae9a18edf4d5756ae8d379f68dcfe703e53509ccfd02c8f0deae0d9edc2582c1ed903b7af17f40b1dd84b855fb4fa3c218128c8038248be9739c4f6b77eb3193722b2a73c57a1a5a90a7d56cbf6f0a0f248d797070f8bab20a8472c9e11bc21c9ae3f6f38ff546f73ea81f4ecd56158e56db4e626cf025d3e323ea09afc08ea1923d0fe06c89fcc94e2c5e7affee5d5f2c993496a4c7",
+				"keys": {
+					"account_key": "f3f229b6b7078ff484a2d6f7f299d449af4080c9c46001182e1c89b423b5484f",
+					"account_key_id": "ca0548ea594ba3cf4572ae9a18edf4d5"
+				},
+				"reference": {
+					"account_id": "b4f0ca0a3668957c51952f4818acba71"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "device-key-029",
+			"comment": "DeviceKey: object_type set to 5",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "535250560001000565ea39fa04976570adfa49e2428d9877d2ffc1f6dfacbc8d8834240adf0028877bad0d82520b771727d46961d99a61ab10c2dad1e8825ded020f417b6a1fe3c5bf60e7708e19eff57ad32af830db6e8eb0adf518c13aeef15ea3f289a0e8c7e276e27a72a6b6121dd8afc08a68a26112d2af9f99b29adfb8ae61acd1fc5292e0391b74e00ce31d388739a2f86a78e074a14d1a40d4425c1ca3679c158d27f5f0655ed580f6d70485fbae9e3ee33ebe74f2fcbf42ff805cdad1d04ff14ccc2719c9c3146278a81efa8fa7afd1cfc3b3de5dc425f1edb9cf59696c17113e3b268017a00214372c26d05d8e060c4ff3b0be4981d97320940ace71e2961f0d57f69b6ec5f13c1158adf6823798211df7ba36",
+				"keys": {
+					"account_key": "9e4c6c03694ae2d54d0f0558a509a63712ac2ae31093f67a69fb99182d59b857",
+					"account_key_id": "d2af9f99b29adfb8ae61acd1fc5292e0"
+				},
+				"reference": {
+					"account_id": "65ea39fa04976570adfa49e2428d9877"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "device-key-030",
+			"comment": "DeviceKey: object_type set to 6",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "5352505600010006ace6ab9bc4be0448ba85d13ef6e69469893edce7e61815f193698d6df3cd752c3ca3a991886b8accd712bf6503f5202d82e359e07adbe321fd3a6d554479624a410e87cbf298444f3ea1e17c4282e85ebd6bb025b1f3aa79e3ca61767d678292b650f768b6905b9c53945e003c1a283f13e3724107cfca75251184ef337993d3e527fdd11bab003c1ae11ad66506258d31239a8de66da357b2c406ac023834e0ab43e4182d49cde0e9b1d98a2071cc60e9e467b1ec0e6fa35407e70006b203fd49ebe0dfcbc3bcd7f143979faac2e16d21076397b2af7fbed9b0aac1177eabcb5d30b6c605cba6c17495a94f144dce2d50a37c71bf562fe46ced50eb8e621d656ff90862bdd6120da43e763ef5426bc5",
+				"keys": {
+					"account_key": "97c21563a71a0316de47293e161458762e7bb087fbee336e3d0206dd1ddd5b96",
+					"account_key_id": "13e3724107cfca75251184ef337993d3"
+				},
+				"reference": {
+					"account_id": "ace6ab9bc4be0448ba85d13ef6e69469"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "device-key-031",
+			"comment": "DeviceKey: object_type set to 7",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "5352505600010007613b552054bb4946ba806421793b18cd7bac42a7e0b448f342d08849f48debad6dc5b2ab6c0546bcc06ab4bf3ac61a4112a613497160369cab831529e4d7e323260b54deac08d62bb51081c47cbfe3251e06e856eb577441bda9bf815c15d323a5d39656d8a248332b6b309df750f45989aca9bb2d5f2be1f63c46a27ec1220e7168c83ab764fa0aa6e57b1fb1dfd3480bac27c36247ee491d26a3da62c0cc31b8683e8289b52d2f774c53d80ce494f0c0d769a92c0dfcfa6751f0bf70d50bbe62d8118039471636f55609870e89d17f316346d96dac975a88bea18f9b4efbe83033401b015a2864e9383a138edef1034ad715ef017aa97da21c8ff2b143faaf3de5eed0c40302407b82e644971be29d",
+				"keys": {
+					"account_key": "109ec88f02cabae37862d8617f682483cfcfcabced66e626e01e35b91ff14479",
+					"account_key_id": "89aca9bb2d5f2be1f63c46a27ec1220e"
+				},
+				"reference": {
+					"account_id": "613b552054bb4946ba806421793b18cd"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "device-key-032",
+			"comment": "DeviceKey: object_type set to 8",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "53525056000100089d5a8072a48dd08790e16a97d5688827241d5545d64aba4e4a354265675877c9f4b088faf464a85837277044fbad767f256c844434fa2a4053cf9d0e770107aaa9b39b32a8710ae99b9ef1764f2558957a1c115d7ce523302eba1a8f0de8c9225db62843665591255c3e6a8b5c76b315ec2895c61e1f528bd2c7c0d85eaab059cc487179ff07ee4f7a458419da668289844e11dd40c438c862acd56fa9e73258fbd218612d8b984c162afe07f8c79206be9ded6e5c9d6538bbdf02486b67c0aa7b7cadad5e88606836d60fe9fddbe6f2816bf218e67cc8a834aa027aa502acea331d0f4e880141ec7aecefa2ee872c25469f0466f58d7e6a7e77e682a093d2fa8bc0b83948abc984d31391a5b88c93ac",
+				"keys": {
+					"account_key": "2a9d04797b70b3923fc3c5bc2678fec5b2975ee633ff2f0689963bbbe2adca05",
+					"account_key_id": "ec2895c61e1f528bd2c7c0d85eaab059"
+				},
+				"reference": {
+					"account_id": "9d5a8072a48dd08790e16a97d5688827"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "device-key-033",
+			"comment": "DeviceKey: object_type set to 9",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "535250560001000956e87bd619287c7ff916cf3ba37b1df8824721ded630eb2815a89344b4c8c4a1dca8b3bf604db680cf75f3785f83c3f2c53d9f434c659b7a531c8cd53408801f0fa28d38b73b0e5559f32887ff495328e60855f093a88e09a214006c13a6c84e564bd8c35336e5f6180770ac08118675df7cc5b00b4915735e25d6e1188a763866d6cf12cd495440403656ad14155aac8c30b6d1302a41abbfecc53a9c0c02ed050a8bb74bfd88d78283f7deda7b7ca20295cb5b3d24990ff8c5604a82d40a63e0efd14b45492c3552cb525351f66129c8cf5d958decb99efd5f8de7d7ee64c11e2afc48bd844701ce278a6e07b23d0907bb6d40c35a421e0ee4c24685adc3b5ef53cc0c693afe272a91f273ebf633c0",
+				"keys": {
+					"account_key": "ca93dfe229802ad662ba1d416b3f57fd7a1a8e2a2509ca350a9261e9cb4506be",
+					"account_key_id": "df7cc5b00b4915735e25d6e1188a7638"
+				},
+				"reference": {
+					"account_id": "56e87bd619287c7ff916cf3ba37b1df8"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "device-key-034",
+			"comment": "DeviceKey: object_type set to 10",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "535250560001000af18d177f1b4ec6cb0a786a5d5bd1f769375f47e2ba191feb703577ac08c6396883c05c768c11af7f6631ad3309ce78c668ce92575a617e74f949f203937eab6e9e7fc793e1265768fd1a8dc49574491a9bfb73fb0a9455e01377b33d8ed72d9460db6a1a2bb2a1219fc10adc6029c11f202e672ee5920a2f07708eb35d08f92c9a24d5e5ea78a59af1f368ed0692a4bd6adb47c6b1cea9971eef65c1a7c589168c0ad8c207f736233f1da7027e0ad26df3253819cefe25b2f85703d9438de826dd6815b39460da0d239c32a77891227803759c5c8ef76fe8151eb3e3f37a2865388f029b6c5228022bd01d9183827ffae258703d1d973822aabffc573a3c5a398d9d46db5f84da253db14aafd48de880",
+				"keys": {
+					"account_key": "c34b66cf612f1501b1543f03f11aa599a571d6dc5d96ffe86dd8b3e034794412",
+					"account_key_id": "202e672ee5920a2f07708eb35d08f92c"
+				},
+				"reference": {
+					"account_id": "f18d177f1b4ec6cb0a786a5d5bd1f769"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "device-key-035",
+			"comment": "DeviceKey: account_id set to zero",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "535250560001000400000000000000000000000000000000adee8084c2e5a1be75c5e43d4e74411b979b026b1e2f5cacb987af66da950d2917bbcb4f4e88e4d6322d4f769a1f4441073dfa29dc6af64f5f200450d0a8bc7308915315df687f1466f388efe7aea15d19e3346ddb5bda21d07de871e679a074b113575a7ed4399492e7761b2cbe948f458f39e24c464786b69b2dcafb78e91098cccbed4e23762de2447e5eb2fd1c4f84f108230b59167a0b5995b8f7db619d7681a9bf6abd7f8018a54a5da4a4dbbf8722921d3673f5f3aa73c4427fb418396a669597ff019a3f1c86eb1741de44b52003a16901973e2a13ac5a8764a3f0f271dbf8ca55fbe2ab553f39a6d708c5822ceafafbfbec4fd810ef77f5c4049c49",
+				"keys": {
+					"account_key": "3411923c365fe381e7822f820be6db967f4f6b41a6556cfbe17489392a1349ef",
+					"account_key_id": "b113575a7ed4399492e7761b2cbe948f"
+				},
+				"reference": {
+					"account_id": "9cd0193afe32387c16aeb0803a33bfed"
+				}
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "device-key-036",
+			"comment": "DeviceKey: account_key_id set to zero",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "5352505600010004d5cea35f5fb137389406730a2c0f53cd13b0958adb1bdfe9eaf54124abb73f01ea1cb873b5ea0b7beb920a494fb9391b25aa8e14bf24282d9e2558cb704b6b30596268b5b1e918c034e0289ef93498c418f339f0ebf719cc599df4d3be38664d0babf4f6e71fbfb31dd057a3ee41b96700000000000000000000000000000000ca9e4c37bec0f45b19270afd3a028cb40c30bfcac55412efaef5ec4de25284ef797e39631e3e9b01f9d53d7bf8a8c32f8931efba5d300219f9513ec4a80c292e1917c8fce91af3eaa341ca064cbef2cd72ef2d3c754a0fd62ea5989453fa4d57c0e6f0cad76c093765e8dc92af4d7e9ebb3deb0e70602e301588b0717c84605ff3cb5eb4ca50dc558ce318170cdcfd16",
+				"keys": {
+					"account_key": "bd9b45ce3d7116352503a796d489f98f35bc142436f633a0dafe730322b68aaf",
+					"account_key_id": "db4d53f6c14a07278f60ac2b041102f9"
+				},
+				"reference": {
+					"account_id": "d5cea35f5fb137389406730a2c0f53cd"
+				}
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "device-key-037",
+			"comment": "DeviceKey: one bit changed in the salt of sealed_private_keys",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "535250560001000460993c42d7a29f136704797d06ade91f360221d8834229a5f7b15364056d634315a1f48c4f5a5da404e3c15da8d965e2ddfc3346a38ba48f3b277d8cfc75be971cebb728621298844087d9d540ebee3ed6ab219ca02ddd3de651fb000adb68fdf781162452f26518b44ad0298f26b118ca6245a7d3ce67fa85fb5b25718b76a3a86321c2ee366c566ffe3d3e5a73db50b8fc5daf710605d1a54f613a26cf78b22c9b5215db805bd63c1f51854f7a8aee7b6cee0fafe1625befa9e11bf2b942d8d731651308b5cafb301c4beedb8bd7584f16a5ed0cad24c2c429678dfc806f6bb48d7fac3247a87138c897b5f4ae6821526b2e654053ec41df7863c7d6235d79734aa1fb876103c71c9c4f609d52f9a6",
+				"keys": {
+					"account_key": "11f07a1e1471218c16db4ff8127752f791d245af9313f5f9b2ad59838196b9ae",
+					"account_key_id": "ca6245a7d3ce67fa85fb5b25718b76a3"
+				},
+				"reference": {
+					"account_id": "60993c42d7a29f136704797d06ade91f"
+				}
+			},
+			"error": "E_COMMITMENT"
+		},
+		{
+			"id": "device-key-038",
+			"comment": "DeviceKey: one bit changed in the commitment of sealed_private_keys",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "53525056000100044043d0f9f097892da1a9c410bfd86ba84164ee482c093754d02c95da9a09b6249dda208ab018c510869ff0207e172069d32a6cdbe3918566a55abc88e14431769ec071dbd13e14d0cd3d7ccea59b2717f8625e98dd4dcae0b5b48fda51d1c35f93256ec67aae76d52c71bb898fd35777a0290a2ec4580c739e785a50ce7e1cba93cd73bf8e482891d9972b3cd2fdcd1af701248a2d0dfd647a9e5cc02e4c9b4fa8c4f8039f0915a4d2f1aabb4d5d3ccb7882520da3f76dd289a7bdb5db7a9d0e57b5e6731195cae09abb4f9cbd08002076302c92864a4d9ce385fbac9d7df1a7abba0d29079a8e0d748aa51827b97e06e249489a793c79486ec24acf159ee0b7a4fcbb8dceeb79e61b72d97cd9504be3",
+				"keys": {
+					"account_key": "f8293d43283fdab032f1a9a815d1c4932fa490e6b5fac5794a631e261cd6a215",
+					"account_key_id": "a0290a2ec4580c739e785a50ce7e1cba"
+				},
+				"reference": {
+					"account_id": "4043d0f9f097892da1a9c410bfd86ba8"
+				}
+			},
+			"error": "E_COMMITMENT"
+		},
+		{
+			"id": "device-key-039",
+			"comment": "DeviceKey: one bit changed in the ciphertext of sealed_private_keys",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "5352505600010004264717f7b06a9d57fd2fd7aa58f91fe747dce806e9ee938657f1d807e2e2c243ec98985ec381acd4d7eee52576d70b159de9a82bb6b0f849a3aab94fda0bbe6316fad7af42c214a07258b34a92081c1750316f8e2dabf14b093830a74991920ab9b4e2eb91e99d84f6d8e52dfc983939afa7dba949af4dfe923db0ad4bac72cd962e8e8c7800e024c546d5d3d4a496466f01fbd30f24099799d19b53f9c82413f9c7943ccc839a75536c40a35d4ebfc785db67764ec62feccfb9ac5a905b293fdea4d1c22535bdf4ab1b0cf191502a3d396fa22ae0df8afc0444438cccec9d37cdb6f3ad18319c99a77e6419bd1f80a65f72ca406b54ae0b532cf750c9199d93c40022396cb99f7eaa72cf9ff8bb8387",
+				"keys": {
+					"account_key": "38c91268939a48ec5ef1e0734130086c7095af6feaf4963e0abb3b436dede241",
+					"account_key_id": "afa7dba949af4dfe923db0ad4bac72cd"
+				},
+				"reference": {
+					"account_id": "264717f7b06a9d57fd2fd7aa58f91fe7"
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "device-key-040",
+			"comment": "DeviceKey: one bit changed in the tag of sealed_private_keys",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "5352505600010004ed16f15727af52704630e238149e2371992822fa28824e2a2e08ab71466b31a1b95b576873705dd0b41cf1c4c30fc6bbbb9d35a071f8fff120b2d733be6158d0dcd4f951007f3c86c43b105f5f65ca2e6a6c44841a4de3d4bda23b9632a2445a7c7da4774656eaab386cc4c4346e6b4f79f75e06f76bf7d9d5c9aedd7dc95aa72dd4cdb3b28459e806d5d1771ed23b897e73e731cfd4f5dcf7baacb56dd7376b77e97ee8482919529e82d5ef7bff51d15b8b336db4f9f9534742311d542158b5c79a4760846fef5d29b00faefb047d73e2e6c824e4467ddcb2fdc50ac360e53c2d2bef72e52befef4da6e4815c3f63e98903b4aebcf898db73d72817f83d034d6b98d2eaad0a8e4b1d2061e6338eb5de",
+				"keys": {
+					"account_key": "6364e464f8d83c06001388e8980363a43eb289618c69035c2ab9a068c0f8cc40",
+					"account_key_id": "79f75e06f76bf7d9d5c9aedd7dc95aa7"
+				},
+				"reference": {
+					"account_id": "ed16f15727af52704630e238149e2371"
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "device-key-041",
+			"comment": "DeviceKey: a wrong account_key",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "5352505600010004140df9a0c930ac684949ed296f866c1c38a81449325a1a5f349635e86c7bf03f97301f86c52b2115e052a978bd1e660ef0392468a882bfbcecf05c6401a3c1448607e52fb7b426798697d95d8eb67dff1f0993c9f15a850bab789e55c83bfa0722851051d523fb89f42beb565fef571b9e114ed81ef749fa262498ef7e97218c9aca08049b9df234ea17f06a5ca756435af44ed70bb7ba0c38cc8d45a777a00feb0aa80fd8c39038c7cc0cf1e1d726f595f98e9b66345426bb58ad832f046edc33275bb5afcb9f85f8f041b13cb6214b8989a52ae63d4bbc4e33cfd2a5aaef6e3ea88073822e7b57e77a7159041a4136b7dc8f725a9cda850b199cfbb3ed45e861317a2d246338a11a649cfd00259e4b",
+				"keys": {
+					"account_key": "f4211e993718b3fbdc54a2c5f25673114f8ad054d196c9ff625a2f6adb976108",
+					"account_key_id": "9e114ed81ef749fa262498ef7e97218c"
+				},
+				"reference": {
+					"account_id": "140df9a0c930ac684949ed296f866c1c"
+				}
+			},
+			"error": "E_COMMITMENT"
+		},
+		{
+			"id": "device-key-042",
+			"comment": "DeviceKey: one bit changed in account_id, which is only associated data",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "53525056000100047e6a3ce58d7824f265ad6f19dce595f93faecc356484e54fa2148b9f84dc5a206ec0e69cbed0a7d4fac789fe8884050997b634d5c3cda89849a573d20477138d34c4a1c260eacbaff53ad71caaa9f6fb8e4a192f78ac23b48dddb48c7c7919fc123b7806a9fe4a6320c53e381d3043665f1678eeef99759b28d5dec19227b67dc02950806f24ef59c94fff0fa02998e479d95beafe8b747be5aab5c69799c4b6ab9e4e3672fb37325e7c92588de6c07d00707f35320734437dd98bd4e9f5241a0f39615e16b559b4c02f6c25ef11fbe4e6d929d681af4f21b1a527cbc4a5fc64b8e38a015e5b09f352a4d7ba93ec784bf826453762f0269061e3026cc4578f70398c21f62decb20e875c039c091820cb",
+				"keys": {
+					"account_key": "f3c02a8d152511f4efb90276f17098c05d69b574e2177da7d044162568c9f9c4",
+					"account_key_id": "5f1678eeef99759b28d5dec19227b67d"
+				},
+				"reference": {
+					"account_id": "7e6a3ce58d7824f265ad6f19dce595f8"
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "device-key-043",
+			"comment": "DeviceKey: one bit changed in device_id, which is only associated data",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "535250560001000494d85d1becdd15aecb0dc448f66570c6ad53f1955185a2d3e8ceacc5ddcc01d5395361f0e472e43d7d14c751c13714d8270747692592fcb91428d14a793996e513ff642697c75cfffedd34d8b30a95ecb975dc6e7d9f5961160bbd7060e74d919afa836c481f1cc82ecbf07dbfdf9950e03280ace7fdbc1984b99d4ae45f442f2ded2106c393d7e4bc86fe3adc4f25e3aba8461974077293f0b40a3f3b0b116c65d14230577ea721931144a3d8f7aa26c0e5a803df910cd138497d59b8dd185330a76361473ca6391ca98cf9205339b74ea51f9d41b5ba9f416d7020c1ba55c430d9a5468d7ca1ee4dde2f8747646d8e0be1a45ecd50af5af98e90c97aac0463c8a7edd5b95f3c6ad86c3dcd7864ffbf",
+				"keys": {
+					"account_key": "260a28d065f560d8560e82c023fc6aa6f6c2657e634c822c26c87d6ca8967954",
+					"account_key_id": "e03280ace7fdbc1984b99d4ae45f442f"
+				},
+				"reference": {
+					"account_id": "94d85d1becdd15aecb0dc448f66570c6"
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "device-key-044",
+			"comment": "DeviceKey: one bit changed in signing_public_key, which is only associated data",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "535250560001000459b96401bf86eab827a772c261483ec0f20b17cb05036217daaeba02a50b8ec6b26204ab3b9deee8fba37b87c6920d6acdde7127118b44c113c9c38abe17910908cc78d50abb8876079c5052e2e600bca9d79341ac5ecceef9c28761e3c0b1fe415d4fc21aa14f57676aaf83a3eafe3245edfd8bcc2d7299fbd5f83246c9cb8c18a07a0dbbfcea94930e88ea3236f099a4672be8bc75991cfaf2087c54dbd65ec6d2361aeb637582b443ba562f1b386861979ecfc46c65cd2cfee35df9baecd4f5f22f7cd54ee94a38a5a1238b0cf3c274ad7c71a2c3463c471cc6c73796f1e2baeae31f9efc1e7141424250d45a7139152b556e1bc2548640fa98883c7569928c70603110c2a65450ffa8a6a9e9ca5c",
+				"keys": {
+					"account_key": "2f0c013eb7c6eaa0288e58900da3fbff3c79bbb22b4279ed96e13864f702bd01",
+					"account_key_id": "45edfd8bcc2d7299fbd5f83246c9cb8c"
+				},
+				"reference": {
+					"account_id": "59b96401bf86eab827a772c261483ec0"
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "device-key-045",
+			"comment": "DeviceKey: one bit changed in agreement_public_key, which is only associated data",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "5352505600010004ce73ece08d3c4324466c3c9084c0e2f987534c33dcdb2672166086c4cf8d0fe57d1e47f701b1ac372b0279d10c0b00dcbdac159066fc6fee421e011378bc6014cb00916c61ec55163d1d620591c32bdea3558d39393cd9b098283b3658786293169bc0a2699d8abd55eb9492dc55c006e3ffd5bbca7c093dbcb2dd6bcdef55c0b3d09bc16737cddc787dfafb4d3df47d2d2341cc80a3fc6215e4f6580dcd25ba12083af660ec70ef8759b61bbaed8f181cb94f755cd75126cdd49a55f2d43ef86aef445a1b438c8d65b9cc8cb9abfedc597b5c4ce473afbd621a19e2669f63e05d71bc8689689ec6f6493d145d25eac24aebf4288745802fe6446959e388202c344873165e1546c40dec4c2e56edbc4c",
+				"keys": {
+					"account_key": "85b6f3345a6288deb22bf7b4c40206623a397b78218bd09605a6abe7724e1490",
+					"account_key_id": "e3ffd5bbca7c093dbcb2dd6bcdef55c0"
+				},
+				"reference": {
+					"account_id": "ce73ece08d3c4324466c3c9084c0e2f9"
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "device-key-046",
+			"comment": "DeviceKey: one bit changed in account_key_id, so it names a key that the app does not have",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "5352505600010004b5dea2c41f31ef820248c332a6c5e63305f2e39cd164d148aaf98e6c5a060d53bcd3faff13ad8d1b11d787776d0bfe5713a7522e2c6e8e367c9cd47737c803838090c4c14c44d5464ddfd82f0e488bb51a5f86c42f34472bf3156245a9f4d3888b652276b3ad4aadd1d5ce895b4aee02b305adf0f455b6cb8fcbf1bf1aa9869c59462962f785330ef21795a6abbda02adc93c9cce7d32da7c3d8390e557b55ba10a327a966a09f91ccd1ec99cad737cef2146a37fbd75b5f9b0c3a3b8af4364d0c0cc7c0ed0581609cc9b6b71e7aa5d23ee48a7aed29f1565aa9cfb4aa3680ed214d0a431123f97ef80565cd793fb673d8c169c488a4125e27525703deac8360b15483641c8410805910ee3843fabcd8",
+				"keys": {
+					"account_key": "5f8930c4e121c65f0d336898e1fbc88f278bd6a8c7d71f31869e00e344f188a5",
+					"account_key_id": "b305adf0f455b6cb8fcbf1bf1aa9869d"
+				},
+				"reference": {
+					"account_id": "b5dea2c41f31ef820248c332a6c5e633"
+				}
+			},
+			"error": "E_CONTEXT"
+		},
+		{
+			"id": "device-key-047",
+			"comment": "DeviceKey: the reference names another account_id",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "535250560001000491f1a342485a7bcbb7733b9f849c8cf2e7bad4631a9a6f5012ec5ed326a191d972b4f93e3624967ebcd59a44ea8af90d829f7bff78f7f0450e86026578e5d0dea8d8cb9b702ca55e83cbfff0efdf971737770906f313139923cb2f15c84c09c657e156f7ee25472cecada82735547606a4472b7ec83e78a3ebb588e39aecc2e7934ba67e98261805b59c09b6c689cafacc7c20add1963a1136acc33eb21feec128087ec85771ce763a7eb830bc9a675f4b361d8f9f54cfcc77e73d435a2374aa0b64c41743fd2d5ea0e6239417199578a409253357b68322a1b176b65be8fca96ebbb7d7af92a7a581ea7fe1c040ecc9b2d7cfe9522b0dca7ff7cd43fe15a100fa86f6cf9fa5037d6ce0354d0f1284fa",
+				"keys": {
+					"account_key": "a3430c71bebaaba009b1c20174f9f0f0abc98bef1a001ac06cb5ad94ffa7210d",
+					"account_key_id": "a4472b7ec83e78a3ebb588e39aecc2e7"
+				},
+				"reference": {
+					"account_id": "0c50071c1a67c02dc7e54ba0a54dbcf0"
+				}
+			},
+			"error": "E_CONTEXT"
+		},
+		{
+			"id": "device-key-048",
+			"comment": "DeviceKey: the signing seed does not match signing_public_key and device_id",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "5352505600010004ee9c46462625fd0d06033bdc78041a1b05647b5df6bb44af23883816244a175c69e4ccb482668995a4a52e995be08d8e5a650f154194cffa701da83e4e5be3c8c88b324d7cf994bb29e92d02f49125cf4014332f224ddaa77e030ae3e015025768482fc657025159d5b898c1e11d717e8b045b7fe016671be14d52b76ff0261143d556e7c2577fe722ffde84a322cc63162eebe59080dd08e83bddee41c35030c7c53e34092dd2b0ae27a98ba53889dc878ecaf09357b38e0f949bb824c4fa167029cd2b91eb518d1c888bca469cb83c5571790d61b8ad5b6153f50c2cd1fdf97a8112fa77d30c05a9be89ee3ac9c6c663661733bb98041db1b87f60735a489e9e6104b888d3c6eaaa1e45e6d037b363",
+				"keys": {
+					"account_key": "588ccc2b6fa3a84bb40e079090f54bb571f711c4a04412eb879efc6b021e1fab",
+					"account_key_id": "8b045b7fe016671be14d52b76ff02611"
+				},
+				"reference": {
+					"account_id": "ee9c46462625fd0d06033bdc78041a1b"
+				}
+			},
+			"error": "E_KEY_PAIR"
+		},
+		{
+			"id": "device-key-049",
+			"comment": "DeviceKey: the agreement private key does not match agreement_public_key",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "5352505600010004df7b5b7a98c7ea665dd65e5d15e992ffe779f38e57f9faf19cd928d0ed294ff02d03563e3de11a87f64fb621d677b2772799bca2f62552d88b4f9607c0f0aafed4168382334da185d1b894bc7503c44d1fb3e15a68a0ea20d2642e34551a71347aa5f83e3607037266f820c22dda4b5c348bfa08d911d502c385716eb18bd48aa6690d4637b0648ac3889cdc00d73774a0c0322be7cad2541322b9a76b5e2f17b2b39a7081749d2752d259d1a4a76e9600d376bab9fc7a5bba43410897922ad9bc7faf05ec9e3a133011f00126815bd8c1cd3f478ce3afee1905afba3caa61bc10271246201f2abf458e240510286d911607b70252a0824c588261cd5461963d097fcd317d4511039b9e6cde0a52112d",
+				"keys": {
+					"account_key": "0f7b8aa8cba70288af4e904a42eaf173e798effcf03bb4f4325c358efa9363fa",
+					"account_key_id": "348bfa08d911d502c385716eb18bd48a"
+				},
+				"reference": {
+					"account_id": "df7b5b7a98c7ea665dd65e5d15e992ff"
+				}
+			},
+			"error": "E_KEY_PAIR"
+		},
+		{
+			"id": "device-key-050",
+			"comment": "DeviceKey: the device_id is not the hash of signing_public_key",
+			"section": "vault-format.md#type-4-device-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "DeviceKey",
+				"bytes": "5352505600010004735d0fea47f10e16ce66694b35461416130a4698696651f58b211e84625f59ad1065557ed7abe6da0d0eaeef28086d036eaaf65e8b942a786cce3ad77c37ad4e54f06319e4d5713cb1cdfab70eb9413b14e1f091d341c025e3933c33015a0a2990512e8b4986cb8a7b7912880163de61d7094cef0c3a54a414cc423efd5e997dbb0c7b83eef754a23dd6cf5dd316c16c867484795d6630d947808e0ac04d3e12ff10499ecb7f990cb44aecbfdc879d688aa9ac9b0820053485d85df4f7c121ab20d04948a5a59d754884a9a9ad513dddce87729a61eca6727d35fd340a2119480e6597151f05b2564c81f1d10d3b286e9186e2ee8841c595fd1063696e597a17cc289ed2d0176262ccd71dd32bfc67c3",
+				"keys": {
+					"account_key": "3ade1146155d119bc754612065e489c48d58d3ea84040a08c7fe154d6b3a2a73",
+					"account_key_id": "d7094cef0c3a54a414cc423efd5e997d"
+				},
+				"reference": {
+					"account_id": "735d0fea47f10e16ce66694b35461416"
+				}
+			},
+			"error": "E_KEY_PAIR"
+		}
+	]
+}

@@ -9,6 +9,24 @@ export type Verifier = {
 
 const directory = new URL("../../docs/specs/test-vectors/", import.meta.url);
 
+/** The vault format never reaches the server, so vault/vector_tests.blood runs these groups. */
+const vaultGroups = [
+	"account",
+	"device-key",
+	"head",
+	"item",
+	"item-version",
+	"kdf",
+	"keyset",
+	"manifest",
+	"padding",
+	"password",
+	"sealed-box",
+	"secret-key",
+	"secret-key-file",
+	"vault-key",
+];
+
 export function assertFields(value: object, ...fields: string[]): void {
 	assert.deepEqual(Object.keys(value).sort(), fields.sort());
 }
@@ -22,12 +40,11 @@ export type VectorGroup = "ed25519-verify" | "head-statement" | "operation-heade
 
 /** Reads the cases of one file. An unknown file or field is a failure. */
 export function readCases(group: VectorGroup) {
-	assert.deepEqual(readdirSync(directory).sort(), [
-		"README.md",
-		"ed25519-verify.json",
-		"head-statement.json",
-		"operation-header.json",
-	]);
+	const syncGroups: VectorGroup[] = ["ed25519-verify", "head-statement", "operation-header"];
+	assert.deepEqual(
+		readdirSync(directory).sort(),
+		["README.md", ...[...syncGroups, ...vaultGroups].map((name) => `${name}.json`)].sort(),
+	);
 	const file = JSON.parse(readFileSync(new URL(`${group}.json`, directory), "utf8"));
 	assertFields(file, "schema", "format_version", "group", "cases");
 	assert.deepEqual([file.schema, file.format_version, file.group], [1, 1, group]);

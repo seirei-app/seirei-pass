@@ -2,13 +2,15 @@
 
 This directory holds byte-level test vectors for the [vault format](../vault-format.md) and the [sync protocol](../sync-protocol.md). The BLOOD app and the TypeScript code share no source code, so these files are how we know that both produce and accept the same bytes.
 
-These files exist so far. All three belong to the sync protocol:
+Three files belong to the sync protocol:
 
 - [`ed25519-verify.json`](ed25519-verify.json): the [Ed25519 verification rule](../sync-protocol.md#ed25519-verification-rule)
 - [`operation-header.json`](operation-header.json): the 131 bytes of an [operation header](../sync-protocol.md#operation-structure)
 - [`head-statement.json`](head-statement.json): the 98 bytes of a [head statement](../sync-protocol.md#head-statements)
 
-The vault format vectors arrive with its first implementation. This page defines their file format and lists the cases that they must cover. The key words "MUST", "MUST NOT", and "SHOULD" have the meaning that the vault format gives them.
+The vault format has 14 files, one for each of these groups in the [plan](#plan): `account`, `device-key`, `head`, `item`, `item-version`, `kdf`, `keyset`, `manifest`, `padding`, `password`, `sealed-box`, `secret-key`, `secret-key-file`, and `vault-key`. [How the vault vectors were made](#how-the-vault-vectors-were-made) says where they come from and what they leave out. The groups `backup`, `change-set`, `key-package`, `labelled-value`, `sync-record`, and `sync-state` do not exist yet, because nothing implements them.
+
+This page defines the file format and lists the cases that the files must cover. The key words "MUST", "MUST NOT", and "SHOULD" have the meaning that the vault format gives them.
 
 The sync protocol adds its own groups here in the same format, including the edge cases of Ed25519 in `ed25519-verify.json`.
 
@@ -23,10 +25,13 @@ The sync protocol adds its own groups here in the same format, including the edg
 
 ## When the vectors run
 
-Seirei Pass does not use GitHub Actions. All checks run locally with [`scripts/check`](../../../scripts/check), as the [design principles](../../design-principles.md#where-merge-checks-run) describe. So far, that script runs vectors for the primitives in [`crypto/`](../../../crypto/README.md#tests), and every file in this directory against the [sync server](../../../server/README.md#checks). The first implementation of the format MUST add these checks to it:
+Seirei Pass does not use GitHub Actions. All checks run locally with [`scripts/check`](../../../scripts/check), as the [design principles](../../design-principles.md#where-merge-checks-run) describe. That script runs these vectors:
 
-- Every vector in this directory, against each implementation that exists.
-- The [Wycheproof](https://github.com/C2SP/wycheproof) vectors, against the app's crypto provider, `crypto.awslc`.
+- The files of the sync protocol, against the [sync server](../../../server/README.md#checks).
+- The files of the vault format, against the [vault core](../../../vault/README.md#tests). The server never receives anything that they cover.
+- The [Wycheproof](https://github.com/C2SP/wycheproof) vectors, against the primitives in [`crypto/`](../../../crypto/README.md#tests) and AES-256-GCM in `crypto.awslc`.
+
+An implementation MUST add its own run of the files that apply to it. Both runs know the names of all files, and an unknown file is a failure in each.
 
 The pull request states which checks passed, on which commit, and on which machine. A check that fails or cannot run blocks the merge.
 
@@ -117,6 +122,47 @@ This example shows the shape. Its values are placeholders, not a vector.
 
 Outputs include the intermediate values, so that a failure shows which step differs. `seal`, `seal_object`, `make_key_package`, `seal_change_set`, and `seal_backup` take their random values as inputs. Only a test build may offer those inputs.
 
+### Field names of the vault operations
+
+The operations of the vault groups use these JSON fields:
+
+| Operation | `input` | `output` |
+| --- | --- | --- |
+| `normalize_password` | `text`, or `bytes` for text that is not valid Unicode | `bytes` |
+| `format_secret_key` | `secret_key` | `text`, `secret_key_id`, `kit_id` |
+| `parse_secret_key` | `text` | `secret_key` |
+| `derive_unlock_key` | `password` (normalized bytes), `secret_key`, `kdf_params`, `account_id` | `stretched`, `prk`, `unlock_key` |
+| `pad` | `content`, `sizes` | `padded` |
+| `unpad` | `padded`, `sizes` | `content` |
+| `seal` | `key`, `purpose`, `aad`, `plaintext`, `seal_salt` | `prk`, `okm`, `commitment`, `sealed` |
+| `open` | `key`, `purpose`, `aad`, `sealed` | `plaintext` |
+| `encode` | `structure`, `value` | `bytes` |
+| `decode` | `structure`, `bytes` | `value` |
+| `seal_object` | `structure`, `value`, `keys`, `seal_salts` | `bytes`, `sha256` |
+| `open_object` | `structure`, `bytes`, `keys`, `reference` | `value` |
+| `check_account` | `files`, `password` (normalized bytes), `secret_key` | `value` |
+
+`seal_salts` follow the order of the sealed boxes in the object. The names inside `value` are those of the specification, with these exceptions:
+
+- A computed field is left out: `checksum` in `Head`, `check` and `secret_key_id` in `SecretKeyFile`, and every sealed length.
+- A sealed box appears as its plaintext: `account_key`, `vault_key`, `item_key`, `version`, `content`, or `signing_seed` and `agreement_private_key`.
+
+These structures also need `keys` and a `reference`. A reference that does not match is `E_CONTEXT`.
+
+| Structure | `keys` | `reference` |
+| --- | --- | --- |
+| `Keyset` | `unlock_key`, `secret_key_id` of the Secret Key in use | `account_id` |
+| `VaultKey` | `account_key`, `account_key_id` | `account_id`, `vault_id`, `epoch` |
+| `DeviceKey` | `account_key`, `account_key_id` | `account_id` |
+| `Item` | `vault_keys`, a list of `vault_id`, `epoch`, and `key` | `vault_id`, `item_id`, `change_id` |
+| `Manifest` | `account_key`, `account_key_id` | `account_id`, `sequence`, `keyset_hash` |
+
+`decode` of a `ManifestContent` does not check the rules between its lists. `open_object` of a `Manifest` does.
+
+In `check_account`, `files` maps each path inside the account directory to its bytes. The error is the first one that [opening the account](../vault-format.md#opening-an-account) meets. A missing file is `E_HASH`. The case fails also where the app would ask for the Secret Key or open the account as read-only.
+
+### Sync structures
+
 For `OperationHeader` and `HeadStatement`, the output of `encode` has these fields:
 
 | Field | Content |
@@ -145,7 +191,30 @@ In `operation-header` and `head-statement`, the field names are those of the str
 
 Anyone can therefore confirm that a value is test data. An input that must have a special form, such as an all-zero ID or a low-order point, is written out and explained in `comment`. A password in a vector MUST start with `test `, unless the case tests how a password starts.
 
-The secret scan in `scripts/check` may report these files. An exception MUST name this directory only.
+The secret scan in `scripts/check` takes these keys for real ones. [`.gitleaks.toml`](../../../.gitleaks.toml) turns off one rule, `generic-api-key`, for the JSON files in this directory. An exception MUST name this directory only.
+
+## How the vault vectors were made
+
+A Python script wrote the 14 files. It implements the vault format from the text of the specification, with its own encoders and strict decoders. Its author did not read the BLOOD code. The primitives come from OpenSSL, and the vault core uses AWS-LC and the reference Argon2 library, so the two share no cryptographic code. [R-007](../../empirical-research.md#r-007-do-two-independent-implementations-of-the-vault-format-agree) records the comparison.
+
+The script is not in the repository, because TypeScript is the only approved exception to BLOOD. [Pull request #34](https://github.com/seirei-app/seirei-pass/pull/34) contains it, in two comments. To regenerate the files:
+
+1. Join the code blocks of the two comments, in order, into `generate_vault_vectors.py`. Its SHA-256 is `7c672f7556f373d3216d2d01165e33d01701e7acdc227e8500cf99dfe2d18c70`.
+2. Run it with an empty directory as its argument. It needs [uv](https://docs.astral.sh/uv/), and takes about a minute.
+
+   ```sh
+   uv run --python 3.14 --with cryptography==46.0.3 python generate_vault_vectors.py <directory>
+   ```
+
+3. Compare the directory with this one. Every byte must be equal.
+
+The files leave out these cases of the plan, because a file would be larger than 1 MiB:
+
+- A sealed box with 1 MiB of plaintext. The largest here has 4,096 bytes.
+- Padding of 262,140 bytes. The item in `account-006` has the largest padded size.
+- A manifest with the maximum number of keys, items, or sync records. The files show only that a decoder accepts each maximum count.
+
+`seal` and `open` cover every purpose, also those for sync and backups.
 
 ## Plan
 
@@ -194,7 +263,7 @@ The negative cases for each structure are:
 | Each sorted list with two entries swapped, and with a repeated entry | `E_ORDER` |
 | One bit changed in the ciphertext, in the tag, and in each header field that is only associated data | `E_AUTH` |
 | One bit changed in the salt and in the commitment, and a wrong key | `E_COMMITMENT` |
-| One bit changed in `account_id` or in the KDF salt of a keyset, which changes the unlock key | `E_COMMITMENT` |
+| One bit changed in `account_id` or in the KDF salt of a keyset, opened with the unlock key that the changed bytes give | `E_COMMITMENT` |
 | `account_key_id` or `epoch` changed to the ID of a key that the app does not have, in an object that the key opens | `E_CONTEXT` |
 | Each reference that names another object of the same type | `E_CONTEXT` |
 
@@ -254,6 +323,8 @@ A vector covers one input that someone chose. The [design principles](../../desi
 
 The Emergency Kit is a PDF, so its bytes are not part of a vector. A test MUST decode the QR code from a rendered kit and compare it with the Secret Key text.
 
-The Wycheproof run covers AES-256-GCM, HMAC, HKDF, X25519, and Ed25519, from whichever library the app takes each one. Where Wycheproof accepts an Ed25519 signature that our rule rejects, our rule wins, and the test names the case. The Argon2id vector in RFC 9106 uses a secret value and associated data, which the `crypto.Crypto` service in BLOOD does not accept. The `kdf` group covers Argon2id instead.
+The Wycheproof run covers AES-256-GCM, HMAC, HKDF, X25519, and Ed25519, from whichever library the app takes each one. Where Wycheproof accepts an Ed25519 signature that our rule rejects, our rule wins, and the test names the case. The Argon2id vector in RFC 9106 uses a secret value and associated data, which the `crypto.Crypto` service in BLOOD does not accept. [`vault/argon2_rfc`](../../../vault/argon2_rfc/package.blood) therefore runs it directly against the C library that `crypto.awslc` links, and the `kdf` group covers the service.
+
+Wycheproof does not run HMAC and Ed25519 yet. Nothing in the vault core calls HMAC directly or checks a signature.
 
 These checks do not show that the construction is secure. Question S4 of the [project goals](../../project-goals.md#security) covers that review.

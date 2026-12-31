@@ -1,0 +1,238 @@
+/// The encoding of `vault-format.md`: fixed fields in a fixed order, and one encoding per value.
+namespace seirei.vault
+
+pub const MAX_U64: u64 = 9_007_199_254_740_991
+pub const HASH_LEN: u64 = 32
+
+// Tags that keep one kind of ID from being used as another. Nothing ever holds a value of them.
+@derive(Copy)
+pub struct AccountTag {}
+@derive(Copy)
+pub struct AccountKeyTag {}
+@derive(Copy)
+pub struct SecretKeyTag {}
+@derive(Copy)
+pub struct VaultTag {}
+@derive(Copy)
+pub struct ItemTag {}
+@derive(Copy)
+pub struct ChangeTag {}
+@derive(Copy)
+pub struct RecordTag {}
+
+/// A 16-byte `id` of the thing that `K` names. It is never all zero.
+@derive(Copy, Eq, Ord, Hash)
+pub struct Id<K> { priv raw: [u8; 16] }
+
+/// Fails with `Value` unless `bytes` are 16 bytes that are not all zero.
+pub fn Id.from_bytes<K>(bytes: [u8]) -> Id<K> fails { Error } {
+    if bytes.len() != 16 { fail .Value }
+    let raw: [u8; 16] = [0u8; 16]
+    let _ = std.slice.copy_bytes(mut raw, bytes)
+    if raw == [0u8; 16] { fail .Value }
+    Id { raw }
+}
+
+/// A new random ID.
+pub fn Id.random<K>() -> Id<K> needs { std.sys.Random } fails { Error } {
+    let bytes = random_bytes(16)?
+    // 16 zero bytes mean a broken random source, not bad input.
+    Id.from_bytes<K>(bytes) catch { _ => fail Error.Backend }
+}
+
+pub fn Id.bytes<K>(id: Id<K>) -> [u8] from { id } { id.raw }
+
+/// Lowercase hexadecimal, as in file names.
+pub fn Id.hex<K>(id: Id<K>) -> str { std.enc.hex_str(id.raw) }
+
+/// Parses the text that `Id.hex` returns, and nothing else.
+pub fn Id.from_hex<K>(text: str) -> Id<K> fails { Error } {
+    if !is_lower_hex(text, 32) { fail .Value }
+    let bytes = std.enc.hex_decode_vec(text) catch { _ => fail Error.Value }
+    Id.from_bytes<K>(bytes)?
+}
+
+impl<K> std.Show for Id<K> {
+    fn show(x: Self, mut s: str) { s.push(std.enc.hex_str(x.raw)) }
+}
+
+/// The item that holds a vault's settings has the vault's own ID.
+pub fn settings_item_id(vault: Id<VaultTag>) -> Id<ItemTag> { Id { raw: vault.raw } }
+
+/// Whether `text` is exactly `len` digits of lowercase hexadecimal.
+priv fn is_lower_hex(text: str, len: u64) -> bool {
+    if text.len() != len { return false }
+    for i in 0..len {
+        let c = text.byte(i)
+        if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) { return false }
+    }
+    true
+}
+
+/// `n` bytes from the operating system. There is no other source, and a failure is an error.
+priv fn random_bytes(n: u64) -> Vec<u8> needs { std.sys.Random } fails { Error } {
+    let bytes = std.sys.Random.bytes(n) catch { _ => fail Error.Backend }
+    if bytes.len() != n {
+        std.crypto.Wipe.wipe_in_place(mut bytes)
+        fail .Backend
+    }
+    bytes
+}
+
+/// A new random 32-byte key.
+priv fn random_key() -> std.crypto.Secret<[u8; 32]> needs { std.sys.Random } fails { Error } {
+    let bytes = random_bytes(32)?
+    defer std.crypto.Wipe.wipe_in_place(mut bytes)
+    secret_32(bytes)
+}
+
+/// Copies 32 secret bytes into a `Secret`. The caller still has to wipe `bytes`.
+priv fn secret_32(bytes: [u8]) -> std.crypto.Secret<[u8; 32]> requires bytes.len() == 32 {
+    std.crypto.Secret.init_with<[u8; 32]>([0u8; 32]) { mut out: [u8; 32] =>
+        for i in 0..32 { out[i] = bytes[i] }
+    }
+}
+
+priv fn wipe_bytes(mut bytes: Vec<u8>) { std.crypto.Wipe.wipe_in_place(mut bytes) }
+
+/// Writes an encoding into a buffer of the exact final size, so that no growth leaves an unwiped
+/// copy of a secret behind. The same function runs twice: first on `Writer.measure()` to learn
+/// the size, and then on `w.sized()`.
+pub struct Writer { priv buf: Vec<u8>, priv at: u64, priv measuring: bool }
+
+pub fn Writer.measure() -> Writer { Writer { buf: [], at: 0, measuring: true } }
+
+/// A writer for exactly `len` bytes.
+pub fn Writer.exact(len: u64) -> Writer { Writer { buf: std.Vec.zeroed_u8(len), at: 0, measuring: false } }
+
+/// A writer for exactly as many bytes as `w` has counted.
+pub fn Writer.sized(w: Writer) -> Writer { Writer.exact(w.at) }
+
+pub fn Writer.len(w: Writer) -> u64 { w.at }
+
+pub fn Writer.raw(mut w: Writer, bytes: [u8]) {
+    if !w.measuring {
+        let _ = std.slice.copy_bytes(mut w.buf[w.at..w.at + bytes.len()], bytes)
+    }
+    w.at += bytes.len()
+}
+
+pub fn Writer.u8(mut w: Writer, x: u8) {
+    if !w.measuring { w.buf[w.at] = x }
+    w.at += 1
+}
+
+pub fn Writer.u16(mut w: Writer, x: u16) {
+    w.u8((x >> 8).to_u8())
+    w.u8(x.to_u8())
+}
+
+pub fn Writer.u32(mut w: Writer, x: u32) {
+    w.u16((x >> 16).to_u16())
+    w.u16(x.to_u16())
+}
+
+pub fn Writer.u64(mut w: Writer, x: u64) {
+    w.u32((x >> 32).to_u32())
+    w.u32(x.to_u32())
+}
+
+/// A length or a count. Every caller checks its limit, which is far below 2^32.
+pub fn Writer.count(mut w: Writer, n: u64) { w.u32(n.to_u32()) }
+
+pub fn Writer.bytes(mut w: Writer, bytes: [u8]) {
+    w.count(bytes.len())
+    w.raw(bytes)
+}
+
+pub fn Writer.id<K>(mut w: Writer, id: Id<K>) { w.raw(id.raw) }
+
+pub fn Writer.finish(move w: Writer) -> Vec<u8> {
+    let Writer { buf, at, measuring: _ } = w
+    assert at == buf.len()
+    buf
+}
+
+/// Reads fields in order, as "Decoder rules" says: first the space that remains, then the value.
+pub struct Reader { priv data: [u8], priv at: u64 }
+
+pub fn Reader.new(data: [u8]) -> Reader from { data } { Reader { data, at: 0 } }
+
+/// How many bytes were read.
+pub fn Reader.position(r: Reader) -> u64 { r.at }
+
+pub fn Reader.raw(mut r: Reader, n: u64) -> [u8] from { r } fails { Error } {
+    if r.data.len() - r.at < n { fail .Truncated }
+    let from = r.at
+    r.at += n
+    r.data[from..from + n]
+}
+
+pub fn Reader.u8(mut r: Reader) -> u8 fails { Error } { r.raw(1)?[0] }
+
+pub fn Reader.u16(mut r: Reader) -> u16 fails { Error } {
+    let b = r.raw(2)?
+    (b[0].to_u16() << 8) | b[1].to_u16()
+}
+
+pub fn Reader.u32(mut r: Reader) -> u32 fails { Error } {
+    let b = r.raw(4)?
+    let x: u32 = 0
+    for i in 0..4 { x = (x << 8) | b[i].to_u32() }
+    x
+}
+
+/// Fails with `Value` above 2^53 - 1.
+pub fn Reader.u64(mut r: Reader) -> u64 fails { Error } {
+    let b = r.raw(8)?
+    let x: u64 = 0
+    for i in 0..8 { x = (x << 8) | b[i].to_u64() }
+    if x > MAX_U64 { fail .Value }
+    x
+}
+
+pub fn Reader.nonzero_u32(mut r: Reader) -> u32 fails { Error } {
+    let x = r.u32()?
+    if x == 0 { fail .Value }
+    x
+}
+
+pub fn Reader.nonzero_u64(mut r: Reader) -> u64 fails { Error } {
+    let x = r.u64()?
+    if x == 0 { fail .Value }
+    x
+}
+
+pub fn Reader.id<K>(mut r: Reader) -> Id<K> fails { Error } { Id.from_bytes<K>(r.raw(16)?)? }
+
+pub fn Reader.array_32(mut r: Reader) -> [u8; 32] fails { Error } {
+    let out: [u8; 32] = [0u8; 32]
+    let _ = std.slice.copy_bytes(mut out, r.raw(32)?)
+    out
+}
+
+/// A list's count. Its elements check their own space.
+pub fn Reader.count(mut r: Reader, max: u64) -> u64 fails { Error } {
+    let n = r.u32()?.to_u64()
+    if n > max { fail .Limit }
+    n
+}
+
+/// A `bytes` value of `min` to `max` bytes.
+pub fn Reader.bytes(mut r: Reader, min: u64, max: u64) -> [u8] from { r } fails { Error } {
+    let n = r.u32()?.to_u64()
+    if n < min || n > max { fail .Limit }
+    r.raw(n)?
+}
+
+/// A `str`, as the bytes of well-formed UTF-8.
+pub fn Reader.text(mut r: Reader, min: u64, max: u64) -> [u8] from { r } fails { Error } {
+    let bytes = r.bytes(min, max)?
+    if !bytes.is_valid_utf8() { fail .Utf8 }
+    bytes
+}
+
+/// Fails with `Trailing` if any byte remains.
+pub fn Reader.end(r: Reader) fails { Error } {
+    if r.at != r.data.len() { fail .Trailing }
+}
