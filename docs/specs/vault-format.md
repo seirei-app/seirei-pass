@@ -1,7 +1,7 @@
 # Vault format and key hierarchy
 
 - Format version: 1
-- Status: Draft. Nothing implements this format yet.
+- Status: Draft. The [vault core](../../vault/README.md) implements accounts, items, and [local storage](#local-storage). Nothing implements the values for sync, backup files, the Emergency Kit, key changes, or migration yet.
 
 This document specifies how Seirei Pass derives keys, encrypts vault data, encodes it as bytes, and stores it on a device. Two implementations that follow it, one in BLOOD and one in TypeScript, produce the same bytes from the same inputs.
 
@@ -82,6 +82,8 @@ Guilherme made these decisions, and [pull request #13](https://github.com/seirei
 - The app's crypto provider is `crypto.awslc`, which links AWS-LC. This answers the first part of S2 in the [project goals](../project-goals.md#security). Its bindings are still unaudited.
 - Encryption uses AES-256-GCM with a new key for each encryption. This answers TM6 in the threat model.
 - Argon2id comes from the reference implementation in C, `phc-winner-argon2`, which `crypto.awslc` calls through FFI. AWS-LC has no part in it, so it needs its own review.
+
+In [issue #26](https://github.com/seirei-app/seirei-pass/issues/26), Guilherme also approved an Argon2id cost of 256 MiB and 3 passes for new accounts, until the measurement in [F4](#open-questions-for-guilherme).
 
 The decisions have these consequences:
 
@@ -278,7 +280,7 @@ These rules cover storage:
 
 `KdfParams` is a versioned record. It is 30 bytes long.
 
-| Field | Type | Proposed value for new accounts | Accepted |
+| Field | Type | Value for new accounts | Accepted |
 | --- | --- | --- | --- |
 | `kdf_version` | `u16` | 1 | 1 |
 | `mem_kib` | `u32` | 262,144 (256 MiB) | 65,536 to 1,048,576 |
@@ -286,7 +288,7 @@ These rules cover storage:
 | `parallelism` | `u32` | 1 | 1 |
 | `salt` | `bytes[16]` | `random(16)` | Any |
 
-The proposed values are open as [F4](#open-questions-for-guilherme). Each keyset stores its own parameters, so the app can raise them later without a new format version.
+Guilherme approved 256 MiB and 3 passes [for now](#decisions). [F4](#open-questions-for-guilherme) stays open until the measurement that it asks for. `parallelism` is 1 because the provider computes all lanes on one thread. See the [rationale](#rationale). Each keyset stores its own parameters, so the app can raise them later without a new format version.
 
 `kdf_version` 1 names the whole derivation in the next section, not only Argon2id. An unknown version is `E_VERSION`. A parameter outside its bounds is `E_KDF_PARAMS`.
 
@@ -654,12 +656,12 @@ The plaintext is `ManifestContent`, without padding:
 
 | Structure | Fields in order |
 | --- | --- |
-| `VaultEntry` | `vault_id: id`, `epoch: u32`, `sync_state_hash: bytes[32]` |
-| `VaultKeyEntry` | `vault_id: id`, `epoch: u32`, `hash: bytes[32]` |
+| `VaultEntry` | `vault_id: id`, `epoch: u32` (not 0), `sync_state_hash: bytes[32]` |
+| `VaultKeyEntry` | `vault_id: id`, `epoch: u32` (not 0), `hash: bytes[32]` |
 | `ItemEntry` | `vault_id: id`, `item_id: id`, `change_id: id`, `hash: bytes[32]` |
 | `SyncRecordEntry` | `vault_id: id`, `record_id: id`, `hash: bytes[32]` |
 
-A hash is the SHA-256 of the complete bytes of the object. A `sync_state_hash` of 32 zero bytes means that the vault does not sync. These rules hold for every manifest, and a violation is `E_CONTEXT`:
+A hash is the SHA-256 of the complete bytes of the object. A `sync_state_hash` of 32 zero bytes means that the vault does not sync. These rules hold for every manifest, and a violation is `E_CONTEXT`. A rule that the content of the manifest alone can break makes the manifest damaged. A rule about a referenced object makes that object damaged. [Opening an account](#opening-an-account) says what the app does in each case.
 
 - Each `vault_id` in `keys`, `items`, and `sync_records` has an entry in `vaults`. A vault with sync records has a sync state.
 - The `epoch` in a `VaultEntry` is the highest epoch in `keys` for that vault, and it is not missing from `keys`.
@@ -683,7 +685,7 @@ A save replaces only this file. It is 128 bytes long.
 | 64 | `manifest_hash` | `bytes[32]` |
 | 96 | `checksum` | `bytes[32]`, the SHA-256 of bytes `[0..96]` |
 
-A wrong `checksum` is `E_CHECKSUM`. The checksum detects damage. It does not detect an attacker, who can compute a new one. After unlock, the manifest's `account_id`, `sequence`, and `keyset_hash` MUST equal the values in the head. A mismatch is `E_CONTEXT`.
+A wrong `checksum` is `E_CHECKSUM`. This is a rule between fields, so a decoder checks it after the trailing bytes. The checksum detects damage. It does not detect an attacker, who can compute a new one. After unlock, the manifest's `account_id`, `sequence`, and `keyset_hash` MUST equal the values in the head. A mismatch is `E_CONTEXT`.
 
 ### Type 8: Secret Key file
 
@@ -697,7 +699,7 @@ This file is 60 bytes long. It is not encrypted.
 | 40 | `secret_key` | `bytes[16]` |
 | 56 | `check` | `bytes[4]`, as in the [Secret Key text](#secret-key) |
 
-A wrong `check` or a `secret_key_id` that does not match `secret_key` is `E_CHECKSUM`.
+A wrong `check` or a `secret_key_id` that does not match `secret_key` is `E_CHECKSUM`. A decoder checks both after the trailing bytes.
 
 Type 9 is described under [Backup files](#backup-files).
 
@@ -934,6 +936,7 @@ accounts/<account_id>/
 - `head` is a type 7 object. `secret-keys/` holds type 8 objects.
 - On macOS and Linux, directories MUST have mode `0700` and files MUST have mode `0600`. On Windows, only the user's account may have access.
 - To create an account, the app creates the directories and flushes their parents before the first commit.
+- A temporary file is in the directory of its final name. Its own name is `tmp-` and 32 lowercase hexadecimal digits from `random(16)`. An app MUST create it as a new file, so that it never opens a file or a link that is already there.
 - `lock` is empty. An app MUST hold an exclusive advisory lock on it while the account is open. If another process holds the lock, the app MUST NOT open the account.
 - An app MUST NOT follow a symbolic link inside the account directory.
 
@@ -951,7 +954,7 @@ A save changes any number of objects: items, vault keys, sync states, and sync r
 6. Rename that file over `head`. This step is the commit.
 7. Flush the account directory.
 8. Report success.
-9. Delete the objects, Secret Key files, and temporary files that the new head does not reach.
+9. Delete the objects, Secret Key files, and temporary files that the new head does not reach. Leave every file whose name does not have one of the forms in the [layout](#layout).
 
 These rules cover errors:
 
@@ -977,11 +980,13 @@ A filesystem that cannot replace a file with an atomic rename cannot hold an acc
 7. Read the other objects. Check the hash of each one before decoding it.
 8. Flush `head` and the account directory. If that succeeds and no object is missing or damaged, delete unreachable files.
 
+If the person typed the Secret Key and no object is missing or damaged, the app writes the Secret Key file again after step 8, with steps 2 to 4 of the [commit protocol](#commit-protocol). It does not need a new head, because the keyset already names this Secret Key. A failure does not affect the open account. The app asks for the Secret Key again next time.
+
 The flush in step 8 matters after a crash between steps 6 and 7 of a commit. The new head is then visible but can still disappear in a power loss, and the old head needs its objects.
 
 If the directory has no `head`, the creation of the account did not finish. The app MUST ask the person before it deletes that directory.
 
-If the app finds a missing or damaged object after step 6, it MUST report the object and open the account as read-only. It MUST NOT delete the entry, replace it with an empty one, or save until the person decides what to do. If `head`, the keyset, or the manifest is damaged, the app MUST stop. It MUST NOT delete any file in that case.
+If the app finds a missing or damaged object after step 6, it MUST report the object and open the account as read-only. If a vault key is damaged, the items that it opens are `E_CONTEXT`. It MUST NOT delete the entry, replace it with an empty one, or save until the person decides what to do. If `head`, the keyset, or the manifest is damaged, the app MUST stop. It MUST NOT delete any file in that case.
 
 A copy of the account directory also holds the device's private keys. If it is opened on two computers, both act as the same device. An app that restores a copy on another computer MUST generate new device keys, and the person must enroll that device again.
 
@@ -1099,7 +1104,7 @@ Other parts of BLOOD that this format depends on:
 - **F1.** Answered. The provider is `crypto.awslc`. See [Decisions](#decisions).
 - **F2. Is one account key per device the right answer to TM1?** This document proposes it, and it meets VF-4 of the sync protocol. It adds X25519. The other choice is one shared account key. Every revocation would then replace the account key, the Secret Key, and the Emergency Kit on every device.
 - **F3. Is a separate master password on each device acceptable?** It follows from F2. A change on one device does not reach the others, so the person can end up with different passwords.
-- **F4. Are 256 MiB and 3 passes the right cost for Argon2id?** This is part of TM10. The values are a proposal. They need a measurement on the slowest computer that the app will support, with an entry in the [research log](../empirical-research.md), before the first release.
+- **F4. Are 256 MiB and 3 passes the right cost for Argon2id?** This is part of TM10. Guilherme approved the values [for now](#decisions). They still need a measurement on the slowest computer that the app will support, with an entry in the [research log](../empirical-research.md), before the first release.
 - **F5. Should the app keep the Secret Key in the operating system's credential store?** This is part of TM4. BLOOD 0.0.28 can use the macOS Keychain, but no store on Windows or Linux. With the file, any process that runs as the same user can read the Secret Key.
 - **F6. Which backup defaults does the app use?** This is part of V5 and SY-11. The proposal is a backup within 24 hours of a change, 10 files kept, and a warning after 7 days. Each device writes its own backups. The app asks for a folder during setup, but it does not require one.
 - **F7.** Answered. X25519, HKDF, SHA-256, and constant-time comparison come from [`crypto/`](../../crypto/README.md), our own binding to the AWS-LC archive that `crypto.awslc` pins. [Issue #16](https://github.com/seirei-app/seirei-pass/issues/16) records the decision. The answer does not change any byte of this format.

@@ -1,0 +1,8 @@
+# The default rules, with one exception. The test vectors hold synthetic keys, which are hashes of
+# their case IDs. docs/specs/test-vectors/README.md allows an exception for that directory only.
+[extend]
+useDefault = true
+
+[[allowlists]]
+targetRules = ["generic-api-key"]
+paths = ['''^docs/specs/test-vectors/[a-z0-9-]+\.json$''']

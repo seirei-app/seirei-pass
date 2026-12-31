@@ -1,0 +1,1038 @@
+{
+	"schema": 1,
+	"format_version": 1,
+	"group": "vault-key",
+	"cases": [
+		{
+			"id": "vault-key-001",
+			"comment": "VaultKey: a typical value",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "seal_object",
+			"input": {
+				"structure": "VaultKey",
+				"value": {
+					"account_id": "ba6b4f1295656c06b1090e7151754a29",
+					"vault_id": "d198c323180e886c98451670607a26da",
+					"epoch": 16909060,
+					"account_key_id": "6e9f755487e002113f61c467aea2f1cd",
+					"vault_key": "f22dcdc48dde7f61e5c4154d549f95033d1c7811b17d7a86ef1e5b46ab9e178c"
+				},
+				"keys": {
+					"account_key": "8aedce36c6d5154bb8434035d38fa380cea95c0fe7bdac62819471257e717afe",
+					"account_key_id": "6e9f755487e002113f61c467aea2f1cd"
+				},
+				"seal_salts": [
+					"032aa65434a991f248a4affc2ef13c9190cd8a6ef91e1a2a3884239ab3590c2c"
+				]
+			},
+			"output": {
+				"bytes": "5352505600010002ba6b4f1295656c06b1090e7151754a29d198c323180e886c98451670607a26da010203046e9f755487e002113f61c467aea2f1cd032aa65434a991f248a4affc2ef13c9190cd8a6ef91e1a2a3884239ab3590c2ce6b8dde7aa0a343ea32a4e06cef6cb63d846e0b4569d94e7f402f6146ea7c4d5bb4eef0f5d93b6bb64a4fb2448a37a27b3a935304128668d74cc460c9b5da0302a8c2364d15179b3a9dda526e59bc0dd",
+				"sha256": "03398a0cf4633bf2b8db3c07bc61ab251ea85008323928408fe4a5162b57d80a"
+			}
+		},
+		{
+			"id": "vault-key-002",
+			"comment": "VaultKey: a typical value",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "5352505600010002acb771b6c38edb937829cc796d07593321b63475c3f1f37a81ce06735bca0696010203044a7653665284895ac9944aa3788f00d318cae9e666707a568d222080312665d4d03909fe234f1f44c125cccf3f11e531aaa6812e9ab8e0ebbf6cb911667c202cb992d8f086ba9a9ed691729ffacf2e03a3ed70a6236bc5201ebc5efd13a99433197a981cfeaf93fb7a69ac7ff2a5c216c52d686ae8aa87ce73f1c7ff0124c31f",
+				"keys": {
+					"account_key": "60e68ac31b1ef419b84f7ca0874e21e115e4639494143b40455f8ac1ec126576",
+					"account_key_id": "4a7653665284895ac9944aa3788f00d3"
+				},
+				"reference": {
+					"account_id": "acb771b6c38edb937829cc796d075933",
+					"vault_id": "21b63475c3f1f37a81ce06735bca0696",
+					"epoch": 16909060
+				}
+			},
+			"output": {
+				"value": {
+					"account_id": "acb771b6c38edb937829cc796d075933",
+					"vault_id": "21b63475c3f1f37a81ce06735bca0696",
+					"epoch": 16909060,
+					"account_key_id": "4a7653665284895ac9944aa3788f00d3",
+					"vault_key": "02c9ce8484679b21207fff2ec0a4cbcadbd010f74c16f96f385545c7a5eab52f"
+				}
+			}
+		},
+		{
+			"id": "vault-key-003",
+			"comment": "VaultKey: epoch 1",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "53525056000100023fcd8dbe5f36050d15b12719c8f96c9924f90b88116492a24a6dca533f26c95300000001be93b8aa0c2347b4ca965fefc50eed132c39de91d034817ae9204304610cb4819c17a3f1ad06e7d2ba9d6c57c451e5c91cfb8ef444a61d73ad7ee6bf067c929c2387659792aeb8fa165aab07ad30b9c33f2e4f60c5e161ced6cde9334fb37169fa20df796d2d8328968e74a53405e79f85d2169f47f2343a297f30d9561c9dbb",
+				"keys": {
+					"account_key": "b2f093ecb4d77977c8f3fcb735971ae5b17ad3362b424570a18523f39dbabd81",
+					"account_key_id": "be93b8aa0c2347b4ca965fefc50eed13"
+				},
+				"reference": {
+					"account_id": "3fcd8dbe5f36050d15b12719c8f96c99",
+					"vault_id": "24f90b88116492a24a6dca533f26c953",
+					"epoch": 1
+				}
+			},
+			"output": {
+				"value": {
+					"account_id": "3fcd8dbe5f36050d15b12719c8f96c99",
+					"vault_id": "24f90b88116492a24a6dca533f26c953",
+					"epoch": 1,
+					"account_key_id": "be93b8aa0c2347b4ca965fefc50eed13",
+					"vault_key": "acc77ab087d6334ee12eb150e5ca5408bf1c5021c3aebe02b00d79b0f0dbc2d4"
+				}
+			}
+		},
+		{
+			"id": "vault-key-004",
+			"comment": "VaultKey: epoch 4294967295",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "53525056000100025bdfba03226177ccaa19f29e40bdbbd65beef620f395f6784920eb9784764752ffffffff6256e1bb7423ce5f55cc8984e0e32e77c384e711122eda684623e23a357b7c000dcb054e1266494f351b35946b1adc444157b62140be7050b4499e434719ea5f1d19877d85331c7035872db4465271287e9b783fb0c8b90aeeca8325cdc998778d054a036f1410083fc311ebfac3cbe724afbc2556bcbd306c9a116d7a659121",
+				"keys": {
+					"account_key": "9399f435b9fc4f3876bad03682b3b5c6db1e6c88a3de212fcb85cf6743b312b4",
+					"account_key_id": "6256e1bb7423ce5f55cc8984e0e32e77"
+				},
+				"reference": {
+					"account_id": "5bdfba03226177ccaa19f29e40bdbbd6",
+					"vault_id": "5beef620f395f6784920eb9784764752",
+					"epoch": 4294967295
+				}
+			},
+			"output": {
+				"value": {
+					"account_id": "5bdfba03226177ccaa19f29e40bdbbd6",
+					"vault_id": "5beef620f395f6784920eb9784764752",
+					"epoch": 4294967295,
+					"account_key_id": "6256e1bb7423ce5f55cc8984e0e32e77",
+					"vault_key": "6df57226c134de3317f974fdf241213fa9c713f55d69abadff43afa406189f25"
+				}
+			}
+		},
+		{
+			"id": "vault-key-005",
+			"comment": "VaultKey: empty input",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "",
+				"keys": {
+					"account_key": "80717ec2299e953cb325772bdd7fa8e0a4d2fa6099060d2d59d1c82c26240d3d",
+					"account_key_id": "2d7883b9434b144fe533e12a6693ff3c"
+				},
+				"reference": {
+					"account_id": "740ddb0e7c195a452e3333562f286146",
+					"vault_id": "5214847b231f0811601aca3c05d397d8",
+					"epoch": 2
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "vault-key-006",
+			"comment": "VaultKey: cut in the middle of magic",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "5352",
+				"keys": {
+					"account_key": "4ea3ee5d778911c5cce3513ed904ea408a4a4989173ac7b4604c1741d08b02e0",
+					"account_key_id": "f2b04977ec0defc9344c18b5d3f219e2"
+				},
+				"reference": {
+					"account_id": "9b335ad0166cd3948127bbaa13ccadb7",
+					"vault_id": "b25d25108361668de15f5b87ac296ad6",
+					"epoch": 2
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "vault-key-007",
+			"comment": "VaultKey: cut before format_version",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "53525056",
+				"keys": {
+					"account_key": "5005be7f47c47fee02f42f550be2d9ae3faa9d38f03b584e99898b0f3e6528ea",
+					"account_key_id": "710c58083f596f4f017a593faf4104af"
+				},
+				"reference": {
+					"account_id": "da1cc22c4283dcb12195577af1b50e44",
+					"vault_id": "c88af02f3d29168dd238f18e06098cb9",
+					"epoch": 2
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "vault-key-008",
+			"comment": "VaultKey: cut in the middle of format_version",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "5352505600",
+				"keys": {
+					"account_key": "7efa617e283744b9ab71b04752a70277bc088baae6572381f219aa3a1e42ad9e",
+					"account_key_id": "382d8c688deb5a98f1d77acfc459f084"
+				},
+				"reference": {
+					"account_id": "a733befb278f5c7e21c9b6224d799935",
+					"vault_id": "fe493bdb9f12786a51fec75af11eaa8f",
+					"epoch": 2
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "vault-key-009",
+			"comment": "VaultKey: cut before object_type",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "535250560001",
+				"keys": {
+					"account_key": "5a7841b84eceeeef37d17c4294b6dcfe293f2c022dfb28433f269bda33700a9e",
+					"account_key_id": "c32fdcbf633a1a3c81da3a181a3ec232"
+				},
+				"reference": {
+					"account_id": "23c5e57e9185aa825bc40a3b46ba53e1",
+					"vault_id": "c2b7d10981be93cb5f1f60f969456d60",
+					"epoch": 2
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "vault-key-010",
+			"comment": "VaultKey: cut in the middle of object_type",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "53525056000100",
+				"keys": {
+					"account_key": "aef20d3d0c733bc5dea3749d4b5687a7ca309040ee1c9c8bc09b5d4f3447287d",
+					"account_key_id": "76943930048f6e7b9e33265f3ce232d3"
+				},
+				"reference": {
+					"account_id": "4c8d3ee2ecceb443fc8bfc4a5ad0aaef",
+					"vault_id": "ed1c681a7916301497bfd6e33b705ea3",
+					"epoch": 2
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "vault-key-011",
+			"comment": "VaultKey: cut before account_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "5352505600010002",
+				"keys": {
+					"account_key": "4511cb66d78fd8f95772ed0040467d76b5141feb8ea598957a70b1734696f802",
+					"account_key_id": "6664aeff8713655b459fd32a9caf9e8b"
+				},
+				"reference": {
+					"account_id": "930b543121786cbe40626f9ca094531c",
+					"vault_id": "bb32d4281d97c16fc85305d8e057e090",
+					"epoch": 2
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "vault-key-012",
+			"comment": "VaultKey: cut in the middle of account_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "5352505600010002c79a54298670893a",
+				"keys": {
+					"account_key": "b09b4d6ac7dbcb348b760c02c0a897dbf9d724cb7a3a102e320397f9718c8204",
+					"account_key_id": "1c85a58d5964662e7d0777663e304e38"
+				},
+				"reference": {
+					"account_id": "c79a54298670893ab7dfc7fa673e104b",
+					"vault_id": "22ba94e8977c094650740794c24873e8",
+					"epoch": 2
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "vault-key-013",
+			"comment": "VaultKey: cut before vault_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "5352505600010002a54d99d83892a526f6cd071e214f3bc0",
+				"keys": {
+					"account_key": "06c47249579fb13260bb1e129b527efcb37fda073f6b29996b9c1503de208017",
+					"account_key_id": "b69cec67d4d7d2cfccfef4822dd2ed84"
+				},
+				"reference": {
+					"account_id": "a54d99d83892a526f6cd071e214f3bc0",
+					"vault_id": "4334bd084f9c6da4ac73fe6a3fa08d34",
+					"epoch": 2
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "vault-key-014",
+			"comment": "VaultKey: cut in the middle of vault_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "53525056000100024c0b4b594ee4e3ce7b61924ac0e0640f43f74d19eaab9604",
+				"keys": {
+					"account_key": "eafa09588763ea9715812b2004073bc0b511577d829ef3ea0c5911f5184370d0",
+					"account_key_id": "ddc1000c4cc7cd04b346aae5fb26c509"
+				},
+				"reference": {
+					"account_id": "4c0b4b594ee4e3ce7b61924ac0e0640f",
+					"vault_id": "43f74d19eaab9604f337825d97e7de0f",
+					"epoch": 2
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "vault-key-015",
+			"comment": "VaultKey: cut before epoch",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "5352505600010002ae3438ba21938d524a0bacbf2e63c06b554e3700369725c93da58ad1b9b897fc",
+				"keys": {
+					"account_key": "8bda2de4fdccfada9052d617a978f230e3dceccc906a591b92c843543c51b2d4",
+					"account_key_id": "4c8d693c75f02759e89320a653366eba"
+				},
+				"reference": {
+					"account_id": "ae3438ba21938d524a0bacbf2e63c06b",
+					"vault_id": "554e3700369725c93da58ad1b9b897fc",
+					"epoch": 2
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "vault-key-016",
+			"comment": "VaultKey: cut in the middle of epoch",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "5352505600010002dfb7fbe2afaf0c4f1d4bd63d08cd6ae3a188028880379d8be6efd04b8da6b5740000",
+				"keys": {
+					"account_key": "b674bba2dd27e0d9a7345b439aabc3cfb1687e3aabc1f144945bea9e233b92d1",
+					"account_key_id": "a89b069bff90cc7c95389399f775f7ef"
+				},
+				"reference": {
+					"account_id": "dfb7fbe2afaf0c4f1d4bd63d08cd6ae3",
+					"vault_id": "a188028880379d8be6efd04b8da6b574",
+					"epoch": 2
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "vault-key-017",
+			"comment": "VaultKey: cut before account_key_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "5352505600010002a82f5b1044f2427069180f22a9ef5f057647e51da9e065fff3bca5479d9f247a00000002",
+				"keys": {
+					"account_key": "a128bd33ef7cdf4dc382a7e9a8bc52dbc11ce011ab2b1ad1b99b03f9d8bd197e",
+					"account_key_id": "10b3dd38a4cd1ee6a8062e28590bba73"
+				},
+				"reference": {
+					"account_id": "a82f5b1044f2427069180f22a9ef5f05",
+					"vault_id": "7647e51da9e065fff3bca5479d9f247a",
+					"epoch": 2
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "vault-key-018",
+			"comment": "VaultKey: cut in the middle of account_key_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "5352505600010002b42d32c2d7055590689bdb7f0c35c9ba3ea13e3ee7d698c6b2f47d45232106e300000002d734f48bf78ff6b8",
+				"keys": {
+					"account_key": "957a0548fef968db2dfc7909fcd738aa0ac35695e7aa24c6b639140b6eae1271",
+					"account_key_id": "d734f48bf78ff6b87dc2e9284f5db77e"
+				},
+				"reference": {
+					"account_id": "b42d32c2d7055590689bdb7f0c35c9ba",
+					"vault_id": "3ea13e3ee7d698c6b2f47d45232106e3",
+					"epoch": 2
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "vault-key-019",
+			"comment": "VaultKey: cut before sealed_vault_key",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "5352505600010002caa533fd7f2d7a08c14511323526dc028800ca7d2217f2f27f1c2619849020f800000002b1858495c21379bbe42a3ed5327e0960",
+				"keys": {
+					"account_key": "af4f9a593bdfe4864f1929e42f48995fb55acf15647aeaa87f54378af46046d0",
+					"account_key_id": "b1858495c21379bbe42a3ed5327e0960"
+				},
+				"reference": {
+					"account_id": "caa533fd7f2d7a08c14511323526dc02",
+					"vault_id": "8800ca7d2217f2f27f1c2619849020f8",
+					"epoch": 2
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "vault-key-020",
+			"comment": "VaultKey: cut in the middle of sealed_vault_key",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "535250560001000222e1c260cb605a25aecd6c339e1fecd52d0d6a987ad7c7acb1158bfc919625ee000000025e03e6db069d99686f2e6721da755069572f3c23a025d8e58593a7123073535397e7fe9c1e9e25b0424110b6d8fca6513b20c16e65c1a4a14b05ae0c79a17b71dc075f28058d9322",
+				"keys": {
+					"account_key": "bf644f8e36c5b59861a11bcb1c462a1b6b149f34c2b090c35db5aacd0659da7c",
+					"account_key_id": "5e03e6db069d99686f2e6721da755069"
+				},
+				"reference": {
+					"account_id": "22e1c260cb605a25aecd6c339e1fecd5",
+					"vault_id": "2d0d6a987ad7c7acb1158bfc919625ee",
+					"epoch": 2
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "vault-key-021",
+			"comment": "VaultKey: one extra byte at the end",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "5352505600010002fde60aab3087857c44d899cb1e65d46d42324e15edd4d90122d3c4ff34a4dce50000000216f0ffab1e04502dec52045b2beddef3963603d7bc57f6048792e17485f708f531230d4ce8585153f330bce3e0ae7e86e4d4ddd487a1e466fde6c059b61b73314c260f168cb8ae1a05e1e54f21f5dc0794c666922eaac5fd92542600097eb47db8c24f6839184076dfcd3a21255704189de943bbcb3ae2b2b145b252d3481f3200",
+				"keys": {
+					"account_key": "4846308fc82e4b1f6d31ced50f59c78501f6b2a433a09ed579555361788d1136",
+					"account_key_id": "16f0ffab1e04502dec52045b2beddef3"
+				},
+				"reference": {
+					"account_id": "fde60aab3087857c44d899cb1e65d46d",
+					"vault_id": "42324e15edd4d90122d3c4ff34a4dce5",
+					"epoch": 2
+				}
+			},
+			"error": "E_TRAILING"
+		},
+		{
+			"id": "vault-key-022",
+			"comment": "VaultKey: magic changed to SRPW",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "53525057000100025efd1de79d809a4c5041dbcba6ac315016e9d09ad23e0d3edaa4c82b7d45b79000000002b21b8b9aec446720637a14ab24af3d78cb6f3fbafede835fd60a552a646c578a16166707c02de4c11157a38b4b8699df7a7e98b85710eb12f6ac066f129546c49f3017e3765cbdbfab58502cddb794c48b4a7afbd01e6a1b51504bf0dc8560aaa80e377aa54fe276c2de20c5fd68249a3459373c05c91a87305e718b701b9823",
+				"keys": {
+					"account_key": "b05c2eb2f085b5775c03e48bc8f3728cc0d99dffbd3ce36c7c010948cb7e5125",
+					"account_key_id": "b21b8b9aec446720637a14ab24af3d78"
+				},
+				"reference": {
+					"account_id": "5efd1de79d809a4c5041dbcba6ac3150",
+					"vault_id": "16e9d09ad23e0d3edaa4c82b7d45b790",
+					"epoch": 2
+				}
+			},
+			"error": "E_MAGIC"
+		},
+		{
+			"id": "vault-key-023",
+			"comment": "VaultKey: format_version set to 0",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "5352505600000002afdc9f7e6d9a474358bbe0af2ca15184016c6aaed7cad85208eab89856ea516600000002ba3696ea4f9cc0a37859e34c7b66f549a7d0a130925ff53152d0087db26f0d3a1b6c483115c3f75ff2f351c0d0c36652fa47cbf75027318dd41763d8300032ece51140130c58926be2f8af3c39f5467e8adc6a09a02695d97395cbde04cf6764cef510dbeb1c5b03d01fe0694c842bf8af9bdbc05e187752bb6779612f1062d0",
+				"keys": {
+					"account_key": "530f00b736097198f1b145f2785452e23ddc99b2c0d420db016105d2ca082ada",
+					"account_key_id": "ba3696ea4f9cc0a37859e34c7b66f549"
+				},
+				"reference": {
+					"account_id": "afdc9f7e6d9a474358bbe0af2ca15184",
+					"vault_id": "016c6aaed7cad85208eab89856ea5166",
+					"epoch": 2
+				}
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "vault-key-024",
+			"comment": "VaultKey: format_version set to 2",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "535250560002000201d1436098de8ceceefa5eb6aff3529d74ead3c93902216dfe4562ec6a84a261000000020d0fc3dca49b146572e41a8d577f642390a32f7e7b372a229c224017bfa2dfcd332a6f04b3cb1b0c548a4f7370e834a300ae3a4e2ccd53285a5c30bdbc9876d720b5eb6c3bbb78ee87be46d3cecba7a9baae513e3b1de65c45fb670cb1ab8fa44a6792df78fd4b578e5edfe0a07968b0490413f89b568d173e4f28feb9edc9d8",
+				"keys": {
+					"account_key": "88e06cfed19a1ab6af83de64a1b2681b1c117907c7dbee20966d0ee2ebbe9ab5",
+					"account_key_id": "0d0fc3dca49b146572e41a8d577f6423"
+				},
+				"reference": {
+					"account_id": "01d1436098de8ceceefa5eb6aff3529d",
+					"vault_id": "74ead3c93902216dfe4562ec6a84a261",
+					"epoch": 2
+				}
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "vault-key-025",
+			"comment": "VaultKey: format_version set to 65535",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "53525056ffff000282266d7491dd481538da28e80bbb1f3acbf79a61f506de700da6a90e8a816a0000000002a120a5012b597c75cca02924b129360491ee78e27e489204e5a8d527ebf46e3650e02fc3278bc3f82e1f031236de9eb716d667b04832c816efa0838867c88102580ee582f78518eb496535a3854bbcde4fd650993de16d661b77d79d16be1a07b32d7ae7a2991aebd06df4d4f4a51c3d95ff62e8ed9d8467935f860c9e2dad0c",
+				"keys": {
+					"account_key": "c58c41d78686cc80dd070d9495a5c47e712cf7929fea5990cf0787655eb7db62",
+					"account_key_id": "a120a5012b597c75cca02924b1293604"
+				},
+				"reference": {
+					"account_id": "82266d7491dd481538da28e80bbb1f3a",
+					"vault_id": "cbf79a61f506de700da6a90e8a816a00",
+					"epoch": 2
+				}
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "vault-key-026",
+			"comment": "VaultKey: object_type set to 1",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "5352505600010001b22920718fe66bb541cdaf1d3c7ec0fde9dd68c0f12f5be0f79ea383e5dfd702000000024eec517e13b74957b4b81d85be714da8b925b3bc53bae53b18b46e9f3a8b0bf7d7fac2004f1d4e3c99acae61e4f65765426155714fe64f7696fbad28397769483073952f0042c6b1bdcabfa1e6c43325045c189b42774182d6793dab616cb46b23db946ebff6ee16af645e1d2b2cb3ec1effbbd2700852b6088bcc536c18f0e9",
+				"keys": {
+					"account_key": "cf17ec8b4f4ed1181f2307fedb2e2b601d37041e2ae64997cf21fed275173d32",
+					"account_key_id": "4eec517e13b74957b4b81d85be714da8"
+				},
+				"reference": {
+					"account_id": "b22920718fe66bb541cdaf1d3c7ec0fd",
+					"vault_id": "e9dd68c0f12f5be0f79ea383e5dfd702",
+					"epoch": 2
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "vault-key-027",
+			"comment": "VaultKey: object_type set to 3",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "53525056000100036d05eedf3e823d07a8d972163c70153e9b3376f9c5c576a7584b248653f0dac400000002cf94e03be8fb8b22619eeaf522c02c5e2be25f36ca9de816cf3878dde050e3e4c58bd161df796e38d7ee573615669e6b95d700c9210e13f959fb972fa5d1f8446e25c01eb34d051e61a947b9010918ec728207334a30d14d9074d9d162bdf3136d4c59504efcf7e903975a74a5b11b7531438e22260e2b7cc01b3aad7c7ec912",
+				"keys": {
+					"account_key": "0e083928154b38fd7275eacf73cbe9b710f9ffc1072593feaced529af59c27b0",
+					"account_key_id": "cf94e03be8fb8b22619eeaf522c02c5e"
+				},
+				"reference": {
+					"account_id": "6d05eedf3e823d07a8d972163c70153e",
+					"vault_id": "9b3376f9c5c576a7584b248653f0dac4",
+					"epoch": 2
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "vault-key-028",
+			"comment": "VaultKey: object_type set to 4",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "5352505600010004af426be3a9dcb3b89cd0f94843dcd027d757dc3884e47f548c1da9403035623600000002e2374d7697fd395b95ffeb394911418321ed436c6f99f623f8930f6418d4258483a6b5dca92fc7a6d668bfbf5ca56b4d6360dfa69ef69177b1e5b0bec86d4c85c0f76c59ecbab5e36f90da972aae822de68763ad5b4933e9383cfa69097556ff5aa0c2d3a5be4a0ee225c727415b3d8efd82787b1d2e33a75e96f8915018f6fb",
+				"keys": {
+					"account_key": "8dba40a2f57670e7fe03f7fd73cd1d20cf102ac52d0c00954e75699297b7952b",
+					"account_key_id": "e2374d7697fd395b95ffeb3949114183"
+				},
+				"reference": {
+					"account_id": "af426be3a9dcb3b89cd0f94843dcd027",
+					"vault_id": "d757dc3884e47f548c1da94030356236",
+					"epoch": 2
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "vault-key-029",
+			"comment": "VaultKey: object_type set to 5",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "5352505600010005ba4939384e89545ffbab9cad4fa69287e3d7da5979234e5800d922cba98af95a00000002a71a5d3e9b046d4f79bef4b5c44c4b3d5d382ad85fb76e7c652b117802396d69613445645c2a858447ab2fec4ddfcea3876dbd38ba0c50c4d3d2202dac7d9604e202ba0e37d0954ff454d8635383bde949f6051eeb1c9a5fb346f8de6eb86d6e0dddf5255062ba52d49b36569181fafe2225f2b7102a788eab8d2ab48026b46a",
+				"keys": {
+					"account_key": "b1bad011b3b2a782eec026f7b52b8334f81fed17722cfa11a0769614c725e09a",
+					"account_key_id": "a71a5d3e9b046d4f79bef4b5c44c4b3d"
+				},
+				"reference": {
+					"account_id": "ba4939384e89545ffbab9cad4fa69287",
+					"vault_id": "e3d7da5979234e5800d922cba98af95a",
+					"epoch": 2
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "vault-key-030",
+			"comment": "VaultKey: object_type set to 6",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "5352505600010006f7c0311d66d065aacbae62e95172b431dc164739fc7bb026eb0ee273787a522800000002581638167962766c498af6037815cd79591d84a97cede7cae90624fd4ca43248887a40dc01f471c59c60f52edd249eb6e33b5e4dd21b269612ca9e4d54f10d1a859ac21765990155ebc7afea3a7ede964b9fec8d47eca8e196ef6e567eebefed190c5b43d53f002fe878fb4bd65190fd10b69e3b514f306bdba426abd2962830",
+				"keys": {
+					"account_key": "08f9236929d5d4098626119d22aee52f90ba55388a9bc693e32b69672a47c704",
+					"account_key_id": "581638167962766c498af6037815cd79"
+				},
+				"reference": {
+					"account_id": "f7c0311d66d065aacbae62e95172b431",
+					"vault_id": "dc164739fc7bb026eb0ee273787a5228",
+					"epoch": 2
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "vault-key-031",
+			"comment": "VaultKey: object_type set to 7",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "5352505600010007e173dcb3a140167d67b4e17995b89da08d4c945f96a4cc9a5adf0949442b163d000000025abd0065d455a1caf4e723cd39a002f8d584eea38132d713773a9ca29da53e3caccf884b11173b81dc99bac3f3f7ddd3dbd86c2aee8f779ce39976d14ec59cea0cd2521612d292c980105314f4625b76a811cece6d2a24f2472c36cf4deed6ee153d5c2eef385e9ee095b3ccd5b85f08fe4854129426a5ab43a63ed79e581fc2",
+				"keys": {
+					"account_key": "8c0c84e30639619031109f88db835ce2d3bd6b6c4642222db8683d721b6dd89b",
+					"account_key_id": "5abd0065d455a1caf4e723cd39a002f8"
+				},
+				"reference": {
+					"account_id": "e173dcb3a140167d67b4e17995b89da0",
+					"vault_id": "8d4c945f96a4cc9a5adf0949442b163d",
+					"epoch": 2
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "vault-key-032",
+			"comment": "VaultKey: object_type set to 8",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "53525056000100088f9cce0081c6eab5830e3297e8fceaf4b966b1ae266ed0ddc2632c3c7a28f3c800000002ae0998b3be26a4d179b1593c6c5c28f502c24ef23817f518f5e0abb09b1203f09f58f0ec6efb207dcc746412e28cda1ed9c87cafc898fd6df6e91585136b9bba901168550a243190faf77afc4eb8ea96304286aa98953936b4e8bcc40baa7148dafaedad169a90bdf6eb4d79e548eac9b24e19442e72609af2ecc40ea190c401",
+				"keys": {
+					"account_key": "cb0af9eb0b72ed3ae544f27c20b33ee5b9d3a21293effddc12626640ccb2890e",
+					"account_key_id": "ae0998b3be26a4d179b1593c6c5c28f5"
+				},
+				"reference": {
+					"account_id": "8f9cce0081c6eab5830e3297e8fceaf4",
+					"vault_id": "b966b1ae266ed0ddc2632c3c7a28f3c8",
+					"epoch": 2
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "vault-key-033",
+			"comment": "VaultKey: object_type set to 9",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "53525056000100093578df1847b8d3a5fe634a4c624005628f8fbf05068ac3f540127ee47ee8daa6000000025a153cc3ede65185b9a56578c8882f0b5914233b9e0df89026ebb89f8a4718ae20faeb4b3d474e10a62268cb396d2a4b653b3bbeb786e7591c4c6f6cec3f6b628c73a91ad310f7f6a271ebcb63c3ad6e9cd08ccea329befc4a0feb9d5e0863e3d05bd08363f902e73649d95d6cfbebe320432ee8e53c7b9e1c0877aaf734b36d",
+				"keys": {
+					"account_key": "abe7c20342c341e8e0b5067a6a8a86c40490dd06fb3bde8388a1b5e8357f0ea1",
+					"account_key_id": "5a153cc3ede65185b9a56578c8882f0b"
+				},
+				"reference": {
+					"account_id": "3578df1847b8d3a5fe634a4c62400562",
+					"vault_id": "8f8fbf05068ac3f540127ee47ee8daa6",
+					"epoch": 2
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "vault-key-034",
+			"comment": "VaultKey: object_type set to 10",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "535250560001000a6a98c73424e1e2e9a9a602f9d19f28e125fb3bd8e5a4146a43c38c2c835cff6500000002338162e7ac6d8580c533fe7263d058af8fabb968e37682803a0b7adc36e19a8d8addff791c724f31303b62ee09b576f7ca8bb03eb8f2da5cf60f5b6b13e95796e58d3741f1234d930ffa60c4b25f86d3d6dbda43b6050b648910cc1f765e54c863fbb0a8d22c40f7a40517476ec760f96c04b65e6aeabdd738b3480d71fc303a",
+				"keys": {
+					"account_key": "84c83c331641995652e78d4a3a116fab728226657a5d957cfb39a7b04ff4d088",
+					"account_key_id": "338162e7ac6d8580c533fe7263d058af"
+				},
+				"reference": {
+					"account_id": "6a98c73424e1e2e9a9a602f9d19f28e1",
+					"vault_id": "25fb3bd8e5a4146a43c38c2c835cff65",
+					"epoch": 2
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "vault-key-035",
+			"comment": "VaultKey: account_id set to zero",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "535250560001000200000000000000000000000000000000bfdaf0d032fa81a1e76d4f8d7aec8aae00000002849954823c1efe2cac78b1ece3dadaf0c480b1e3f654701560a4053975c0039c9e57b0e949801427370e3eccf1ca5b496f03ea91e883b066eb3329653f7e9cb81083f0c54ee36791c08332774a9a9e3fdaf5e896d2913c6ceb8ba5b2e49cc333e06ca10f3607d8bf8605fbced16b2fe6b654ca8a2c9a8824b9b42cf2e53c2b2c",
+				"keys": {
+					"account_key": "d46b5abb80466593d6da7c7e497eb2127ddd7f5a5ff8abd57ac009a052afb09d",
+					"account_key_id": "849954823c1efe2cac78b1ece3dadaf0"
+				},
+				"reference": {
+					"account_id": "ad990703906654ada4143c407f45c385",
+					"vault_id": "bfdaf0d032fa81a1e76d4f8d7aec8aae",
+					"epoch": 2
+				}
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "vault-key-036",
+			"comment": "VaultKey: vault_id set to zero",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "535250560001000266a4c24efc619cdc79ce7bf909c2632700000000000000000000000000000000000000025776aa661cc371b72f31338b51ddea71b0755df01d61f30c1a8907cef750f4aad031a80436f4084420e4a735b7d0b6fefb0a06bac360c97d3f75bc40b8adb729b32873ff5fb920559a565399adec87dfed845413d82b0be257a9e4c0fcc1302ce1931a515a8d9171fd083d82d511b87ee02f218d1cb0280fd51db98b4061ab4b",
+				"keys": {
+					"account_key": "9f3ef4e724af03bb08fc7be5c3cbf788326c93e987a685af78eeea2e1b7ab49b",
+					"account_key_id": "5776aa661cc371b72f31338b51ddea71"
+				},
+				"reference": {
+					"account_id": "66a4c24efc619cdc79ce7bf909c26327",
+					"vault_id": "15b411aab1ace51503d1c87ef6d32d7d",
+					"epoch": 2
+				}
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "vault-key-037",
+			"comment": "VaultKey: epoch set to 0",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "53525056000100029f7637cd59b4bacfc4c7bcbb6e1cd91dbebcd18ca16561d13d8ab778a46d138e00000000b7d767e0f01770b82dfbda00d44f8ca4fedf2be18fc6e446fd1da0aa0a57a6bb1cfbb429f34d50c008291df6252eb2e4f4e52a90e66ec1e9222cb208d0741da631c9e1d848f2414638d9993ea63674349909670a07363984a2196f03f7523439cfc4ab18ea6a6cadf46c64f251881200cd24ebfc7e033ed96eac63b57a1bb4ff",
+				"keys": {
+					"account_key": "3c17a5cef23e86edda637ed178fca31e9f4a8a4eceb4661a1f3ee0aa38de94ad",
+					"account_key_id": "b7d767e0f01770b82dfbda00d44f8ca4"
+				},
+				"reference": {
+					"account_id": "9f7637cd59b4bacfc4c7bcbb6e1cd91d",
+					"vault_id": "bebcd18ca16561d13d8ab778a46d138e",
+					"epoch": 2
+				}
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "vault-key-038",
+			"comment": "VaultKey: account_key_id set to zero",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "5352505600010002e9f6fcd75c95ddda6c136009e7ab1e89c0a53b7105ecffb539a6fd0397ce65320000000200000000000000000000000000000000cc31c4239e1a4fcc9a46ca4d8ffe9d97395b0dc07fc18a9b4dfb110b3b916d11b409ec091d0abb12b7b7682d041f84fb305e2d877ca73ad4a7b909f3c389331bcd9bbf590fffdc7238bd7e70602cb0eb3ce3bdb46a141760dad179a62e85bb259cce3360e7033f64856d52e7c3d1384f",
+				"keys": {
+					"account_key": "b1039d216deaa4f1222e239fd3a647ffd9b92e3318121bb41233c59f40cc9057",
+					"account_key_id": "c8c31522618127332156ad5a77247cc6"
+				},
+				"reference": {
+					"account_id": "e9f6fcd75c95ddda6c136009e7ab1e89",
+					"vault_id": "c0a53b7105ecffb539a6fd0397ce6532",
+					"epoch": 2
+				}
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "vault-key-039",
+			"comment": "VaultKey: one bit changed in the salt of sealed_vault_key",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "535250560001000236936699b2c0cfeb09b5300e9931bb9d8251977a1a0c26abff69da197cee78ed00000002ea32262163e9f758e09a4de1423993eed9671c26c17086dda5af6e67f20a0dea91dc8662b63b2aaa8eb5969e9a35a3800da3a3d2d7e489d11614f1a10269928df7d008c3ae9840d80aae0772c13672b249084807264a262b660a08e5fc4c3459b1ab025330caaefa674d396bb1b3877150da3ade2da9cb188a547a50311b9799",
+				"keys": {
+					"account_key": "0cb3d40a3e70c6894897434ece4ac1bae1fdf9eb04509c396281c0b215742699",
+					"account_key_id": "ea32262163e9f758e09a4de1423993ee"
+				},
+				"reference": {
+					"account_id": "36936699b2c0cfeb09b5300e9931bb9d",
+					"vault_id": "8251977a1a0c26abff69da197cee78ed",
+					"epoch": 2
+				}
+			},
+			"error": "E_COMMITMENT"
+		},
+		{
+			"id": "vault-key-040",
+			"comment": "VaultKey: one bit changed in the commitment of sealed_vault_key",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "5352505600010002b40a8252047b67370b35adb5b94400dc11b54a673cd37c077aabf4280a3c279e000000027ca40363d566bc3981241ffac0b00e8a3046bdc31e2b22e1c380c0e33b473c6b6383d7d6cc299c9eabd5dcd91f5adee055bbabaecefabc21251037e70c28a048e3bb9f9ca50a20eea43a34193075739dce0a058578c659fe89d791d8120455410448520aa6b61f6b1df9a24b35c317531df1a0c941ec60ad98c5f53874b19eb3",
+				"keys": {
+					"account_key": "4b4521fbf9102a9cc73dbd361e5d38f3e650dc4c9671c1c2f6a6c27ff7e9d450",
+					"account_key_id": "7ca40363d566bc3981241ffac0b00e8a"
+				},
+				"reference": {
+					"account_id": "b40a8252047b67370b35adb5b94400dc",
+					"vault_id": "11b54a673cd37c077aabf4280a3c279e",
+					"epoch": 2
+				}
+			},
+			"error": "E_COMMITMENT"
+		},
+		{
+			"id": "vault-key-041",
+			"comment": "VaultKey: one bit changed in the ciphertext of sealed_vault_key",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "535250560001000249520a0f04eec3241504e5024880ed1862503727038adc2b3ad52c24b84d9ffa000000026ccd16a3266f3e8e64b1916cfecc53c82b7219a890090b9969b69ea57605adef047843af7747b6a1a80e7f5a8dfa9e0ec487ced3422e0e0bfb1e1772e2d293b5fb3db5e12e1753b0239a22ba99467a6f3ceac1b7a8b47f67c5a241b789a4a9aaaea3d20b2b6f4c45780e2bd1f72fa0b7832daa4dea1283a0833f6ffcc0405617",
+				"keys": {
+					"account_key": "e8676c653d1efd72d541e962ea8fb4b0b8847cb5f6b42d09c6d559429ff353d7",
+					"account_key_id": "6ccd16a3266f3e8e64b1916cfecc53c8"
+				},
+				"reference": {
+					"account_id": "49520a0f04eec3241504e5024880ed18",
+					"vault_id": "62503727038adc2b3ad52c24b84d9ffa",
+					"epoch": 2
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "vault-key-042",
+			"comment": "VaultKey: one bit changed in the tag of sealed_vault_key",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "53525056000100029fec6c08e07bc3028f07fa02c337f9e653772b0ddbfcd286d645fa837c154b4f00000002b1ef0469ee9121d0a558ee5667635011c4c64209b38c9bdeb375344ee3718c39e58394c746da2dea4a016325dc15db2966132a14964274d3b85127cb84d3eb3e99a06391b08d62fb0eb97bde720a5a87ca0f548faaff493292b98f0badb6c85fef84eae7546815c367f0b7664396ac80d5784b742f779b572f1929a849c23fdb",
+				"keys": {
+					"account_key": "d20e607ec819730310e0be0f4dca60cbf11cf629a9064367b44ed86c0ffd4c33",
+					"account_key_id": "b1ef0469ee9121d0a558ee5667635011"
+				},
+				"reference": {
+					"account_id": "9fec6c08e07bc3028f07fa02c337f9e6",
+					"vault_id": "53772b0ddbfcd286d645fa837c154b4f",
+					"epoch": 2
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "vault-key-043",
+			"comment": "VaultKey: a wrong account_key",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "5352505600010002f723420f5dcb79f4a18539d0aebb936c62c95b59a7b330812ec258f7f6bf1f410000000214035957dbb3ca13b6f1de78b360b6ba9334ce0ec9f61b41e85a32439bc70880410a75ce4a9715bbe995a14ed74829197d2e18701dc37a8d6e315ddee2d72e3ecbb45bd76454097c109702f3c7cbbee0c029942a2c7405211f792cf13dd01475c99a3b4cf21e3c10210d3528d2ac125a3998311f2c15784b596d1bf5915e9759",
+				"keys": {
+					"account_key": "22418741ffffe019f713fb81f6b2318258de0db5049a38d14fd28ab6fe7e7aab",
+					"account_key_id": "14035957dbb3ca13b6f1de78b360b6ba"
+				},
+				"reference": {
+					"account_id": "f723420f5dcb79f4a18539d0aebb936c",
+					"vault_id": "62c95b59a7b330812ec258f7f6bf1f41",
+					"epoch": 2
+				}
+			},
+			"error": "E_COMMITMENT"
+		},
+		{
+			"id": "vault-key-044",
+			"comment": "VaultKey: one bit changed in account_id, which is only associated data",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "53525056000100024c0cb136a7177a7d40aba52011c5f4139c8c85b0e1c446af8ed66e9151c41a470000000254eb600faec442c3ff0a69795849b145f1df08e34d6c3486bdc28206d06927387fed0e44ce4f9cc433c665f8eb8840c9a47daf411538055d00234c214e4d4c28b63d58f10762fa2206e8a5e2225c85cef13029e3c53bb653f87f5fe8d13cd4280dabde3ae1351e132b53e11e230cc4a618fedee9d8dabae83dfec54c6eb442f3",
+				"keys": {
+					"account_key": "aca300f9947cde35b53c4d095b6867cbf48df90fa0313822dd074e74bca8d516",
+					"account_key_id": "54eb600faec442c3ff0a69795849b145"
+				},
+				"reference": {
+					"account_id": "4c0cb136a7177a7d40aba52011c5f412",
+					"vault_id": "9c8c85b0e1c446af8ed66e9151c41a47",
+					"epoch": 2
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "vault-key-045",
+			"comment": "VaultKey: one bit changed in vault_id, which is only associated data",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "5352505600010002ef66d6cf4a411039682352be51261d3a166f4c7aafff12df3d58622ad3ec38ca000000021d8f0eb635dc110d1db45f3307ac2471975242f57f0537c8afbb92fbd0c868f38655cea5d50800a688b3bb92f2fe2768364cea42864b62003b02336adaa5a88b126405a8b47be96e66af213a4aa71764a72ace3c85cd0a5be2bb8c5800d5e4aa6a74206c7a002c38b6b6b8513f67b09643b0156a520008f8ad8cf53a5feaae4c",
+				"keys": {
+					"account_key": "783d1fd7f5be0cdc121c2d61091485adddcfd94823b815e67780b9a3c8b5f846",
+					"account_key_id": "1d8f0eb635dc110d1db45f3307ac2471"
+				},
+				"reference": {
+					"account_id": "ef66d6cf4a411039682352be51261d3a",
+					"vault_id": "166f4c7aafff12df3d58622ad3ec38cb",
+					"epoch": 2
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "vault-key-046",
+			"comment": "VaultKey: one bit changed in epoch, which is only associated data",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "5352505600010002b131158555b0cf347bbf6118fb774b7d30731fb654977d4589d6da397ec31e3900000003efde06f9321884edf5ef67a83384a946605e295ed0fa7001189f3012e4688de1f5902d8b6275af0b636478e909860018f1f3b28fca270e85ff489f0ae3e8f7e814fca11c143f9986f7c91ec3f1634014be9212fa7bfaf4f06b8f7f9c879e694f228cd29e7ff91e160ac5a3fdfad1fda688b43de3f26e7c89b6ac16eda426ac65",
+				"keys": {
+					"account_key": "76378d3890759e73acd6bc24ba30131262b465b313a681ad3104e7d90d091588",
+					"account_key_id": "efde06f9321884edf5ef67a83384a946"
+				},
+				"reference": {
+					"account_id": "b131158555b0cf347bbf6118fb774b7d",
+					"vault_id": "30731fb654977d4589d6da397ec31e39",
+					"epoch": 2
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "vault-key-047",
+			"comment": "VaultKey: one bit changed in account_key_id, so it names a key that the app does not have",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "5352505600010002211a95a81b1274b02149fc1f01bf41a151238d3bcd78417ef9aef52b1d1b03760000000253311275923b94f8f5d4cffdee63026de352b0b907bb5e4ebb23f9c80553f45786759a964210e1cecac03e428d1d86121e7ab3060afac874b0dda1003b21deb815480e85730d00934c9d1267d34a8d0feca0f6848887a34088ccba237b29d2afeb477e09474a1017045869889717e796477cf8738bbcb4368dd721e6b85e6078",
+				"keys": {
+					"account_key": "f318c3d8888a028067292255268288623c4be1faa3f6a1882606263093f8ecaf",
+					"account_key_id": "53311275923b94f8f5d4cffdee63026c"
+				},
+				"reference": {
+					"account_id": "211a95a81b1274b02149fc1f01bf41a1",
+					"vault_id": "51238d3bcd78417ef9aef52b1d1b0376",
+					"epoch": 2
+				}
+			},
+			"error": "E_CONTEXT"
+		},
+		{
+			"id": "vault-key-048",
+			"comment": "VaultKey: the reference names another account_id",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "53525056000100025d9338b124fdf491dcfb1cb3003a743b3e803395f9f0f0132a0b53acc928a1b10000000213c5eb026d3e63525d2483374c695b94ff56209581e4ba9aaacb0c45d86669b01450c8721d4ba49c913cd228b377785ede0fc84cb4032ce8a23af6deca7e3c4dfc9da4e14a56fc41d550e2fa8952018bb28e98a388df437c1f1998a7a10adc5c0446a358155cba0e9d963574c796bfb395313eefcb833c378bb0966dd2c085a2",
+				"keys": {
+					"account_key": "6a00caf2791b329ee9a5c4f7db9ab3dc16c897e1ab877bc532097c8ee98bfed7",
+					"account_key_id": "13c5eb026d3e63525d2483374c695b94"
+				},
+				"reference": {
+					"account_id": "4c6de22b112fef11905deb9dd8b766fb",
+					"vault_id": "3e803395f9f0f0132a0b53acc928a1b1",
+					"epoch": 2
+				}
+			},
+			"error": "E_CONTEXT"
+		},
+		{
+			"id": "vault-key-049",
+			"comment": "VaultKey: the reference names another vault_id",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "53525056000100028b546246945f2b3b124fcc0e11094cd1a8c8822e2a1a1d882d9338d782cf128000000002a0c3e7c8aea98fa729b88f9d04e3931d731ebfb0f5fbd76754394a5438736a76d37ef2cd99e1d9731458ac0fc37b5536b9826b9373dfd1d7d8b68f2bf9b1fc4bffa8de42dc5edd8d4c055fa9909c6db0bb39b88a5faa614ba0ba9829f217b0de5d7e1200be586c9fe413089278dc3c4295bd718ff6f87dc5f715f57fc8000650",
+				"keys": {
+					"account_key": "0e27f1d7e97058e3647d4329b4ca1570c2be7d9866b80e3a7c1bee12f0f0f409",
+					"account_key_id": "a0c3e7c8aea98fa729b88f9d04e3931d"
+				},
+				"reference": {
+					"account_id": "8b546246945f2b3b124fcc0e11094cd1",
+					"vault_id": "3f74a94e235872629e9dc496638bc156",
+					"epoch": 2
+				}
+			},
+			"error": "E_CONTEXT"
+		},
+		{
+			"id": "vault-key-050",
+			"comment": "VaultKey: the reference names another epoch",
+			"section": "vault-format.md#type-2-vault-key",
+			"operation": "open_object",
+			"input": {
+				"structure": "VaultKey",
+				"bytes": "53525056000100023d8f6e42dad8d22cc787ecc124e12acdded1447b1e3c945a36aa0fc2ddfc75b300000002e97fbec9594aa46f0af4f37294052cae595d10eb6f0494ededd1fec342fc9758b6afd2a8062433cd1de32da3b4578824de1db2de586c150808cf792cf212fe705b27eb83b7f6962ce36f8237a70535bf873451ad3f34ec42aee2644983d3f2561e5feaea4394b52d1f8aa39275ba46c25d4d85b734ccf77257c8e0281648374d",
+				"keys": {
+					"account_key": "cf3afc0877178aff5d6790994ed258459aa03b6617992c4b7fef7e71d4deab8c",
+					"account_key_id": "e97fbec9594aa46f0af4f37294052cae"
+				},
+				"reference": {
+					"account_id": "3d8f6e42dad8d22cc787ecc124e12acd",
+					"vault_id": "ded1447b1e3c945a36aa0fc2ddfc75b3",
+					"epoch": 3
+				}
+			},
+			"error": "E_CONTEXT"
+		}
+	]
+}

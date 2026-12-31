@@ -1,0 +1,434 @@
+{
+	"schema": 1,
+	"format_version": 1,
+	"group": "kdf",
+	"cases": [
+		{
+			"id": "kdf-001",
+			"comment": "The default parameters",
+			"section": "vault-format.md#unlock-key",
+			"operation": "derive_unlock_key",
+			"input": {
+				"password": "746573742070617373776f7264",
+				"secret_key": "5ab41b82ecdeaaeac3464065f5358d4a",
+				"kdf_params": {
+					"kdf_version": 1,
+					"mem_kib": 262144,
+					"iterations": 3,
+					"parallelism": 1,
+					"salt": "af6ed6d92aca7e48cfae7b9bd6959bde"
+				},
+				"account_id": "9b91c62d82126cfc78fdfba1926cfb1e"
+			},
+			"output": {
+				"stretched": "7c68871f55e9dba4360db4d0c8ee6db970f2ce9dcfa87548604d937acb1b3914",
+				"prk": "6bcd37bc6dffbede0da2ff116ec3dbe5082efe0f151155869077814efc6da13d",
+				"unlock_key": "76f6bb30644b2505664790f286604e961e70efa6590fc87102c06febd8f729bf"
+			}
+		},
+		{
+			"id": "kdf-002",
+			"comment": "The lower bound of mem_kib and of iterations",
+			"section": "vault-format.md#unlock-key",
+			"operation": "derive_unlock_key",
+			"input": {
+				"password": "746573742070617373776f7264",
+				"secret_key": "4e0ec9d353e2f15c17f6d14c25118b58",
+				"kdf_params": {
+					"kdf_version": 1,
+					"mem_kib": 65536,
+					"iterations": 3,
+					"parallelism": 1,
+					"salt": "a12d7b8c7e11eec5de129de955780658"
+				},
+				"account_id": "6dbe12860eb988b8af807c92321518cb"
+			},
+			"output": {
+				"stretched": "89ca5e6f290c9301328454b0c22aef9bfc301e6bbe22fb43b3b953f36fb1932c",
+				"prk": "272c39d04aec792750e4e6fe4268dacafc76c1ef83f03316bce14ac605427b86",
+				"unlock_key": "d39ae503c3c10bfaf54f5b269bd26efeaf911976d1fe22c52c10917230a6b712"
+			}
+		},
+		{
+			"id": "kdf-003",
+			"comment": "The upper bound of mem_kib",
+			"section": "vault-format.md#unlock-key",
+			"operation": "derive_unlock_key",
+			"input": {
+				"password": "746573742070617373776f7264",
+				"secret_key": "b2df22a4bf63b0e7c5052d630eebaf1f",
+				"kdf_params": {
+					"kdf_version": 1,
+					"mem_kib": 1048576,
+					"iterations": 3,
+					"parallelism": 1,
+					"salt": "2408f22abc885ca1bb3a42d6f27fe357"
+				},
+				"account_id": "5f4f37cae341762170546adf1c21efbd"
+			},
+			"output": {
+				"stretched": "7cd70c5e331925318620367b6356bc44d93b2af0501ea4b4abbb025095952143",
+				"prk": "d3081bd03e3ac7b7451b4a82f3fbf8f21877346be0cce04ba413a13cd4b563bb",
+				"unlock_key": "3882f3564e882d7f9b1d5edc2be9def757419f7c698956df32727b1c4151289b"
+			}
+		},
+		{
+			"id": "kdf-004",
+			"comment": "The upper bound of iterations",
+			"section": "vault-format.md#unlock-key",
+			"operation": "derive_unlock_key",
+			"input": {
+				"password": "746573742070617373776f7264",
+				"secret_key": "3d5ec4b9d1d0c18ee2b9e0d2a08874e0",
+				"kdf_params": {
+					"kdf_version": 1,
+					"mem_kib": 65536,
+					"iterations": 10,
+					"parallelism": 1,
+					"salt": "fa2218512f011bc61603459eb63fa53b"
+				},
+				"account_id": "234c3fe3979061bebcbeb60e49b293bc"
+			},
+			"output": {
+				"stretched": "66ed6db8c8c95b3d481ed5ec5557a18e39b7c5b1998e817917d8126b623b7566",
+				"prk": "9d99d79597d5c7ee4f4d1a80851cd32998f5e5fd0957950fe1c50844b278fdb5",
+				"unlock_key": "88be9c914243faac6300099b1b139b84490298d797ab0bb7652c9301e1919b6f"
+			}
+		},
+		{
+			"id": "kdf-005",
+			"comment": "A password of 1 byte. It is written out, and it does not start like the other passwords.",
+			"section": "vault-format.md#unlock-key",
+			"operation": "derive_unlock_key",
+			"input": {
+				"password": "74",
+				"secret_key": "fc33759d786caab84fd2350280dfec71",
+				"kdf_params": {
+					"kdf_version": 1,
+					"mem_kib": 65536,
+					"iterations": 3,
+					"parallelism": 1,
+					"salt": "dde460a1cb754fc0df5b0175a85876a9"
+				},
+				"account_id": "4b8886456ded2a2e8a672e9ec13813e1"
+			},
+			"output": {
+				"stretched": "677ae5ef1c0b6c4bf547722f72d7335c4797261a2d9ae8e4bc4924338d50dd99",
+				"prk": "b1a156d419bdcc7f36b4be7aeaa38a7f2e4daac724c9ec1d5a84fbb703bef59b",
+				"unlock_key": "dc4eeeda31a89a51c94f500215e59f32ef1343bf9abdfe0d75c60b5b034c7abd"
+			}
+		},
+		{
+			"id": "kdf-006",
+			"comment": "A password of 1,024 bytes",
+			"section": "vault-format.md#unlock-key",
+			"operation": "derive_unlock_key",
+			"input": {
+				"password": "74657374207878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878",
+				"secret_key": "81d544f7dd89b205c20ac16dbef49369",
+				"kdf_params": {
+					"kdf_version": 1,
+					"mem_kib": 65536,
+					"iterations": 3,
+					"parallelism": 1,
+					"salt": "34f8b7ff274f31bf0c1aeeb733083ac6"
+				},
+				"account_id": "943cab72acfc219b1575e041883e386c"
+			},
+			"output": {
+				"stretched": "5d9c21175ddbcb3b2d887fb6cb6583e2cea28ea4bfec0bd7ffbcb48afc087a8c",
+				"prk": "e5bfdf4f64440fe87d7da71d6cf5840f3f4caea4f8ee96654598ab514673baed",
+				"unlock_key": "223f11f42000e5e41b00d590193da27c6eab94af145b998070815849ceb059fc"
+			}
+		},
+		{
+			"id": "kdf-007",
+			"comment": "A password with bytes outside ASCII",
+			"section": "vault-format.md#unlock-key",
+			"operation": "derive_unlock_key",
+			"input": {
+				"password": "7465737420636166c3a920f09f9491",
+				"secret_key": "360c2851c6422904d847a0d4883eedb1",
+				"kdf_params": {
+					"kdf_version": 1,
+					"mem_kib": 65536,
+					"iterations": 3,
+					"parallelism": 1,
+					"salt": "e20722ca090b7ce8c0e003f508506e9b"
+				},
+				"account_id": "ac7b5431fd2ffffbd5dc2e0f6c1f34bd"
+			},
+			"output": {
+				"stretched": "ef0b91274a46123952cd9e89b8e843f1c5bd53688b9263988b19df077d73e262",
+				"prk": "4b1bca6abf2fff31bee3c29f8bb1623d7ba0189aa24139f6a07b9b12e5da0bfe",
+				"unlock_key": "d0dc2e6e2484b5d2ffa68fa3941988d066d6670394b31672ab8911d844905b85"
+			}
+		},
+		{
+			"id": "kdf-008",
+			"comment": "kdf_version set to 0",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "derive_unlock_key",
+			"input": {
+				"password": "746573742070617373776f7264",
+				"secret_key": "f8a8f1a65fdfd669b40f28fea101a26e",
+				"kdf_params": {
+					"kdf_version": 0,
+					"mem_kib": 65536,
+					"iterations": 3,
+					"parallelism": 1,
+					"salt": "60758009745f5d1fa2c04ffa198ebd39"
+				},
+				"account_id": "0ae7ed098a57b85730556a8a752e418b"
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "kdf-009",
+			"comment": "kdf_version set to 2",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "derive_unlock_key",
+			"input": {
+				"password": "746573742070617373776f7264",
+				"secret_key": "848f2b02df869cef10b43cf93e370092",
+				"kdf_params": {
+					"kdf_version": 2,
+					"mem_kib": 65536,
+					"iterations": 3,
+					"parallelism": 1,
+					"salt": "72616e8e8a21772c844bbeded3768994"
+				},
+				"account_id": "3b52fff342ef378defe6571c94f294ff"
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "kdf-010",
+			"comment": "kdf_version set to 65535",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "derive_unlock_key",
+			"input": {
+				"password": "746573742070617373776f7264",
+				"secret_key": "c00b2807fb5dffe903949e1dfe6df858",
+				"kdf_params": {
+					"kdf_version": 65535,
+					"mem_kib": 65536,
+					"iterations": 3,
+					"parallelism": 1,
+					"salt": "95f3167e41a5f2fe4d12d552fa1df364"
+				},
+				"account_id": "00cefd9b6d930e78eb07d1b5f6d4c10b"
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "kdf-011",
+			"comment": "mem_kib set to 0",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "derive_unlock_key",
+			"input": {
+				"password": "746573742070617373776f7264",
+				"secret_key": "e3f9a8edc365e33587dd8eaaf9c7b707",
+				"kdf_params": {
+					"kdf_version": 1,
+					"mem_kib": 0,
+					"iterations": 3,
+					"parallelism": 1,
+					"salt": "bcbef46b6f54ae7480886f2de68aab98"
+				},
+				"account_id": "b49475d13e544b8fa231d453cbd6ce64"
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "kdf-012",
+			"comment": "mem_kib set to 65535",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "derive_unlock_key",
+			"input": {
+				"password": "746573742070617373776f7264",
+				"secret_key": "83656e7d331453aff030987afb120fbb",
+				"kdf_params": {
+					"kdf_version": 1,
+					"mem_kib": 65535,
+					"iterations": 3,
+					"parallelism": 1,
+					"salt": "6052123e765bdb6bb68c48ff3b293c70"
+				},
+				"account_id": "786ec7ed34d84de8ef4c927f94865e9b"
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "kdf-013",
+			"comment": "mem_kib set to 1048577",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "derive_unlock_key",
+			"input": {
+				"password": "746573742070617373776f7264",
+				"secret_key": "b941468bfee4da2ed27593732a5e96a4",
+				"kdf_params": {
+					"kdf_version": 1,
+					"mem_kib": 1048577,
+					"iterations": 3,
+					"parallelism": 1,
+					"salt": "48e97d7b6d52e3fce953f5a63869bea6"
+				},
+				"account_id": "d75b76e6eb2d6df2add5e60f56de9168"
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "kdf-014",
+			"comment": "mem_kib set to 4294967295",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "derive_unlock_key",
+			"input": {
+				"password": "746573742070617373776f7264",
+				"secret_key": "064225d924f6825b0a59914876618383",
+				"kdf_params": {
+					"kdf_version": 1,
+					"mem_kib": 4294967295,
+					"iterations": 3,
+					"parallelism": 1,
+					"salt": "59fc42ea627e8d811e7d11ea1e9b9aba"
+				},
+				"account_id": "8954571ae2b6fcbbf2205d051003bd94"
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "kdf-015",
+			"comment": "iterations set to 0",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "derive_unlock_key",
+			"input": {
+				"password": "746573742070617373776f7264",
+				"secret_key": "76f5bdacea9e33dbed2258eabed670d9",
+				"kdf_params": {
+					"kdf_version": 1,
+					"mem_kib": 65536,
+					"iterations": 0,
+					"parallelism": 1,
+					"salt": "ce19c62e718daac64cb536e297ad8b7e"
+				},
+				"account_id": "c243a3449d96a863f5e981dd31038b73"
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "kdf-016",
+			"comment": "iterations set to 2",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "derive_unlock_key",
+			"input": {
+				"password": "746573742070617373776f7264",
+				"secret_key": "aa02d9af7daceced9bc6695faea9b227",
+				"kdf_params": {
+					"kdf_version": 1,
+					"mem_kib": 65536,
+					"iterations": 2,
+					"parallelism": 1,
+					"salt": "db3ef9cc99224bcb103041c939e552a3"
+				},
+				"account_id": "353a909a718235653f2562ad4c099861"
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "kdf-017",
+			"comment": "iterations set to 11",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "derive_unlock_key",
+			"input": {
+				"password": "746573742070617373776f7264",
+				"secret_key": "519cf2c36593ab2b8705c360465fd037",
+				"kdf_params": {
+					"kdf_version": 1,
+					"mem_kib": 65536,
+					"iterations": 11,
+					"parallelism": 1,
+					"salt": "6fb6fa4a40289a25e084d4fe3c1ee8ad"
+				},
+				"account_id": "d9b49e4074b2e597dbcfcece6de8dee1"
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "kdf-018",
+			"comment": "iterations set to 4294967295",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "derive_unlock_key",
+			"input": {
+				"password": "746573742070617373776f7264",
+				"secret_key": "ede2b7e3cc6671f7375ba21f1994e924",
+				"kdf_params": {
+					"kdf_version": 1,
+					"mem_kib": 65536,
+					"iterations": 4294967295,
+					"parallelism": 1,
+					"salt": "de8fcdc6c09564095ee4e85a1ad6c6ec"
+				},
+				"account_id": "23024e3311647ac061a207440344ae04"
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "kdf-019",
+			"comment": "parallelism set to 0",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "derive_unlock_key",
+			"input": {
+				"password": "746573742070617373776f7264",
+				"secret_key": "417404677bc6257c27d4562cff149e86",
+				"kdf_params": {
+					"kdf_version": 1,
+					"mem_kib": 65536,
+					"iterations": 3,
+					"parallelism": 0,
+					"salt": "74d514895c5013802e57b8158c64e307"
+				},
+				"account_id": "dd60b1e8c9984c063fa3109a58c2151d"
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "kdf-020",
+			"comment": "parallelism set to 2",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "derive_unlock_key",
+			"input": {
+				"password": "746573742070617373776f7264",
+				"secret_key": "67d85ce49546f55a17ae00cb01477b2d",
+				"kdf_params": {
+					"kdf_version": 1,
+					"mem_kib": 65536,
+					"iterations": 3,
+					"parallelism": 2,
+					"salt": "388ffe1351d87c6f58eb5af052175d87"
+				},
+				"account_id": "a46cc5374112997314e5b71ae1ad2cf8"
+			},
+			"error": "E_KDF_PARAMS"
+		},
+		{
+			"id": "kdf-021",
+			"comment": "parallelism set to 4294967295",
+			"section": "vault-format.md#kdf-parameters",
+			"operation": "derive_unlock_key",
+			"input": {
+				"password": "746573742070617373776f7264",
+				"secret_key": "3c622faaf7970debd419d786124b1024",
+				"kdf_params": {
+					"kdf_version": 1,
+					"mem_kib": 65536,
+					"iterations": 3,
+					"parallelism": 4294967295,
+					"salt": "ead07e7cd0a3e21698af242b2c046b24"
+				},
+				"account_id": "ce103efe84c606ae9733dd7f25dcc251"
+			},
+			"error": "E_KDF_PARAMS"
+		}
+	]
+}
