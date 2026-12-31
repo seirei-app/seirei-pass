@@ -132,7 +132,7 @@ for text in "$attachment" "See $attachment." "[The video]($attachment)" "<$attac
   accepts "an attachment as the result: $text"
 done
 tooling
-edit "macOS, because" "![x]($assets/12345678-aaaa-bbbb-cccc-123456789abc)"
+edit "Video, because" "![x]($assets/12345678-aaaa-bbbb-cccc-123456789abc)"
 rejects "an attachment as the text of Not checked" '"### Not checked" is empty'
 start "Extension, Sync server" extension/a.ts server/a.ts
 after="#### Sync server
@@ -180,9 +180,9 @@ captures="![After, the popup in Chrome for Testing 143.0.7499.40]($attachment)"
 write_body
 accepts "an extension with the browser version in the text of a capture"
 
-for name in "Before, macOS" "Before, Linux" "After, macOS" "after linux"; do
+for name in Before: After:; do
   start "Desktop UI" desktop/a.blood
-  sed "s/$name/Something/" "$body" > "$body.new" && mv "$body.new" "$body"
+  sed "s/$name/Something:/" "$body" > "$body.new" && mv "$body.new" "$body"
   rejects "a desktop change without the screenshot: $name" "Desktop UI needs an attached screenshot"
 done
 start "Desktop UI" desktop/a.blood
@@ -206,9 +206,29 @@ start "Desktop UI" desktop/a.blood
 before="Not on main: the window does not exist."
 write_body
 accepts "a new window without screenshots from main"
-after="![After, macOS]($assets/33333333-aaaa-bbbb-cccc-123456789abc)"
+after="It opens."
 write_body
-rejects "a new window without a screenshot on Linux" 'the alternative text "After, Linux:'
+rejects "a new window without a screenshot" 'the alternative text "After: <'
+start "Desktop UI, Sync server" desktop/a.blood server/a.ts
+before="![Before: the window]($assets/11111111-aaaa-bbbb-cccc-123456789abc)"
+after="#### Sync server
+
+$fence
+HTTP/1.1 409 Conflict
+$fence
+
+![After: the response]($attachment)
+
+#### Desktop UI
+
+The window opens."
+write_body
+rejects "a screenshot of the server as the one of the desktop" 'the alternative text "After, Desktop UI: <'
+after="$after
+
+![After: the window]($assets/22222222-aaaa-bbbb-cccc-123456789abc)"
+write_body
+accepts "a screenshot in the part of the desktop"
 
 tooling
 awk '{ printf "%s\r\n", $0 }' "$body" > "$body.new" && mv "$body.new" "$body"

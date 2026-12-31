@@ -207,7 +207,7 @@ for note in None TODO; do
   rejects "captures with only \"$note\"" '"### Captures" is empty'
 done
 tooling
-edit "macOS, because" "None."
+edit "Video, because" "None."
 rejects "an unexplained \"None.\" under Not checked" '"### Not checked" is empty'
 
 finish

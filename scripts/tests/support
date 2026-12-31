@@ -121,10 +121,8 @@ exit code: 4
 $fence" ;;
     Extension) captures="Chrome for Testing 143.0.7499.40, without a window." ;;
     "Desktop UI")
-      before="![Before, macOS: the unlock window after a wrong password]($assets/11111111-aaaa-bbbb-cccc-123456789abc)
-<img width=\"800\" alt=\"Before, Linux: the unlock window\" src=\"$assets/22222222-aaaa-bbbb-cccc-123456789abc\" />"
-      after="![After, macOS: the unlock window]($assets/33333333-aaaa-bbbb-cccc-123456789abc)
-![after linux]($assets/44444444-aaaa-bbbb-cccc-123456789abc)"
+      before="<img width=\"800\" alt=\"Before: the unlock window\" src=\"$assets/11111111-aaaa-bbbb-cccc-123456789abc\" />"
+      after="![After: the unlock window]($assets/22222222-aaaa-bbbb-cccc-123456789abc)"
       ;;
   esac
 }
@@ -142,7 +140,7 @@ write_body() {
       add["### Before (main)"] = "\n\n" ENVIRON["before"]
       add["### After (branch)"] = "\n\n" ENVIRON["after"]
       add["### Captures"] = "\n\n" ENVIRON["captures"]
-      add["### Not checked"] = "\n\nmacOS, because this machine runs Linux."
+      add["### Not checked"] = "\n\nVideo, because nothing moves."
     }
     /<!--/ { hidden = 1 }
     !hidden { print $0 (($0 in add) ? add[$0] : "") }

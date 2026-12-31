@@ -111,7 +111,8 @@ Push your commits, or run: gh pr checkout $pr"
 # Splits the Verification section of $work/body into files in $work:
 #   headings             "## Verification", each "### ..." heading in it, and each "#### <change type>"
 #   fields               the name and the value of each "- Name: value" line, with a tab between them
-#   images               the address and the alternative text of each image, with a tab between them
+#   images               the address of each image, the change type of its part or "-", and its
+#                        alternative text, with tabs between them
 #   comments             one line for each line that has an HTML comment
 #   <part>.text          the text of a part, without comments
 #   <part>.code          the lines inside its code blocks
@@ -223,7 +224,7 @@ split_body() {
       return substr(value, 1, length(value) - 1)
     }
 
-    function put_image(address, alt) { put("images", (address == "" ? "no address" : address) "\t" alt) }
+    function put_image(address, alt) { put("images", (address == "" ? "no address" : address) "\t" (type == "" ? "-" : type) "\t" alt) }
 
     function read_images(text,    rest, size, alt, address) {
       rest = text
@@ -428,32 +429,39 @@ not_on_main() {
   ! says_nothing "${BASH_REMATCH[1]}"
 }
 
-# Writes "before macos <address>", "after linux <address>" and so on to $work/screenshots.
-# The first of "before" and "after", and the first system, say what an image shows.
+# Writes "before" or "after", the address, the change type of the part, and the alternative text of each
+# attached image to $work/screenshots. The first "before" or "after" in the text says what it shows.
 name_screenshots() {
   awk -v assets="$assets/" '
-    BEGIN { FS = "\t" }
+    BEGIN { FS = OFS = "\t" }
     index($1, assets) == 1 {
-      when = system_name = ""
-      count = split(tolower($2), words, /[^a-z]+/)
+      count = split(tolower($3), words, /[^a-z]+/)
       for (i = 1; i <= count; i++) {
-        if (when == "" && (words[i] == "before" || words[i] == "after")) when = words[i]
-        if (system_name == "" && (words[i] == "macos" || words[i] == "linux")) system_name = words[i]
+        if (words[i] == "before" || words[i] == "after") {
+          print words[i], $1, $2, $3
+          break
+        }
       }
-      print when, system_name, $1
     }' "$work/images" > "$work/screenshots"
 }
 
+# True if the alternative text of an image names the part. With several change types, the image must
+# also be in the part of its type, or its text must name the type.
+has_screenshot() {
+  part=$1 awk '
+    BEGIN {
+      FS = "\t"
+      when = type = tolower(ENVIRON["part"])
+      sub(/[.].*/, "", when)
+      type = substr(type, length(when) + 2)
+    }
+    $1 == when && (type == "" || tolower($3) == type || index(tolower($4), type)) { found = 1 }
+    END { exit !found }' "$work/screenshots"
+}
+
 # A capture belongs to a part if it is in the part, or if its alternative text names the part.
-# With several change types, that text also names the type, or for Desktop UI the system.
 has_capture() {
-  [ ! -s "$work/$1.captures" ] || return 0
-  [ -s "$work/$1.text" ] || return 1
-  case $1 in
-    "after.Desktop UI") grep -qE '^after (macos|linux) ' "$work/screenshots" ;;
-    after.*) grep "$(printf '\t')" "$work/images" | cut -f 2 | grep -i '^after' | grep -iF "${1#after.}" > /dev/null ;;
-    *) grep -q "^$1 " "$work/screenshots" ;;
-  esac
+  [ -s "$work/$1.captures" ] || { [ -s "$work/$1.text" ] && has_screenshot "$1"; }
 }
 
 check_result() {
@@ -478,8 +486,8 @@ check_note() {
 }
 
 check_images() {
-  local address alt
-  while IFS=$'\t' read -r address alt; do
+  local address type alt
+  while IFS=$'\t' read -r address type alt; do
     if [ "$address" = "no address" ]; then
       problem "The image \"$alt\" has no address that this check can read. Write it on one line as: ![text](address)"
     elif ! [[ $address =~ ^"$assets"/[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]]; then
@@ -511,16 +519,14 @@ needs_chrome_version() {
 }
 
 needs_screenshots() {
-  local when system
-  for when in Before After; do
-    [ "$when" = After ] || ! not_on_main || continue
-    for system in macOS Linux; do
-      grep -qi "^$when $system " "$work/screenshots" ||
-        problem "$1 needs an attached screenshot with the alternative text \"$when, $system: <what it shows>\"."
-    done
-  done
-  awk 'NF == 3 && ($3 in label) && label[$3] != $1 $2 { same = 1 } { label[$3] = $1 $2 } END { exit same }' "$work/screenshots" ||
-    problem "$1 needs a different file for each screenshot, but one file has two descriptions."
+  local name
+  [ "$2" = after ] || name=", $1"
+  not_on_main || has_screenshot before ||
+    problem "$1 needs an attached screenshot with the alternative text \"Before: <what it shows>\"."
+  has_screenshot "$2" ||
+    problem "$1 needs an attached screenshot with the alternative text \"After${name:-}: <what it shows>\"."
+  awk 'BEGIN { FS = "\t" } ($2 in label) && label[$2] != $1 { same = 1 } { label[$2] = $1 } END { exit same }' "$work/screenshots" ||
+    problem "$1 needs a different file for each screenshot, but one file is both before and after."
 }
 
 check_section() {

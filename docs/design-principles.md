@@ -106,6 +106,10 @@ Every pull request that changes code shows the changed behavior running, at a na
 
 [`scripts/checks/pr-verification`](../scripts/checks/pr-verification) checks that the evidence is present and belongs to the last commit. It cannot tell whether the evidence is convincing. The reviewer decides that.
 
+### Use one machine
+
+Run the proof and `scripts/check` on one machine, and name it in the **Machine** line. Use any machine that is free and can run the change. We have several machines to do more work at the same time, not to repeat a run. No change needs a result, a capture, or a check from a second machine or a second operating system.
+
 ### Compare main and the branch
 
 Run the same commands on `main` and on the branch, each in its own temporary worktree. Paste both results.
@@ -125,18 +129,17 @@ The changed files decide the change type. The table in `scripts/checks/pr-verifi
 | Crypto or vault format | Run the real code on a real disk: create, save, and reopen an account, and refuse a wrong password and a corrupted file. The scenarios will grow from [`vault/smoke`](../vault/smoke/main.blood). If the format changes, the branch must also open a vault that `main` created. The independent vectors stay required. |
 | Sync server | Send HTTP requests to the real server on Node with SQLite, and reuse [`server/conformance`](../server/conformance/suite.ts). If the protocol changes, also run the [TLA+ model](../verification/tla/README.md) and show the counterexample that appears without the rule. |
 | CLI | Run real commands on a test vault and record them with `script`. Show the output and the exit code of an allowed read, of an item outside the scope, and of a revoked token. Remove every secret from the recording, including test secrets, and paste it into a code block. |
-| Extension | Control Chrome for Testing through the DevTools Protocol, as the [specification](specs/browser-extension.md#measurement) requires, and give its version. The first pull request with extension code replaces the placeholder `scripts/checks/extension-budget` with the real measurement. The official results for EB-1 to EB-23 come from Guilherme's MacBook, the reference machine. |
-| Desktop UI | Attach screenshots from before and after the change, on macOS and on Linux. For an animation or a flow with several steps, add a short video without sound. |
+| Extension | Control Chrome for Testing through the DevTools Protocol, as the [specification](specs/browser-extension.md#measurement) requires, and give its version. The first pull request with extension code replaces the placeholder `scripts/checks/extension-budget` with the real measurement. The timed limits count only on Guilherme's MacBook, so a pull request that must measure them runs all of its proof there. |
+| Desktop UI | Attach one screenshot from before and one from after the change, both from the same machine. For an animation or a flow with several steps, add a short video without sound. |
 | Repository tooling | Run the changed script, check, or model. Show it accept a good input and reject a bad one. This type covers `scripts/`, `.github/`, the models in `verification/`, and the settings of the tools. It is code, so it is never "Docs only". |
 | Docs only | `scripts/check` and the usual review are enough. Only documentation can have this type. A Markdown file that a shell can run is a script. |
 
 ### Where to capture
 
-Scripts make the captures on each machine. The preview tools of T3 Code show only its own browser, so they cannot capture the app.
+Scripts make the captures on the machine that runs the proof. The preview tools of T3 Code show only its own browser, so they cannot capture the app.
 
-- **MacBook.** Use `screencapture` and `ffmpeg`, and capture only the window of the app.
-- **arch-vm.** It has no display. It runs the proofs for crypto, the vault, the server, the CLI, and Chrome without a window.
-- **Linux desktop.** The first pull request for the desktop app must first bring an isolated virtual display, such as Sway or Xvfb in a container. Check GNOME and KDE before each release.
+- **macOS.** Use `screencapture` and `ffmpeg`, and capture only the window of the app.
+- **arch-vm.** It has no display. It can run the proofs for crypto, the vault, the server, the CLI, and Chrome without a window. A proof of the desktop app can run there only after a pull request adds an isolated virtual display, such as Sway or Xvfb in a container.
 
 ### Keep the proof private
 

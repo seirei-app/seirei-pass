@@ -32,7 +32,7 @@ Spec IDs: the rules in docs/specs that this change covers, such as VF-3.
 Base commit: the full hash that "git merge-base origin/main HEAD" prints. If the base branch of the
 pull request is not main, use that branch in the command. Keep the heading "Before (main)".
 Head commit: the full hash of the last commit. Run the proof again after each push.
-Machine: the computer, its operating system, and its processor.
+Machine: the one computer where everything ran, its operating system, and its processor.
 -->
 
 - Change type:
@@ -58,8 +58,9 @@ change type, put the result of each one under a heading such as "#### Sync serve
 ### Captures
 
 <!-- Scan each image or video first, and never commit it. Then attach it. The text after "#" says
-what it shows: gh pr edit <number> --attach './a.png#Before, macOS: the unlock window'
-Desktop UI needs a screenshot before and after, on macOS and on Linux, with such a text. -->
+what it shows: gh pr edit <number> --attach './a.png#Before: the unlock window'
+Desktop UI needs one screenshot from before and one from after the change, with such a text. Take both
+on the computer in the Machine line. -->
 
 ### Not checked
 
