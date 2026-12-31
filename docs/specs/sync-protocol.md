@@ -493,7 +493,7 @@ The client MUST keep the evidence: the conflicting operations, statements, and h
 
 ### Statements that the client cannot check yet
 
-The client MUST keep every valid statement that it cannot compare with its log yet, up to these limits. It ignores a statement for another vault, and a second copy of the same bytes.
+The client MUST keep every valid statement that it cannot compare with its log yet, up to these limits. It ignores a statement for another vault, and a second copy of the same bytes. It also ignores a statement of a known device if it already has one of that device with the same `seq` and hash. For an unknown device it keeps both, because the first one can have a wrong signature.
 
 | | Known device, `seq` above the verified head | Unknown device, any `seq` |
 | --- | --- | --- |
@@ -509,7 +509,7 @@ A statement and its signature take 162 bytes. The limits are therefore 10,368 by
 - **Why a drop is safe for a known device.** A correct device signs only one history, and each head commits to everything before it. If the hash at the highest `seq` matches, every dropped statement with a lower `seq` matches too. If it does not match, the client detects the fork there. Keeping only new statements would let a server replace the evidence each time, and keeping only old ones would let a dropped statement hide a fork.
 - **Why a drop is lasting for an unknown device.** Anyone can invent a `device_id` and a `seq`, so the client cannot tell which statement matters. It MUST NOT let a new statement replace an old one. An honest server cannot fill this space, unless more than 1,024 different statements arrive before the operations that add their signers.
 - **Checks before a freeze.** The client MUST NOT freeze because of a statement whose signature it has not checked. When the next operation is a `device_add`, it checks the statements of that device before it applies the operation.
-- The client MUST change these statements in the same atomic write as the verified head. The limits, the drop, and the status survive a restart.
+- The client MUST change these statements in the same atomic write as the verified head. They survive a restart, and so does the record of a drop.
 
 ### What the client does
 
@@ -972,7 +972,7 @@ The model has at least three devices. One can be revoked, and one more can be ad
 | INV-11 | **No doubled change.** Retries, crashes, and lost replies never process one `change_id` twice. |
 | INV-12 | **One winner.** With an honest server, at most one append commits for each head, and the log never forks. |
 | INV-13 | **No false alarm.** With an honest server that never loses data, no device freezes. |
-| INV-14 | **Outbox safety.** A user's change is in the outbox or in the verified log from the moment it is saved, unless the device is lost, or the change was too large to send and the same user replaced it by editing that version again. |
+| INV-14 | **Outbox safety.** A user's change is in the outbox or in the verified log from the moment it is saved, unless the device is revoked or lost, or the change was too large to send and the same user replaced it by editing that version again. |
 | INV-15 | **No unannounced device change.** If the verified log of a device contains a device change from after that device joined, and the device did not make the change itself, the device has stored a notice for it. |
 | INV-16 | **Approved changes only.** Each device change that a correct device signs matches one approval for exactly that change. In one verified log, each approval matches at most one device change. |
 | INV-17 | **Recovery starts apart.** No operation of an old log is in the new log, and no device is a member of the new log unless its `genesis` or a `device_add` in it says so. |

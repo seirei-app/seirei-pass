@@ -186,38 +186,42 @@ No run uses every bound at once. Each config combines the few that matter for it
 
 ## Results
 
-All 51 runs gave the expected result on 30 December 2026, on a MacBook with an Apple M4 Max (14 cores), OpenJDK 21.0.13.1, and TLA+ tools 1.7.4. The complete check took 63 seconds.
+All 59 runs gave the expected result on 30 December 2026, on a MacBook with an Apple M4 Max (14 cores), OpenJDK 21.0.13.1, and TLA+ tools 1.7.4. The complete check took 105 seconds.
 
 These runs keep every rule and explore every state within their bounds. Each used 4 workers, next to at most two others.
 
 | Run | States generated | Distinct states | Depth | Seconds |
 | --- | ---: | ---: | ---: | ---: |
-| `statements-ever` | 1,362,373 | 141,702 | 22 | 27 |
-| `hostile-thief` | 935,507 | 144,948 | 23 | 19 |
-| `liveness-edits` | 109,169 | 20,244 | 26 | 17 |
-| `honest` | 635,846 | 102,294 | 31 | 15 |
-| `recovery` | 883,535 | 147,190 | 28 | 17 |
-| `hostile-conflicts` | 697,485 | 130,814 | 19 | 10 |
-| `merge-order-deep` | 4,276,224 | 1,064,960 | 5 | 9 |
-| `hostile-approvals` | 506,871 | 51,841 | 19 | 7 |
-| `hostile-edits` | 474,969 | 64,313 | 17 | 6 |
-| `hostile-key-copy` | 498,788 | 60,114 | 19 | 7 |
-| `statements-full` | 205,077 | 38,196 | 22 | 3 |
-| `liveness` | 21,509 | 3,902 | 21 | 3 |
-| `liveness-blocked` | 14,467 | 3,982 | 22 | 1 |
+| `statements-unknown` | 1,915,693 | 246,608 | 25 | 38 |
+| `honest` | 1,104,736 | 183,184 | 31 | 26 |
+| `statements-revoked` | 977,562 | 103,960 | 21 | 19 |
+| `hostile-thief` | 1,055,946 | 160,289 | 24 | 24 |
+| `hostile-approvals` | 1,158,587 | 105,597 | 21 | 25 |
+| `liveness-edits` | 157,129 | 30,424 | 26 | 23 |
+| `recovery` | 883,535 | 147,190 | 28 | 21 |
+| `hostile-key-copy` | 952,568 | 102,190 | 19 | 19 |
+| `statements-late` | 727,818 | 104,912 | 24 | 15 |
+| `hostile-conflicts` | 697,485 | 130,814 | 19 | 11 |
+| `merge-order-deep` | 4,276,224 | 1,064,960 | 5 | 10 |
+| `hostile-edits` | 474,969 | 64,313 | 17 | 7 |
+| `statements-full` | 250,855 | 41,156 | 22 | 5 |
+| `statements-two` | 177,593 | 23,679 | 24 | 4 |
+| `liveness` | 26,285 | 4,922 | 21 | 2 |
+| `honest-rotation` | 136,829 | 26,547 | 26 | 3 |
 | `merge-order` | 802,816 | 262,144 | 4 | 2 |
-| `honest-rotation` | 92,129 | 17,099 | 26 | 2 |
-| `honest-thief` | 40,714 | 8,745 | 26 | 1 |
+| `honest-thief` | 70,300 | 14,501 | 26 | 1 |
+| `liveness-blocked` | 15,943 | 4,482 | 22 | 1 |
 
 The state counts and the depth are the same in every run of the check. The times depend on the computer.
 
-Each of the other 35 runs must find a counterexample. TLC searches in breadth-first order with one worker, so each counterexample of a safety property is a shortest one. This table gives the length in states:
+Each of the other 40 runs must find a counterexample. TLC searches in breadth-first order with one worker, so each counterexample of a safety property is a shortest one. This table gives the length in states:
 
 | Runs | Length of each counterexample |
 | --- | --- |
-| One rule removed | `inv-01` 5, `inv-02` 8, `inv-02-operation` 8, `inv-02-log` 8, `inv-03` 9, `inv-04` 6, `inv-05` 4, `inv-06` 3, `inv-06-sync` 7, `inv-06-items` 3, `inv-06-orphans` 1, `inv-07` 3, `inv-08` 6, `inv-09` 6, `inv-10` 7, `inv-11` 6, `inv-11-merge` 3, `inv-12` 7, `inv-13` 14, `inv-14` 3, `inv-14-size` 3, `inv-15` 4, `inv-16` 2, `inv-16-bound` 6, `inv-17` 5, `live` 11, `live-blocked` 11 |
+| One rule removed | `inv-01` 5, `inv-02` 8, `inv-02-operation` 8, `inv-02-log` 8, `inv-03` 9, `inv-04` 6, `inv-05` 4, `inv-06` 3, `inv-06-sync` 7, `inv-06-items` 3, `inv-06-orphans` 1, `inv-07` 3, `inv-08` 6, `inv-09` 6, `inv-10` 7, `inv-11` 6, `inv-11-merge` 3, `inv-12` 7, `inv-13` 14, `inv-14` 3, `inv-14-size` 3, `inv-15` 4, `inv-16` 2, `inv-16-bound` 6, `inv-17` 5, `inv-13-statement` 7, `live` 11, `live-blocked` 11 |
 | Accepted limits | `hs-04` 7, `hs-19` 6 |
-| Findings | `finding-signer` 8, `finding-ever-member` 9, `finding-late-member` 13, `finding-full` 11, `finding-outbox` 3, `finding-liveness` 4 |
+| A finding, with its rule removed | `finding-signer` 8, `finding-ever-member` 9, `finding-late-member` 12, `finding-late-full` 13, `finding-full` 13, `finding-full-two` 15 |
+| Earlier wording | `wording-signer` 9, `wording-full` 11, `finding-outbox` 3, `finding-liveness` 4 |
 
 ## Change the model
 
