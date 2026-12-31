@@ -89,7 +89,7 @@ The decisions have these consequences:
 
 - The app MUST reach all cryptography through one small interface, so that the provider can change without a change to the format.
 - `scripts/check` MUST run the [Wycheproof vectors](test-vectors/README.md#when-the-vectors-run) against `crypto.awslc`, because BLOOD's own run does not cover it.
-- The app MUST add the public key check that `crypto.awslc` leaves out. See [Signature validation](#signature-validation).
+- The app MUST run its own public key check, and MUST NOT rely on the one in `crypto.awslc`. See [Signature validation](#signature-validation).
 - `crypto.awslc` does not expose X25519, HKDF, SHA-256, or a constant-time comparison. They come from our own binding to the same AWS-LC. See [F7](#open-questions-for-guilherme).
 
 ### Notation for HKDF
