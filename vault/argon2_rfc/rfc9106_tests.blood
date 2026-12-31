@@ -1,0 +1,28 @@
+namespace seirei.argon2_rfc
+
+priv const ARGON2_OK: i32 = 0
+
+pub extern service Sys {
+    priv fn argon2id(
+        password: [u8],
+        salt: [u8],
+        secret: [u8],
+        ad: [u8],
+        mem_kib: u32,
+        iterations: u32,
+        parallelism: u32,
+        mut out: [u8],
+    ) -> i32 = "seirei_argon2id"
+}
+
+test "Argon2id matches RFC 9106, section 5.3" {
+    let password: [u8; 32] = [0x01u8; 32]
+    let salt: [u8; 16] = [0x02u8; 16]
+    let secret: [u8; 8] = [0x03u8; 8]
+    let ad: [u8; 12] = [0x04u8; 12]
+    let tag: [u8; 32] = [0u8; 32]
+    provide { Sys } {
+        assert Sys.argon2id(password, salt, secret, ad, 32, 3, 4, mut tag) == ARGON2_OK
+    }
+    assert std.enc.hex_str(tag) == "0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659"
+}

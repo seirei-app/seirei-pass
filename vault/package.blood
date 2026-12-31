@@ -1,0 +1,15 @@
+/// The vault core of Seirei Pass: accounts, items, and files, as `docs/specs/vault-format.md`
+/// defines them. `README.md` describes the API and its limits.
+Package {
+    name: "seirei.vault"
+    caps: [.Clock, .Fs, .Random]
+    test_caps: [.Clock, .Env, .Fs, .Random, .Stdio]
+    deps: [
+        Dep { name: "crypto", source: .Blood },
+        Dep { name: "crypto.awslc", source: .Blood, allow_ffi: true },
+        // Only for its Unicode 16.0.0 general categories.
+        Dep { name: "regex", source: .Blood },
+        Dep { name: "seirei.crypto", allow_ffi: true },
+    ]
+    test_deps: [Dep { name: "verify", source: .Blood }]
+}
