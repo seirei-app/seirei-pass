@@ -13,6 +13,67 @@ priv fn content(value: str) -> std.crypto.Secret<seirei.vault.ItemContent> {
 
 priv fn ms_since(start: u64) -> u64 { (std.perf.now_ns() - start) / 1_000_000 }
 
+// Case ed-06-1 of `docs/specs/test-vectors/ed25519-verify.json`. R is the identity, and the signature
+// satisfies the equation, so AWS-LC alone accepts it.
+priv const FORGED_KEY: [u8; 32] = b"\x9b\x12\x5e\xe3\x06\x6b\x71\x50\x2c\x55\x91\xfd\x24\xb8\xcd\x7e\x74\x43\xca\x46\x31\x43\x7d\x47\xcd\xba\xe7\xeb\xf4\xb2\x30\xca"
+priv const FORGED_MESSAGE: [u8; 32] = b"\x12\xfe\x94\x8e\xbd\xa5\xd1\x1f\xfa\xe7\x9d\x11\x2b\xf9\x07\x33\xdf\xc7\xe6\x52\x49\xd8\x09\xe0\xcb\x02\xf7\xdf\xad\xd0\x8b\xf6"
+priv const FORGED_SIGNATURE: [u8; 64] = b"\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xb2\x4e\x1b\xcf\x81\xe6\x87\xab\xce\x9e\x16\x0f\x9b\xab\x52\xe0\x31\x97\x09\x52\x69\x6a\x65\xf2\x8e\x06\x76\x1c\x03\x31\x23\x0f"
+
+priv fn random_key() -> std.crypto.Secret<Vec<u8>> needs { std.sys.Random } fails { std.os.Errno } {
+    let bytes = std.sys.Random.bytes(32)?
+    std.crypto.Secret.from_mut<Vec<u8>>(mut bytes)
+}
+
+/// Signs, verifies, and agrees on a secret with new keys. Returns whether every result is right.
+priv fn device_keys_work() -> bool
+    needs { seirei.vault.Crypto, std.sys.Random, std.sys.Stdio } fails { seirei.vault.Error, std.os.Errno } {
+    let seed = random_key()?
+    defer seed.wipe()
+    let public = seirei.vault.Crypto.ed25519_public_key(seed.expose_bytes())?
+    let signature = seirei.vault.Crypto.ed25519_sign(seed.expose_bytes(), b"test only message")?
+    if !seirei.vault.Crypto.ed25519_verify(public, b"test only message", signature) {
+        std.sys.Stdio.eprintln("A good signature is refused.")
+        return false
+    }
+    if seirei.vault.Crypto.ed25519_verify(public, b"test only Message", signature) {
+        std.sys.Stdio.eprintln("A signature is accepted for a changed message.")
+        return false
+    }
+    std.sys.Stdio.eprintln("A signature with a new key is accepted, and refused for a changed message.")
+
+    if seirei.vault.Crypto.ed25519_verify(FORGED_KEY, FORGED_MESSAGE, FORGED_SIGNATURE) {
+        std.sys.Stdio.eprintln("A forged signature is accepted.")
+        return false
+    }
+    std.sys.Stdio.eprintln("A forged signature whose R is the identity is refused.")
+
+    let alice = random_key()?
+    defer alice.wipe()
+    let bob = random_key()?
+    defer bob.wipe()
+    let alice_public = seirei.vault.Crypto.x25519_public_key(alice.expose_bytes())?
+    let bob_public = seirei.vault.Crypto.x25519_public_key(bob.expose_bytes())?
+    let ours: [u8; 32] = [0u8; 32]
+    defer std.mem.volatile_zero(mut ours)
+    let theirs: [u8; 32] = [0u8; 32]
+    defer std.mem.volatile_zero(mut theirs)
+    seirei.vault.Crypto.x25519_shared_secret(alice.expose_bytes(), bob_public, mut ours)?
+    seirei.vault.Crypto.x25519_shared_secret(bob.expose_bytes(), alice_public, mut theirs)?
+    if !seirei.vault.Crypto.constant_time_equal(ours, theirs) {
+        std.sys.Stdio.eprintln("The two sides have different X25519 secrets.")
+        return false
+    }
+    std.sys.Stdio.eprintln("Both sides agree on one X25519 secret.")
+
+    let refused = try seirei.vault.Crypto.x25519_shared_secret(alice.expose_bytes(), [0u8; 32], mut ours)
+    if !(refused is .Err(.Auth)) || ours != [0u8; 32] {
+        std.sys.Stdio.eprintln("An all-zero peer key is accepted, or leaves bytes behind.")
+        return false
+    }
+    std.sys.Stdio.eprintln("An all-zero X25519 peer key is refused.")
+    true
+}
+
 /// Usage: smoke <empty directory>
 pub fn main() -> u8 {
     provide {
@@ -24,6 +85,13 @@ pub fn main() -> u8 {
             std.sys.Stdio.eprintln("Usage: smoke <empty directory>")
             return 2
         }
+        let works = device_keys_work() catch {
+            _ => {
+                std.sys.Stdio.eprintln("The device keys could not be made or used.")
+                false
+            },
+        }
+        if !works { return 1 }
         let accounts = std.path.join(args[0], "accounts")
         try {
             let password = seirei.vault.Password.from_text(PASSWORD)?
@@ -76,6 +144,26 @@ pub fn main() -> u8 {
                 },
             }
             std.sys.Stdio.eprintln("A saved item reads back, and a wrong password does not open the account.")
+
+            let head = std.path.join(std.path.join(accounts, id.hex()), "head")
+            let bytes = std.sys.Fs.read(head)?
+            let middle = bytes.len() / 2
+            bytes[middle] ^= 1
+            std.sys.Fs.write(head, bytes)?
+            match try seirei.vault.Account.open(accounts, id, password, .None) {
+                .Ok(opened) => {
+                    opened.lock()
+                    std.sys.Stdio.eprintln("An account with a changed byte opened.")
+                    return 1
+                },
+                .Err(e) => {
+                    if !(e is .Damaged { part: .Head, error: .Checksum }) {
+                        std.sys.Stdio.eprintln("A changed byte gave another error: $e")
+                        return 1
+                    }
+                },
+            }
+            std.sys.Stdio.eprintln("An account with one changed byte in its head does not open.")
             0
         } catch {
             _ => {

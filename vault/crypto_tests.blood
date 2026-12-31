@@ -1,0 +1,287 @@
+/// Ed25519 and X25519 through `Crypto`: known answers, and each check that `Native` makes itself.
+///
+/// `vector_tests.blood` and `wycheproof_tests.blood` run the vector files.
+namespace seirei.vault
+
+/// A provider that calls every signature valid. Behind it, only the checks of `Native` can reject.
+priv layer AcceptAll: crypto.Crypto needs { crypto.Crypto } {
+    fn ed25519_verify(_public_key: [u8; 32], _message: [u8], _signature: [u8; 64]) -> bool { true }
+    ..
+}
+priv layer OwnChecksOnly = {
+    crypto.awslc.Sys, crypto.awslc.Live, AcceptAll, seirei.crypto.Sys, seirei.crypto.AwsLc, Native,
+}
+
+priv struct Signed { priv key: Vec<u8>, priv message: Vec<u8>, priv signature: Vec<u8> }
+
+priv fn ed25519_cases() -> Vec<std.json.Value> needs { std.sys.Env, std.sys.Fs } fails { Mismatch, std.sys.IoError } {
+    cases_of(std.sys.Fs.read(std.path.join(vectors_dir()?, "ed25519-verify.json"))?, "ed25519-verify")?
+}
+
+priv fn signed_case(id: str) -> Signed needs { std.sys.Env, std.sys.Fs } fails { Mismatch, std.sys.IoError } {
+    for case in ed25519_cases()? {
+        if text(case, "id")? != id { continue }
+        let input = member(case, "input")?
+        return Signed { key: hex(input, "public_key")?, message: hex(input, "message")?, signature: hex(input, "signature")? }
+    }
+    fail Mismatch { what: "no case $id" }
+}
+
+/// `first` followed by `second`.
+priv fn joined(first: [u8], second: [u8]) -> Vec<u8> {
+    let out = first.to_vec()
+    out.push_bytes(second)
+    out
+}
+
+/// 32 bytes that start with `first`, end with `last`, and are 0xff between them.
+priv fn high_y(first: u8, last: u8) -> [u8; 32] {
+    let out: [u8; 32] = [0xffu8; 32]
+    out[0] = first
+    out[31] = last
+    out
+}
+
+test "Ed25519 signing gives the exact bytes of RFC 8032, section 7.1, and of OpenSSL" {
+    // The RFC seeds of ed-01-1 to ed-01-5. Their signatures are in the vector file.
+    let seeds: Vec<str> = [
+        "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+        "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+        "c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7",
+        "f5e5767cf153319517630f226876b86c8160cc583bc013744c6bf255f5cc0ee5",
+        "833fe62409237b9d62ec77587520911e9a759cec1d19755b7da901b96dca3d42",
+    ]
+    provide { std.sys.SystemEnv, std.sys.SystemFs, FastCrypto } {
+        for i in 0..seeds.len() {
+            let want = signed_case("ed-01-${i + 1}")?
+            let seed = hex_bytes(seeds[i])?
+            std.test.assert_msg(Crypto.ed25519_public_key(seed)? == want.key, "ed-01-${i + 1}: another public key")
+            std.test.assert_msg(Crypto.ed25519_sign(seed, want.message)? == want.signature, "ed-01-${i + 1}: another signature")
+        }
+        // The file signs these two with a scripted nonce, which no RFC 8032 signer uses. OpenSSL made
+        // the signatures here.
+        let derived: Vec<(str, str)> = [
+            (
+                "ed-01-6",
+                "864290863a50627e157a5a7f8ecb6bcdd8a0c9a5ed5b0739dadc9326417259efd0dd58a0c55b2fdefe4bddb6d99b8072e3e6d34f2f78eaed52364476fde49100",
+            ),
+            (
+                "ed-01-7",
+                "d5704df10023544463748fd77e71b484ca42c42499fee3b854250514b7914d5bc8bbc24f475ebe7252dac7ed597f65951babfc1f783b9c36125b29c7c650a003",
+            ),
+        ]
+        for (id, signature) in derived {
+            let want = signed_case(id)?
+            let seed = Crypto.sha256(std.bytes.of_str("seirei-pass test vector\0$id\0seed"))
+            std.test.assert_msg(Crypto.ed25519_public_key(seed)? == want.key, "$id: another public key")
+            let ours = Crypto.ed25519_sign(seed, want.message)?
+            std.test.assert_msg(ours == hex_bytes(signature)?, "$id: another signature")
+            assert Crypto.ed25519_verify(want.key, want.message, ours)
+        }
+    }
+}
+
+test "Ed25519 signing refuses a seed that is not 32 bytes" {
+    provide { FastCrypto } {
+        for len in [0u64, 31, 33, 64] {
+            assert (try Crypto.ed25519_sign(Vec.filled(len, 0x42u8), b"test message")) is .Err(.Backend)
+        }
+    }
+}
+
+test "every changed bit of a signature, its key, and its message makes the signature invalid" {
+    let good = provide { std.sys.SystemEnv, std.sys.SystemFs } { signed_case("ed-01-7")? }
+    let whole = joined(joined(good.signature, good.key), good.message)
+    let changed: u64 = 0
+    provide { FastCrypto } {
+        assert Crypto.ed25519_verify(good.key, good.message, good.signature)
+        for bit in 0u64..whole.len() * 8 {
+            let bad = whole.clone()
+            bad[bit / 8] ^= 1u8 << (bit % 8).to_u8()
+            let bytes = bad.view_of()
+            std.test.assert_msg(!Crypto.ed25519_verify(bytes[64..96], bytes[96..], bytes[0..64]), "bit $bit changed is accepted")
+            changed += 1
+        }
+    }
+    assert changed == (64 + 32 + 32) * 8
+}
+
+test "the app itself rejects every bad key of the vectors" {
+    let good = provide { std.sys.SystemEnv, std.sys.SystemFs } { signed_case("ed-01-7")? }
+    let bad_keys: u64 = 0
+    provide { std.sys.SystemEnv, std.sys.SystemFs, OwnChecksOnly } {
+        // The provider would accept anything, so each rejection below comes from `Native`.
+        assert Crypto.ed25519_verify(good.key, b"another message", good.signature)
+        for case in ed25519_cases()? {
+            if flag(member(case, "output")?, "key_valid")? { continue }
+            let id = text(case, "id")?
+            let key = hex(member(case, "input")?, "public_key")?
+            std.test.assert_msg(!Crypto.ed25519_key_valid(key), "$id: the key is valid")
+            std.test.assert_msg(!Crypto.ed25519_verify(key, good.message, good.signature), "$id: the signature is valid")
+            bad_keys += 1
+        }
+    }
+    assert bad_keys == 42
+}
+
+test "the app itself rejects a key or a signature of another length" {
+    let good = provide { std.sys.SystemEnv, std.sys.SystemFs } { signed_case("ed-01-7")? }
+    // Every prefix of these that is long enough starts with a good key or a good signature.
+    let keys = joined(good.key, good.key)
+    let signatures = joined(good.signature, good.signature)
+    provide { OwnChecksOnly } {
+        for len in 0u64..=64 {
+            let key = keys.view_of()[0..len]
+            std.test.assert_msg(Crypto.ed25519_key_valid(key) == (len == 32), "a key of $len bytes")
+            let valid = Crypto.ed25519_verify(key, good.message, good.signature)
+            std.test.assert_msg(valid == (len == 32), "a signature with a key of $len bytes")
+        }
+        for len in 0u64..=128 {
+            let valid = Crypto.ed25519_verify(good.key, good.message, signatures.view_of()[0..len])
+            std.test.assert_msg(valid == (len == 64), "a signature of $len bytes")
+        }
+    }
+}
+
+test "the app itself rejects S from the group order up" {
+    let good = provide { std.sys.SystemEnv, std.sys.SystemFs } { signed_case("ed-01-7")? }
+    let cases: Vec<(str, bool)> = [
+        ("0000000000000000000000000000000000000000000000000000000000000000", true),
+        // L - 1, L, and L + 1
+        ("ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010", true),
+        ("edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010", false),
+        ("eed3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010", false),
+        ("0000000000000000000000000000000000000000000000000000000000000080", false),
+        ("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff", false),
+    ]
+    provide { OwnChecksOnly } {
+        for (s, allowed) in cases {
+            let signature = joined(good.signature[0..32], hex_bytes(s)?)
+            std.test.assert_msg(Crypto.ed25519_verify(good.key, good.message, signature) == allowed, "S = $s")
+        }
+    }
+}
+
+test "the app itself rejects R with y from p up" {
+    let good = provide { std.sys.SystemEnv, std.sys.SystemFs } { signed_case("ed-01-7")? }
+    provide { OwnChecksOnly } {
+        for sign in [0x7fu8, 0xffu8] {
+            // y = p - 2, the greatest one that is allowed. p - 1 has small order.
+            assert Crypto.ed25519_verify(good.key, good.message, joined(high_y(0xeb, sign), good.signature[32..64]))
+            // From p, which starts with 0xed, to 2^255 - 1.
+            for first in 0xedu8..=0xff {
+                let signature = joined(high_y(first, sign), good.signature[32..64])
+                std.test.assert_msg(!Crypto.ed25519_verify(good.key, good.message, signature), "R starts with $first and ends with $sign")
+            }
+        }
+    }
+}
+
+test "the app itself rejects all 14 small-order encodings of R" {
+    let good = provide { std.sys.SystemEnv, std.sys.SystemFs } { signed_case("ed-01-7")? }
+    // The table "Small-order encodings" in `sync-protocol.md`.
+    let encodings: Vec<str> = [
+        "0100000000000000000000000000000000000000000000000000000000000000",
+        "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000000080",
+        "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+        "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+        "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+        "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+        "0100000000000000000000000000000000000000000000000000000000000080",
+        "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    ]
+    assert encodings.len() == 14
+    provide { OwnChecksOnly } {
+        for r in encodings {
+            let signature = joined(hex_bytes(r)?, good.signature[32..64])
+            assert signature.len() == 64
+            std.test.assert_msg(!Crypto.ed25519_verify(good.key, good.message, signature), "R = $r is accepted")
+        }
+    }
+}
+
+/// The shared secret, or the error. The buffer starts as 0xff, and must be zero after a failure.
+priv fn agree(private_key: [u8], peer: [u8], len: u64) -> Vec<u8> needs { Crypto, std.test.Asserts } fails { Error } {
+    let shared = Vec.filled(len, 0xffu8)
+    Crypto.x25519_shared_secret(private_key, peer, mut shared) catch {
+        e => {
+            std.test.assert_msg(shared == std.Vec.zeroed_u8(len), "a failure leaves bytes in the buffer")
+            fail e
+        },
+    }
+    shared
+}
+
+test "X25519 gives the shared secrets of RFC 7748 and of OpenSSL" {
+    let cases: Vec<(str, str, str, str)> = [
+        (
+            "RFC 7748, section 5.2, the first vector",
+            "a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4",
+            "e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c",
+            "c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552",
+        ),
+        (
+            "RFC 7748, section 5.2, the second vector",
+            "4b66e9d4d1b4673c5ad22691957d6af5c11b6421e0ea01d42ca4169e7918ba0d",
+            "e5210f12786811d3f4b7959d0538ae2c31dbe7106fc03c3efc4cd549c715a493",
+            "95cbde9476e8907d7aade45cb4b873f88b595a68799fa152e6f8f7647aac7957",
+        ),
+        (
+            "RFC 7748, section 6.1, Alice",
+            "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a",
+            "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f",
+            "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742",
+        ),
+        (
+            "RFC 7748, section 6.1, Bob",
+            "5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb",
+            "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a",
+            "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742",
+        ),
+        (
+            "The agreement key of device-key-001 with Alice's public key, from OpenSSL",
+            "8271096a2c9f5844441273ab118740abcaf844c5301a3ff06861a9f026e3ed2d",
+            "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a",
+            "5e59df3efc34d3a775b3bed5ed6262b3915440e2adfc93e209f60b2a1125126e",
+        ),
+    ]
+    provide { FastCrypto } {
+        for (name, private_key, peer, want) in cases {
+            let same = agree(hex_bytes(private_key)?, hex_bytes(peer)?, 32)? == hex_bytes(want)?
+            std.test.assert_msg(same, "$name: another shared secret")
+        }
+    }
+}
+
+test "X25519 refuses points of small order and wrong lengths, and leaves only zeros" {
+    let key: [u8; 33] = [0x77u8; 33]
+    // The points whose order divides 8, from https://cr.yp.to/ecdh.html#validate.
+    let small_order: Vec<str> = [
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0100000000000000000000000000000000000000000000000000000000000000",
+        "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800",
+        "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157",
+        "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    ]
+    provide { FastCrypto } {
+        for point in small_order {
+            std.test.assert_msg((try agree(key[0..32], hex_bytes(point)?, 32)) is .Err(.Auth), "the point $point is accepted")
+        }
+        let peer = joined(Crypto.x25519_public_key(key[0..32])?, [0u8])
+        assert (try agree(key[0..32], peer[0..32], 32)).is_ok()
+        for len in [0u64, 31, 33] {
+            std.test.assert_msg((try agree(key[0..len], peer[0..32], 32)) is .Err(.Backend), "a private key of $len bytes")
+            std.test.assert_msg((try agree(key[0..32], peer[0..len], 32)) is .Err(.Backend), "a peer key of $len bytes")
+            std.test.assert_msg((try agree(key[0..32], peer[0..32], len)) is .Err(.Backend), "an output of $len bytes")
+            std.test.assert_msg((try agree(key[0..32], peer[0..len], len)) is .Err(.Backend), "a peer key and an output of $len bytes")
+        }
+    }
+}

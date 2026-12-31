@@ -1,7 +1,8 @@
-/// Wycheproof `testvectors_v1` AES-256-GCM against `crypto.awslc`.
+/// Wycheproof `testvectors_v1`: AES-256-GCM against `crypto.awslc`, and Ed25519 and X25519 against
+/// `Crypto`.
 ///
-/// `scripts/checks/vault` downloads the file, checks its hash, and sets `SEIREI_WYCHEPROOF_DIR`.
-/// Without the file, this test fails.
+/// `scripts/checks/vault` downloads the files, checks their hashes, and sets
+/// `SEIREI_WYCHEPROOF_DIR`. Without the files, these tests fail.
 namespace seirei.vault
 
 @derive(std.Json)
@@ -21,15 +22,48 @@ priv struct GcmCase {
     priv result: str
 }
 
+@derive(std.Json)
+priv struct EddsaFile { priv algorithm: str, priv numberOfTests: u64, priv testGroups: Vec<EddsaGroup> }
+@derive(std.Json)
+priv struct EddsaGroup { priv publicKey: EddsaKey, priv tests: Vec<EddsaCase> }
+@derive(std.Json)
+priv struct EddsaKey { priv curve: str, priv pk: str }
+@derive(std.Json)
+priv struct EddsaCase { priv tcId: u64, priv flags: Vec<str>, priv msg: str, priv sig: str, priv result: str }
+
+@derive(std.Json)
+priv struct XdhFile { priv algorithm: str, priv numberOfTests: u64, priv testGroups: Vec<XdhGroup> }
+@derive(std.Json)
+priv struct XdhGroup { priv curve: str, priv tests: Vec<XdhCase> }
+@derive(std.Json)
+priv struct XdhCase {
+    priv tcId: u64
+    priv flags: Vec<str>
+    priv public: str
+    priv private: str
+    priv shared: str
+    priv result: str
+}
+
+priv fn read_wycheproof<T: std.Json>(
+    name: str,
+) -> T needs { std.sys.Env, std.sys.Fs, std.test.Asserts } fails { std.sys.IoError, std.json.Bad } {
+    let dir = std.sys.Env.var("SEIREI_WYCHEPROOF_DIR") ?? ""
+    std.test.assert_msg(dir != "", "SEIREI_WYCHEPROOF_DIR is not set. Run scripts/checks/vault.")
+    std.json.decode_bytes<T>(std.sys.Fs.read(std.path.join(dir, name))?)?
+}
+
+// A flag that this file does not know may change what a case expects, so it is a failure.
+priv fn check_flags(id: u64, flags: Vec<str>, known: Vec<str>) needs { std.test.Asserts } {
+    for flag in flags {
+        std.test.assert_msg(known.contains(flag), "case $id has the unknown flag $flag")
+    }
+}
+
 test "Wycheproof AES-256-GCM" {
     provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio, crypto.awslc.Sys, crypto.awslc.Live } {
-        let dir = std.sys.Env.var("SEIREI_WYCHEPROOF_DIR") ?? ""
-        std.test.assert_msg(dir != "", "SEIREI_WYCHEPROOF_DIR is not set. Run scripts/checks/vault.")
-        let file = std.json.decode_bytes<GcmFile>(std.sys.Fs.read(std.path.join(dir, "aes_gcm_test.json"))?)?
+        let file = read_wycheproof<GcmFile>("aes_gcm_test.json")?
         assert file.algorithm == "AES-GCM"
-        let known: Vec<str> = [
-            "CounterWrap", "Ktv", "LongIv", "ModifiedTag", "Pseudorandom", "SmallIv", "SpecialCase", "ZeroLengthIv",
-        ]
         let matched: u64 = 0
         let rejected: u64 = 0
         let other_size: u64 = 0
@@ -37,9 +71,9 @@ test "Wycheproof AES-256-GCM" {
             assert group.tagSize == 128
             for case in group.tests {
                 let id = case.tcId
-                for flag in case.flags {
-                    std.test.assert_msg(known.contains(flag), "case $id has the unknown flag $flag")
-                }
+                check_flags(id, case.flags, [
+                    "CounterWrap", "Ktv", "LongIv", "ModifiedTag", "Pseudorandom", "SmallIv", "SpecialCase", "ZeroLengthIv",
+                ])
                 // The format uses only 256-bit keys and 96-bit nonces.
                 if group.keySize != 256 || group.ivSize != 96 {
                     other_size += 1
@@ -69,5 +103,95 @@ test "Wycheproof AES-256-GCM" {
         assert (matched, rejected, other_size) == (39u64, 27u64, 250u64)
         assert matched + rejected + other_size == file.numberOfTests
         std.sys.Stdio.eprintln("AES-256-GCM: $matched match, $rejected are rejected, $other_size have another key or nonce size")
+    }
+}
+
+test "Wycheproof Ed25519" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio, FastCrypto } {
+        let file = read_wycheproof<EddsaFile>("ed25519_test.json")?
+        assert file.algorithm == "EDDSA"
+        // Wycheproof calls these cases "acceptable", because RFC 8032 lets a verifier accept them. K4
+        // of the "Ed25519 verification rule" in `sync-protocol.md` rejects their keys, and that rule wins.
+        let small_order_ids: Vec<u64> = [152, 153, 154, 155, 156, 157, 158, 159]
+        let mixed_order_ids: Vec<u64> = [
+            160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180,
+        ]
+        let accepted: u64 = 0
+        let rejected: u64 = 0
+        let small_order: u64 = 0
+        let mixed_order: u64 = 0
+        for group in file.testGroups {
+            assert group.publicKey.curve == "edwards25519"
+            let key = std.enc.hex_decode_vec(group.publicKey.pk)?
+            for case in group.tests {
+                let id = case.tcId
+                check_flags(id, case.flags, [
+                    "CompressedSignature", "InvalidEncoding", "InvalidKtv", "InvalidSignature", "Ktv", "MixedOrderPublicKey",
+                    "SignatureMalleability", "SignatureWithGarbage", "SmallOrderPublicKey", "TinkOverflow",
+                    "TruncatedSignature", "Valid",
+                ])
+                let valid = Crypto.ed25519_verify(key, std.enc.hex_decode_vec(case.msg)?, std.enc.hex_decode_vec(case.sig)?)
+                match case.result {
+                    "valid" => {
+                        std.test.assert_msg(valid, "case $id: rejected")
+                        accepted += 1
+                    },
+                    "invalid" => {
+                        std.test.assert_msg(!valid, "case $id: accepted")
+                        rejected += 1
+                    },
+                    "acceptable" => {
+                        let small = small_order_ids.contains(id) && case.flags.contains("SmallOrderPublicKey")
+                        let mixed = mixed_order_ids.contains(id) && case.flags.contains("MixedOrderPublicKey")
+                        std.test.assert_msg(small || mixed, "case $id: no known reason to reject it")
+                        std.test.assert_msg(!valid && !Crypto.ed25519_key_valid(key), "case $id: accepted")
+                        if small { small_order += 1 } else { mixed_order += 1 }
+                    },
+                    other => std.test.assert_msg(false, "case $id has the unknown result $other"),
+                }
+            }
+        }
+        assert (accepted, rejected, small_order, mixed_order) == (117u64, 64u64, 8u64, 21u64)
+        assert accepted + rejected + small_order + mixed_order == file.numberOfTests
+        std.sys.Stdio.eprintln("Wycheproof Ed25519: $accepted accepted, $rejected rejected, and by our stricter rule $small_order small-order and $mixed_order mixed-order keys rejected")
+    }
+}
+
+test "Wycheproof X25519 through Crypto" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio, FastCrypto } {
+        let file = read_wycheproof<XdhFile>("x25519_test.json")?
+        assert file.algorithm == "XDH"
+        let matched: u64 = 0
+        let all_zero: u64 = 0
+        for group in file.testGroups {
+            assert group.curve == "curve25519"
+            for case in group.tests {
+                let id = case.tcId
+                check_flags(id, case.flags, [
+                    "EdgeCaseMultiplication", "EdgeCasePrivateKey", "EdgeCaseShared", "Ktv", "LowOrderPublic",
+                    "NonCanonicalPublic", "Normal", "SmallPublicKey", "SpecialPublicKey", "Twist", "ZeroSharedSecret",
+                ])
+                // "acceptable" marks inputs that a library may reject. RFC 7748 accepts them all.
+                std.test.assert_msg(
+                    case.result == "valid" || case.result == "acceptable",
+                    "case $id has the unknown result ${case.result}",
+                )
+                let private = std.enc.hex_decode_vec(case.private)?
+                let peer = std.enc.hex_decode_vec(case.public)?
+                let shared: [u8; 32] = [0xffu8; 32]
+                let result = try Crypto.x25519_shared_secret(private, peer, mut shared)
+                std.test.assert_msg(std.enc.hex_str(shared) == case.shared, "case $id: wrong shared secret")
+                if case.flags.contains("ZeroSharedSecret") {
+                    std.test.assert_msg(result is .Err(.Auth), "case $id: zero result accepted")
+                    all_zero += 1
+                } else {
+                    std.test.assert_msg(result.is_ok(), "case $id: rejected")
+                    matched += 1
+                }
+            }
+        }
+        assert (matched, all_zero) == (487u64, 31u64)
+        assert matched + all_zero == file.numberOfTests
+        std.sys.Stdio.eprintln("Wycheproof X25519: $matched match, $all_zero all-zero results rejected")
     }
 }
