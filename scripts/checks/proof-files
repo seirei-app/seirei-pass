@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Fails if any commit up to HEAD contains proof media or recorded output.
+# docs/design-principles.md#keep-the-proof-private says where they belong.
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+# File names can hold any bytes, and tr and awk on macOS reject some of them in UTF-8.
+export LC_ALL=C
+
+# Files that the product needs, such as icons. One exact path on each line.
+product_files='
+'
+
+fail() {
+  echo "$1" >&2
+  exit 1
+}
+
+shallow=$(git rev-parse --is-shallow-repository)
+[ "$shallow" = false ] || fail "The clone is shallow. Run: git fetch --unshallow"
+
+# An attribute such as "*.txt diff" makes git report a binary file as text. In an empty directory
+# and without an index, git finds no .gitattributes file.
+git_directory=$(git rev-parse --absolute-git-dir)
+empty=$(mktemp -d)
+trap 'rm -rf "$empty"' EXIT
+
+# With -z, git prints a commit hash and then the files of that commit. The newest commit is first,
+# so the last commit that is seen for a path is the one that added it.
+found=$(
+  git rev-list HEAD |
+    GIT_INDEX_FILE=$empty/index git -C "$empty" --git-dir="$git_directory" --work-tree=. \
+      -c core.attributesFile=/dev/null diff-tree --stdin -r -m --root --numstat --no-renames -z |
+    tr '\000\001-\010\012-\037\177' '\n?' |
+    product_files=$product_files awk '
+      BEGIN {
+        FS = "\t"
+        count = split(ENVIRON["product_files"], lines, "\n")
+        for (i = 1; i <= count; i++) product[lines[i]] = 1
+      }
+      NF < 3 { commit = substr($0, 1, 12); next }
+      {
+        path = $0
+        sub(/^[^\t]*\t[^\t]*\t/, "", path)
+        if (path in product) next
+        name = tolower(path)
+        if (name ~ /\.(png|jpe?g|gif|webp|avif|heic|bmp|tiff?|mp4|m4v|mov|webm|mkv|avi|pdf)$/) reason = "media"
+        else if (name ~ /(^|\/)typescript$|\.(typescript|cast|ttyrec|har)$/) reason = "recorded output"
+        else if (name ~ /(^|\/)(proofs?|\.proof|proof-output)\//) reason = "in a directory for proof"
+        else if ($1 == "-") reason = "binary"
+        else next
+        if (!(path in added)) order[++total] = path
+        added[path] = reason ", added in " commit
+      }
+      END { for (i = 1; i <= total; i++) print "- " order[i] " (" added[order[i]] ")" }'
+) || fail "git could not read every commit, so the check is incomplete."
+
+[ -z "$found" ] || fail "Proof media or recorded output is committed:
+$found
+Rewrite the branch so that no commit has these files. If a later commit only deletes them, they stay public.
+Attach a capture with: gh pr edit <number> --attach <file>
+If the product needs a file, add its path to product_files in scripts/checks/proof-files."
+
+echo "No commit up to HEAD has proof media or recorded output."
