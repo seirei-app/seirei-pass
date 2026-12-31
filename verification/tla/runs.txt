@@ -109,3 +109,47 @@ finding-liveness     OversizedChange.cfg       none  EventuallySyncedOldWording
 
 # The earlier rule of a dismissal: a match with one of several members is enough.
 one-member   DismissThree.cfg  compare-with-every-member  NoCurrentOnFork
+
+# Agent access.  Every rule is on.
+agent-server   AgentServer.cfg  none  pass
+agent-pair     AgentPair.cfg    none  pass
+agent-local    AgentLocal.cfg   none  pass
+agent-thief    AgentThief.cfg   none  pass
+agent-fork     AgentFork.cfg    none  pass
+agent-audit    AgentAudit.cfg   none  pass
+agent-audit-thief  AgentAuditThief.cfg  none  pass
+agent-record   AgentRecord.cfg  none  pass
+
+# Agent access.  One rule is off, and the invariant that needs it fails.
+ag-inv-1-policy     AgentServer.cfg  seal-only-scope                  ScopeIsEnforced
+ag-inv-1-vault-key  AgentServer.cfg  no-vault-key-for-agents          ScopeIsEnforced
+ag-inv-2            AgentServer.cfg  stop-sealing-after-revocation    RevocationEndsReading
+ag-inv-2-vault-key  AgentServer.cfg  no-vault-key-for-agents          RevocationEndsReading
+ag-inv-2-outbox     AgentServer.cfg  publish-from-log-only            RevocationEndsReading
+ag-inv-2-return     AgentServer.cfg  revoked-agent-never-returns      RevocationEndsReading
+ag-inv-3            AgentServer.cfg  use-newest-scope                 NarrowingEndsReading
+ag-inv-4            AgentLocal.cfg   stop-sealing-after-revocation    SealedOnlyWithinKnownScope
+ag-inv-5            AgentThief.cfg   revoke-agents-of-revoked-device  StolenDeviceLeavesNoAgent
+ag-inv-5-changed    AgentThief.cfg   revoke-agents-that-it-changed    StolenDeviceLeavesNoAgent
+ag-inv-5-retry      AgentThief.cfg   recompute-agents-on-retry        StolenDeviceLeavesNoAgent
+ag-inv-6            AgentThief.cfg   check-publisher-at-head          HeldBundleIsFromMember
+ag-inv-6-held       AgentThief.cfg   recheck-held-bundle              HeldBundleIsFromMember
+ag-inv-7            AgentThief.cfg   client-remembers-position        NoBundleRollback
+ag-inv-7-dropped    AgentThief.cfg   position-outlives-bundle         NoBundleRollback
+ag-inv-8            AgentRecord.cfg  record-before-release            ReleaseIsRecorded
+ag-inv-9            AgentAudit.cfg   compare-with-checkpoints         CheckpointedRecordsStay
+ag-inv-10           AgentAudit.cfg   show-gaps                        MissingRecordsShow
+ag-inv-10-false     AgentAuditThief.cfg  check-previous-hash           MissingRecordsShow
+ag-inv-11           AgentAudit.cfg   extend-own-list                  UseLogOnlyGrows
+ag-inv-12           AgentAuditThief.cfg  show-copies                   CopiesShow
+
+# Agent access.  Every rule is on, and a state that the specification accepts is reachable.
+ag-limit-local  AgentLocal.cfg   none  NoLateLocalRead
+ag-limit-fork   AgentFork.cfg    none  NoForkedRead
+ag-limit-old    AgentServer.cfg  none  NoOldSecretStillCurrent
+ag-limit-tail   AgentAudit.cfg   none  NoHiddenTail
+
+# Agent access.  Every rule is on, and agents can still do their work.
+ag-read-possible    AgentPair.cfg  none  NoReadAfterOtherRevocation
+ag-accept-possible  AgentThief.cfg   none  NoAcceptAfterTheft
+ag-audit-possible   AgentAudit.cfg   none  NoCompleteLog

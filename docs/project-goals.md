@@ -24,6 +24,16 @@ The [design principles](design-principles.md) say how we build it. Security and 
 - The server is zero-knowledge, which here means that it never sees plaintext or keys.
 - The app and the server share a written protocol specification and byte-level test vectors. They do not share code.
 
+### Command-line client and agents
+
+[Issue #27](https://github.com/seirei-app/seirei-pass/issues/27) records these decisions.
+
+- Seirei Pass gets a command-line client, `seirei`, for AI agents and automation. It reads an item or a field, starts a command with secrets in its environment, and fills in templates.
+- The client never writes a plaintext secret to disk.
+- Each agent has its own key and a scoped token for chosen vaults or items. A person can revoke it, and an audit log exists.
+
+The [agent access](specs/agent-access.md) and [command-line client](specs/cli.md) specifications propose the design, and list what is still open.
+
 ### Repository
 
 - The repository is public. It never contains secrets, credentials, personal data, or real vault data.
@@ -59,7 +69,7 @@ To close a question, replace it with the answer and a link to where Guilherme ga
 - **P4.** Does the first version need browser autofill? If it does, how does that fit with an app written entirely in BLOOD?
 - **P5.** Which item types come first: passwords, passkeys, one-time codes, notes, or files?
 - **P6.** Must the app import data from 1Password? Which export format should it read?
-- **P7.** Are mobile apps, a web app, or a command-line tool out of scope?
+- **P7.** Partly answered. A command-line client is in scope, see [the decision](#command-line-client-and-agents). Are mobile apps or a web app out of scope?
 
 ### Security
 
