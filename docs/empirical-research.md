@@ -843,13 +843,13 @@ Guilherme decided EX-20 to EX-29 and the configurable limits on 2026-12-31. The 
 
 - One `submit` listener in the detector. It needs a trusted event and a recent action by the person.
 - A click anywhere on the page is enough for the second condition, so the limits of EX-25 and the confirmation in the app remain necessary.
-- The specification names the logins that the listener misses, and the report that a stopped worker can lose. **Save this login** covers them.
+- The specification names the logins that the listener misses, and the report that a stopped worker can lose. **Save this login** covers the first kind. Nothing in the browser brings back a lost report.
 
 We rejected an observer, a timer, the permission `webRequest`, and a script in the page's own world. The [specification](specs/browser-extension.md#rejected-alternatives) gives the reasons.
 
 #### Revisit when
 
-The real extension can be measured, people report that offers are missing on websites that they use, Chrome changes how it starts workers, or Guilherme answers EX-30 or EX-31.
+The real extension can be measured, people report that offers are missing on websites that they use, Chrome changes how it starts workers, or Guilherme answers EX-30, EX-31, or EX-32.
 
 ## Template
 
