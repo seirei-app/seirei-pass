@@ -10,7 +10,7 @@ This page specifies the Seirei Pass extension for Chrome and other Chromium brow
 - Seirei Pass gets a browser extension.
 - It must be very fast. Slowness is one of Guilherme's biggest complaints about the 1Password extension. The limits are therefore numbers that a check enforces.
 
-On 2026-12-31, Guilherme also answered EX-1 to EX-29, and decided that a person can change the limits in the app. [Decisions](#decisions) lists the answers. Everything else on this page is a proposal that makes them concrete. [Open questions](#open-questions) lists the proposals that need an answer from Guilherme. [R-011](../empirical-research.md#r-011-what-makes-a-password-manager-extension-slow-and-which-limits-can-ours-keep), [R-012](../empirical-research.md#r-012-what-do-the-answers-to-ex-1-to-ex-19-need-from-browsers-and-operating-systems), and [R-013](../empirical-research.md#r-013-can-one-submit-listener-notice-a-login) have the sources and the measurements.
+On 2026-12-31, Guilherme also answered EX-1 to EX-32, and decided that a person can change the limits in the app. [Decisions](#decisions) lists the answers. Everything else on this page is a proposal that makes them concrete. [Open questions](#open-questions) lists the proposals that need an answer from Guilherme. [R-011](../empirical-research.md#r-011-what-makes-a-password-manager-extension-slow-and-which-limits-can-ours-keep), [R-012](../empirical-research.md#r-012-what-do-the-answers-to-ex-1-to-ex-19-need-from-browsers-and-operating-systems), and [R-013](../empirical-research.md#r-013-can-one-submit-listener-notice-a-login) have the sources and the measurements.
 
 - [Summary](#summary)
 - [What this design does not protect](#what-this-design-does-not-protect)
@@ -60,7 +60,7 @@ This page says "Chrome" for every [supported browser](#browsers-and-host-manifes
 6. The person chooses one. The app checks the origin again and returns that login only. The fill script writes it into the fields. On an `http` page, the app offers only logins that were saved for `http`, and the person confirms a warning first.
 7. The popup also searches the whole vault by title and website.
 8. To save or generate a password, the extension asks the app. The app shows its own window, and writes only after the person confirms there.
-9. When the person sends a login form with a password that the vault does not have for this site, the app offers to save it in the same window.
+9. When the person sends a login form with a password that the vault does not have for this site, the app offers to save it in the same window. The person can turn this off for a website there.
 
 ```mermaid
 flowchart LR
@@ -103,7 +103,7 @@ Four choices carry the design:
 
 - **The page gets what the person fills in.** A script on that page can read it at once.
 - **Every host of a site can get the login of that site.** If an attacker takes over a forgotten blog on `blog.example.com`, one choice in its menu gives them the login for `example.com`, without a second question. If the login has a one-time code, they can get that too. The mode [exact host](#websites) protects a single login against this. Another host then gets the login only if the person uses the shortcut there, picks the login, and confirms.
-- **An `http` page has no protection on the network.** Anyone between the browser and the website can read what the person fills in, and can change the page before that. The [warning](#confirmations) is the only defense for a login that was saved for `http`. A login that was saved for `https` is never filled there.
+- **An `http` page has no protection on the network.** Anyone between the browser and the website can read what the person fills in, and can change the page before that. The [warning](#confirmations) is the only defense for a login that was saved for `http`. A login that was saved for `https` is never filled there. An `https` frame inside such a page [can get one](#confirmations), and an attacker on the network then controls the page around that frame.
 - **A compromised extension can ask for logins.** It can claim any origin, and that the person used the shortcut. The app limits [how many and how fast](#limits-against-a-compromised-extension), and cannot tell a false origin from a real one. Below the limits, such an extension also learns usernames.
 - **A compromised extension can list the vault.** With enough searches, it learns the title and the websites of every item while the app is unlocked. It can then ask for the most valuable logins first.
 - **A compromised extension or a page can propose false values to save.** The person sees the host and the username in the app, but may not notice a wrong password.
@@ -359,7 +359,7 @@ Nobody signs them, so they are only hints. They contain no other data. A false h
 - On a tab without an `https` or `http` page, such as a new tab, the popup knows no origin. `search` then has none, no result matches the tab, and the handles work only for `copy`.
 - Each `fill` and each `copy` releases one login. There is no request for several.
 - The app calculates the one-time code. The secret behind it never leaves the app.
-- There is no request for all items, for an item by its ID, or for a field that is not a username, a password, or a code. No request reads or changes a setting or a [limit](#change-the-limits), and no answer contains one.
+- There is no request for all items, for an item by its ID, or for a field that is not a username, a password, or a code. No request reads or changes a setting, a [limit](#change-the-limits), or the [websites without save offers](#websites-without-save-offers), and no answer contains one of them.
 
 ### Limits against a compromised extension
 
@@ -386,8 +386,8 @@ The app counts for each pairing. These are the limits. The defaults are decided,
 The numbers above are defaults. A person can change them, and **only in the settings of the desktop app** ([decided](#decisions) on 2026-12-31). The rest of this section makes that concrete.
 
 - The unlocked app shows the limits under **Settings > Browser**. Nothing else changes them: no message from the extension, no web page, no command of `seirei`, no environment variable, no configuration file, and no other device.
-- **To raise a limit above its current value, the person enters the master password.** A higher limit gives a compromised extension more, for as long as the setting lasts, like a new pairing does. Lowering a limit needs no password.
-- Each value is a whole number from 1 to the highest value in the table, which is ten times the default. There is no value for "no limit". The app MUST say, next to a value above the default, that a compromised extension could get more. The password and the highest values are a proposal, see [EX-30](#open-questions).
+- **To change a limit, the person enters the master password** ([EX-30](#decisions)). This page applies it to every change: a higher value, a lower one, and the way back to the default. A higher limit gives a compromised extension more, for as long as the setting lasts, like a new pairing does. The answer can also mean only higher values, see [EX-33](#open-questions). To stop the extension at once, the person removes the [pairing](#pairing), which needs no password.
+- Each value is a whole number from 1 to the highest value in the table, which is ten times the default ([EX-30](#decisions)). There is no value for "no limit". The app MUST say, next to a value above the default, that a compromised extension could get more.
 - The app keeps the values in one object of the account, sealed with the account key and listed in the manifest. [XV-9](#vault-format) lists what the vault format needs. A program that cannot open the account therefore cannot read or change them unnoticed. Someone who replaces the whole account with an [old copy](../threat-model.md#devices) also brings back its old limits.
 - The values apply to all pairings of this account on this device. They never sync, and they are not in a backup file. A new or restored device starts with the defaults.
 - The app stores a change with one [commit](vault-format.md#commit-protocol). Until the commit is confirmed on the disk, the lower of the old and the new value applies.
@@ -490,7 +490,7 @@ For `http`, the text MUST say what can happen, for example: "**This page is not 
 
 A login that was saved for `https` gets no confirmation on an `http` page, because it is never filled there. If the top document is on `http`, the menu and the popup say that Seirei Pass fills only logins that were saved for `http` into this page. They always show the same text there, so it does not reveal whether another login exists. If the website has moved to `https`, the person opens that page. If a login really belongs to `http`, the person adds that website in the app.
 
-An `https` frame inside an `http` page is a document on `https`, so a login for `https` matches it. The person fills it only from the popup, with a confirmation that names the frame, the page, and the missing encryption. EX-22 does not mention this case, so it is a proposal, see [EX-32](#open-questions).
+An `https` frame inside an `http` page is a document on `https`, so a login for `https` matches it. The person can fill it there, but only from the popup, and only after a confirmation that names the frame, the page, and the missing encryption of the page ([EX-32](#decisions)). [EX-22](#decisions) still holds for the `http` page itself. The frame gets the login over an encrypted connection. Someone on the network controls the page around it, and can show false text next to the frame.
 
 The app also marks the fill as confirmed in its list. It cannot check a confirmation in the menu or the popup, because a [compromised extension](#what-this-design-does-not-protect) can claim one. Only a confirmation in the app holds against it.
 
@@ -616,12 +616,37 @@ These rules cover an offer:
 
 - "The vault has the password" means that a login of the same site, or of the same host if [rule 5](#rules) applies, has it, as its current password or as one of the [last 5](#rules-for-every-write). Here the site alone counts, and the mode, the port, and the scheme do not. The app compares in constant time. It does not look at the logins of other sites, because a page could then find out whether the person uses a password somewhere else.
 - A second account with the same password on the same site therefore causes no offer. The person can still select **Save this login**.
-- If a login has the host of the page with the mode "Never", the app makes no offer.
+- If a login has the host of the page with the mode "Never", or the person turned offers off for [this website](#websites-without-save-offers), the app makes no offer.
 - Neither the answer nor its timing tells the extension what the app found. **The limit does, slowly.** A compromised extension can use up most of the windows, send an offer with a guess, and then see whether the next `save` still gets a window. Each guess costs windows that the person sees. The app handles one `offer` at a time, and drops others that arrive before it is done.
 - Each offer that opens a window counts toward the [limits for saves](#limits-against-a-compromised-extension) ([EX-25](#decisions)). At the limit, the app makes no more offers, and the popup says so.
 - The window of an offer SHOULD NOT take the focus from the browser. The person did not ask for it, and may already type a code on the next page. The page could also notice the lost focus, and so test whether a password is in the vault. Where the operating system gives a new window the focus, the rule about the [first 500 ms](#confirmations) still protects the person, and the page can notice it. Nobody has tested what BLOOD can do here.
 - An offer MUST NOT block anything. If another confirmation window is open, the app drops the offer. A newer offer from the same pairing always closes an open one with the answer "no", also if the vault has its password and no new window opens. Any other request closes it only if that request needs a window. After a typing mistake, the wrong password is therefore gone as soon as the person sends the right one.
-- The page and the extension show nothing. The window has no button "never for this website" yet, see [EX-31](#open-questions).
+- The page and the extension show nothing.
+- Only the window of an offer has the button **Never for this website**, see the next section.
+
+### Websites without save offers
+
+[EX-31](#decisions) decides these rules:
+
+- The save offer has a button **Never for this website** in version 1. A website that is marked "never" gets no save offers.
+- Only the person's click can add a website. A page or the extension can never add one on its own.
+- The settings of the desktop app show the list, and the person can undo each entry there.
+- The app stores the list in the vault, like other settings.
+
+The rules below are additions of this page that make the decision concrete:
+
+- **An entry covers the site of the page**, with every host, port, and scheme, because an offer compares the logins of the whole site too. If [rule 5](#rules) applies to the host, the entry covers that host only. The window MUST name the site or the host at the button, and say that the person can undo the choice in the settings.
+- **An entry stops offers and nothing else**, for new logins and for changed passwords. Filling, **Save this login**, and **Generate a password** work as before. The [mode "Never"](#websites) is different: it belongs to a website of a saved login, which then matches nothing.
+- The button is in the app's own window, so a page cannot cover it or click it. The rules for [every confirmation window](#confirmations) protect it too: it ignores the first 500 ms, and the first focus is on **Cancel**. The person can also select it with the keyboard.
+- No message, no command of `seirei`, and no agent can add, remove, or read an entry. The app MUST NOT tell the extension that a website is on the list. The detector therefore still reports the form there.
+- The app looks at the list after its answer and before it compares a password. If the site is on the list, the app wipes the username and the password, and opens no window. Such an offer does not count toward the [limits for saves](#limits-against-a-compromised-extension). It still closes an open offer, like every newer one.
+- The button closes the window, saves no login, and adds the entry with one [commit](vault-format.md#commit-protocol). The click is the confirmation that [every write](#rules-for-every-write) needs. If the commit fails, the rules there apply: the app undoes the entry, says so, and continues to make offers.
+- The list is under **Settings > Browser**. To remove an entry, the person needs no master password, because an offer alone changes nothing. The settings cannot add an entry.
+- The app keeps the list in one object of the account, like the [limits](#change-the-limits). [XV-10](#vault-format) lists what the vault format needs. It applies to all pairings of this account on this device. It does not sync, and it is not in a backup file, see [EX-34](#open-questions).
+- The list has at most 1,000 entries. If it is full, the window says so in place of the button.
+- The list can show where a person has an account. In memory, it MUST be in a type that is wiped, and the app MUST wipe it on lock.
+- If the object is damaged, the app reports it and makes no offers. It MUST NOT treat the list as empty. The format already opens such an account as read-only.
+- If a new Public Suffix List changes the site of a page, an old entry no longer matches it, and the offers come back.
 
 ### Generate a password
 
@@ -792,13 +817,13 @@ The exact limits take seconds. The page loads take about 13 rounds x 5 pages x 3
 
 ## Threats and mitigations
 
-The [threat model](../threat-model.md#browser-extension) has the threats T46 to T54 and T60 to T66, with their residual risks.
+The [threat model](../threat-model.md#browser-extension) has the threats T46 to T54 and T60 to T67, with their residual risks.
 
 | Threat | Rules on this page |
 | --- | --- |
 | Malicious page (T46, T48, T49) | [Rules](#rules) for origins, [frames](#logins-in-frames), [confirmations](#confirmations), and no fill without a choice |
 | Another host of the same site, or an old Public Suffix List (T48, T54) | The mode [exact host](#websites) for single logins, and [both hosts](#menu) in the menu |
-| Network attacker on an `http` page (T60) | No fill of a login that was saved for `https`, see [rule 7](#rules). The [confirmation](#confirmations) each time for the others. |
+| Network attacker on an `http` page (T60) | No fill of a login that was saved for `https`, see [rule 7](#rules). The [confirmation](#confirmations) each time for the others, and for an `https` frame inside such a page. |
 | Clickjacking of the menu (T47) | [Clicks](#clicks) |
 | Compromised update of the extension (T50) | [Limits](#limits-against-a-compromised-extension), no [vault data on disk](#parts), the fixed [permission list](#manifest), and the release rules below |
 | False or changed login in the vault (T61) | [Confirmation in the app](#rules-for-every-write) for each write, limits for the windows, [one report for each form that the person sends](#submit-listener), and the last 5 old passwords stay |
@@ -806,6 +831,7 @@ The [threat model](../threat-model.md#browser-extension) has the threats T46 to 
 | One-time code on the clipboard (T63) | [Marks and clearing](#one-time-codes) |
 | Stolen signing key or store account (T64, T65) | The release rules below. The rest is an accepted risk. |
 | Raised limits (T66) | [Only the app](#change-the-limits) changes them, with the master password, up to a highest value |
+| Unwanted or leaked entry in the list of websites without save offers (T67) | [Only a click in the app](#websites-without-save-offers) adds one, and no answer contains one |
 | False native messaging host (T51) | [Pairing](#pairing) and [session](#session) |
 | Another client of the app (T52) | [Host](#host) and [pairing](#pairing) |
 | Page that controls its own process (T53) | Origins only from Chrome, and lists only to the [menu](#menu) |
@@ -830,7 +856,7 @@ The first implementation MUST turn these into tests. Each test MUST be seen to f
 | BX-04 | A page covers the menu, also with a transparent element, or fades, scales, clips, or moves it, before and after it opens | No choice is accepted. |
 | BX-05 | A page sets the focus on a login field by itself, also after a click somewhere else, or sends a window through 31 login pages | The menu does not open, and the app gets no `match`. |
 | BX-06 | A login form in a cross-origin frame, in a frame inside such a frame, and in a sandboxed frame | No menu in any of them. The popup asks for a confirmation with all hosts for the first two, and offers nothing for the third. |
-| BX-07 | A page on `http` with a login that was saved for `http` and one that was saved for `https`, and an `http` page with an `https` login frame. Also with the shortcut, a second time on the same page, and with a `fill` that claims a confirmation. | The login for `https` is never offered, filled, or updated on the `http` page. Each other fill needs a confirmation that names `http`. Without it, nothing is filled. |
+| BX-07 | A page on `http` with a login that was saved for `http` and one that was saved for `https`, and an `http` page with an `https` login frame. Also with the shortcut, a second time on the same page, and with a `fill` that claims a confirmation. | The login for `https` is never offered, filled, or updated on the `http` page. The `https` frame gets its login only from the popup, after a confirmation that names the frame, the page, and the missing encryption. Each other fill needs a confirmation that names `http`. Without it, nothing is filled. |
 | BX-08 | The app locks while the menu is open, and between the choice and the answer | The menu closes. Nothing is filled. |
 | BX-09 | A false host answers `match` and `unlocked`, and records everything | It learns no website, and the extension shows and fills nothing. |
 | BX-10 | A second extension, a second host process, and a program of another user connect | Each is refused. |
@@ -860,11 +886,12 @@ The first implementation MUST turn these into tests. Each test MUST be seen to f
 | BX-34 | The person sends a login form with a click and with Enter: with a new password, with one that the site already has, with one that only another site has, and with an old one from the last 5. Also a form with a code field between the username and the password, a registration that repeats the password, a form that changes a password, a payment form, a login without a username, and a host with the mode "Never". Then a wrong password, followed at once by the one that the vault has. | The app opens one window for the new password, for the one of another site, for the form with a code field, for the registration, and for the login without a username. It never shows the code as the username. After the wrong password and the right one, no window is open. It opens none in the other cases. The vault does not change before the person confirms. |
 | BX-35 | A page sends a form by itself, with `requestSubmit()`, `button.click()`, `form.submit()`, and an event of its own, without an action by the person. Then the person clicks once, and the page sends 6 forms with different passwords in one minute. | The first four cause no report. After the click, the app opens at most 5 windows, one at a time, and the vault does not change. A request that the person starts and that needs a window closes an open offer. A `match` does not. The app's answer to each `offer` has the same bytes in plaintext. |
 | BX-36 | The person sends a login form while the app is locked, closed, or not paired, or while the worker is stopped, and the page then navigates. Afterward, a search through the browser profile. | No window opens for the first three, also not after the unlock. For the last, there is one offer or none. The typed password is nowhere in the profile. |
-| BX-37 | A paired client sends every request with extra fields that name a limit. The person raises and lowers each limit in the app, with a wrong master password too, and the commit fails, stays unconfirmed, or the power fails. The stored object is damaged. A backup is restored. | No request changes a limit. Raising needs the right password. Until the commit is confirmed, the lower value applies. The counts stay. With a damaged object, the app refuses all requests from the browser. A restored account has the defaults. |
+| BX-37 | A paired client sends every request with extra fields that name a limit. The person raises and lowers each limit in the app, with a wrong master password too, and the commit fails, stays unconfirmed, or the power fails. The stored object is damaged. A backup is restored. | No request changes a limit. Each change needs the right password, and no value above the highest one is accepted. Until the commit is confirmed, the lower value applies. The counts stay. With a damaged object, the app refuses all requests from the browser. A restored account has the defaults. |
+| BX-38 | The person selects **Never for this website** in an offer for `accounts.example.com`, also in the first 500 ms, and does the same for `localhost`. Then the person sends login forms with new passwords there, on `blog.example.com`, on `http://example.com`, on `example.com:8443`, and on another site, and uses **Save this login** on `example.com`. Afterward the person removes the entry in the settings. Also: a paired client sends 10 offers for the site and then one `save`, and sends every request with extra fields that name the list. The commit fails, stays unconfirmed, or the power fails. The stored object is damaged. | Nothing happens in the first 500 ms. After the click, no login is saved, and no page of `example.com` or `localhost` causes a window for an offer. The other site does. **Save this login** still works. After the removal, the offers come back. The 10 offers use up no window, and the `save` gets one. No request adds, removes, or reads an entry, and the answer to each `offer` has the same bytes in plaintext. The entry is stored completely or not at all. With a damaged object, there are no offers. |
 
 ## Required changes to other specs
 
-This page changes no other specification. The changes below are needed before anyone implements it, and the decisions of 2026-12-31 added some of them. [Issue #41](https://github.com/seirei-app/seirei-pass/issues/41) added XV-9, XC-6, XC-7, XA-5, and XA-6, and made XV-8 and the copy rule in XV-3 decided. Whoever makes them MUST take the numbers that are free at that time.
+This page changes no other specification. The changes below are needed before anyone implements it, and the decisions of 2026-12-31 added some of them. [Issue #41](https://github.com/seirei-app/seirei-pass/issues/41) added XV-9, XC-6, XC-7, XA-5, and XA-6, and made XV-8 and the copy rule in XV-3 decided. [Issue #43](https://github.com/seirei-app/seirei-pass/issues/43) added XV-10 and XC-8, and changed XV-7, XC-6, XS-1, and XA-6. Whoever makes them MUST take the numbers that are free at that time.
 
 ### Vault format
 
@@ -880,12 +907,17 @@ This page changes no other specification. The changes below are needed before an
   - A limit of 16 pairings for each account.
 - **XV-5. Labels.** Reserve `seirei-pass/extension/v1/` for the labels on this page. The format says today that its labels start with `seirei-pass/v1/`.
 - **XV-6. Key hierarchy.** Add two rows to the [key table](vault-format.md#key-hierarchy): the signing seed of a pairing, 32 bytes, `random(32)`, sealed with the account key, and the two keys of a session, 32 bytes each, derived and never stored. State that a pairing seed never leaves the device, and that no key of the vault goes to the extension. The rule that a key serves only the purposes in that document then covers both.
-- **XV-7. Test vectors.** Add the groups `extension-pairing`, `extension-session`, and `extension-limits` to the [plan](test-vectors/README.md#plan).
+- **XV-7. Test vectors.** Add the groups `extension-pairing`, `extension-session`, `extension-limits`, and `extension-never-sites` to the [plan](test-vectors/README.md#plan).
 - **XV-8. Previous passwords.** Add a field kind for a password that an update replaced, with the password and the time of the change, and a limit of 5 for each item, the newest first. An item version has at most 261,120 bytes and one password can have 131,072, so very long passwords may not fit five times. The app then drops the oldest ones until the item fits, and says so before the person confirms the change. The format has no history of an item today: an item version replaces its parents. [EX-27](#decisions) decides this. Old passwords then also stay in each backup file.
 - **XV-9. Limits.** Add an object type for the [limits](#change-the-limits) and a sealed box purpose, with the account key as the key.
   - The object names the account and the `account_key_id` in front of the sealed box, and these bytes are the associated data. The plaintext is eight `u32` values in this order: items in a minute and in a day, sites in a minute and in a day, searches in a minute, windows for writes in a minute and in a day, and other windows in a minute. A value outside its range is `E_VALUE`.
   - The [manifest](vault-format.md#type-6-manifest) needs one new field, `extension_limits_hash: bytes[32]`. 32 zero bytes mean that the account uses the defaults. This changes the bytes of every manifest, so it belongs into the same change as the lists of XV-4 and VA-6.
   - Each [key change](vault-format.md#key-changes) that writes a new account key must seal the object again. An app that restores a copy of the account on another computer deletes it together with the pairings. The object never syncs and is not in a backup file.
+- **XV-10. Websites without save offers.** Add an object type for [this list](#websites-without-save-offers) and a sealed box purpose, with the account key as the key.
+  - The object names the account and the `account_key_id` in front of the sealed box, and these bytes are the associated data. The content is `sites: list<str>`, with 1 to 1,000 entries, sorted by their bytes and without duplicates. Each entry is a site or a host in the form of [rule 2](#rules), with 1 to 253 bytes. Anything else is `E_VALUE`.
+  - The content is [padded](vault-format.md#padding) like an item on disk, so that the size of the file does not show the exact number of entries.
+  - The [manifest](vault-format.md#type-6-manifest) needs one new field, `extension_never_sites_hash: bytes[32]`. 32 zero bytes mean that the list is empty. This belongs into the same change as XV-4, XV-9, and VA-6.
+  - The rules of XV-9 for key changes, for a restored copy, for sync, and for backup files apply. [EX-34](#open-questions) can change the last two.
 
 ### Vault core
 
@@ -896,12 +928,13 @@ The code in [`vault/`](../../vault/README.md) follows the format, so the changes
 - **XC-3.** The [index](#index-of-websites) needs no new function. `items` and `with_item` are enough, also for the titles that the search needs.
 - **XC-4.** Add a function that generates a password from `std.sys.Random`, with every allowed character equally likely. The result MUST be in a type that is wiped.
 - **XC-5.** Saving needs no new function to write: `add_item`, `update_item`, and `save` exist. The app needs a way to undo one edit that is not saved, for a commit that ended with `Rejected` or `Failed`. A later `save` would otherwise store a login that the person believes was not saved. This does not help after `Unconfirmed`, because the item then counts as saved. The app calls `save` again there.
-- **XC-6.** `Account` needs functions to read and to change the [limits](#change-the-limits). The one that raises a limit takes the master password and [checks it](vault-format.md#checking-the-master-password) itself.
+- **XC-6.** `Account` needs functions to read and to change the [limits](#change-the-limits). The one that changes a limit takes the master password and [checks it](vault-format.md#checking-the-master-password) itself.
 - **XC-7.** An update of a password must move the old one into the history of XV-8 in the same edit. The comparison for an [offer](#offer-to-save-after-a-login) runs in constant time, and wipes each password that it opened.
+- **XC-8.** `Account` needs functions to read the [websites without save offers](#websites-without-save-offers), to add one, and to remove one.
 
 ### Sync protocol
 
-- **XS-1.** No change to messages or the server. State that pairings and the limits of XV-9 never sync, and that a restored or newly enrolled device has none. A login that the browser saved is an ordinary edit, so it needs no change either.
+- **XS-1.** No change to messages or the server. State that pairings, the limits of XV-9, and the list of XV-10 never sync, and that a restored or newly enrolled device has none. A login that the browser saved is an ordinary edit, so it needs no change either.
 
 ### Agent access and command-line client
 
@@ -910,7 +943,7 @@ The code in [`vault/`](../../vault/README.md) follows the format, so the changes
 - **XA-3.** An agent that runs as the same user can reach the socket. The app MUST refuse it for lack of a pairing. Add this to the section about agents that run as the same user.
 - **XA-4.** An agent whose scope is a whole vault also gets each login that the browser saves there, without another approval (AG-9). The window for a save SHOULD say so if the chosen vault, or the login that it updates, is in the scope of an agent.
 - **XA-5.** A [bundle](agent-access.md#bundle-content) contains all fields of an item, so an agent would also get the old passwords of XV-8. Leave this field kind out of every bundle.
-- **XA-6.** State that neither `seirei` nor an agent can read or change the [limits](#change-the-limits) of the extension.
+- **XA-6.** State that neither `seirei` nor an agent can read or change the [limits](#change-the-limits) of the extension or its [websites without save offers](#websites-without-save-offers).
 
 ### Project goals
 
@@ -934,13 +967,14 @@ The code in [`vault/`](../../vault/README.md) follows the format, so the changes
 - **Keep the typed password until the next page shows that the login worked.** The offer would then come at a better moment, and never for a wrong password. But the extension would hold a password across pages and guess what "worked" means.
 - **Show the offer inside the page.** The page that sent the form is usually gone, and the next one can cover or move what the extension adds.
 - **Keep the limits in the extension or in a configuration file.** A compromised extension or another program could then raise them.
+- **Keep the websites without save offers in the extension.** The extension could then drop such a form without a message to the app. But the browser profile would hold a list of websites that the person uses, and a compromised extension could read and change it.
 - **Let the extension write to the vault after a confirmation in the menu.** A compromised update could then change every login without a sign. A window of the app costs a change of window for each save.
 - **Let the extension copy the one-time code.** It cannot mark the copy as secret, and it would need the permission `clipboardWrite`.
 - **Open every item for a search.** The index would then hold no titles. But 5,000 items need about 70 ms for each key press.
 
 ## Decisions
 
-On 2026-12-31, Guilherme answered EX-1 to EX-19, and later that day EX-20 to EX-29. [Issue #39](https://github.com/seirei-app/seirei-pass/issues/39) and [issue #41](https://github.com/seirei-app/seirei-pass/issues/41) record the answers. Guilherme corrected EX-23 after issue #41 was written, and the row below has the newer answer. All of them are decided, with that date. **Differs** marks an answer that goes against the recommendation that this page had before, or beyond it.
+On 2026-12-31, Guilherme answered EX-1 to EX-19, later that day EX-20 to EX-29, and after that EX-30 to EX-32. [Issue #39](https://github.com/seirei-app/seirei-pass/issues/39), [issue #41](https://github.com/seirei-app/seirei-pass/issues/41), and [issue #43](https://github.com/seirei-app/seirei-pass/issues/43) record the answers. Guilherme corrected EX-23 after issue #41 was written, and the row below has the newer answer. All of them are decided, with that date. **Differs** marks an answer that goes against the recommendation that this page had before, or beyond it.
 
 | ID | Decision | Recommendation | Consequence and cost |
 | --- | --- | --- | --- |
@@ -973,6 +1007,9 @@ On 2026-12-31, Guilherme answered EX-1 to EX-19, and later that day EX-20 to EX-
 | EX-27 | A password update keeps the last 5 old passwords. | Same | It protects against a wrong or false update. Old passwords stay in the vault and in its backups. See [rules for every write](#rules-for-every-write). |
 | EX-28 | For now, the signing key has no password of its own, and the store account has no physical security key. | **Differs.** It was both. | A release needs no extra step. A copy of the key file, or a stolen session of the store account, is worth more to a thief. This is an accepted risk, see T65. |
 | EX-29 | On GNOME with Wayland, a one-time code is only filled, and a message says that it was not copied. | Same | One step more on websites that ask for the code on their next page. See [one-time codes](#one-time-codes). |
+| EX-30 | Limits can be raised up to ten times each default, and changing them requires the master password. | Same. The text of this page asked for the password only to raise a limit. | Nobody can remove the brake on a compromised extension completely, also not on purpose. The password also stops someone at an unlocked computer. This page asks for it for lower values too, see EX-33. See [change the limits](#change-the-limits) and T66. |
+| EX-31 | The save offer has a button "never for this website" in version 1. A marked website gets no save offers. The settings of the desktop app show the list, and the person can undo an entry there. Only the person's click can add a website, never the page or the extension on its own. The list is stored in the vault like other settings. | **Differs.** It was no button yet. | A person who does not want to save a login is asked once and not after each login. The vault gets one more private list. The app then also misses new and changed passwords on that website. See [websites without save offers](#websites-without-save-offers) and T67. |
+| EX-32 | A login for `https` can be filled into an `https` frame inside an `http` page, only from the popup and after a confirmation. | Same | Logins in frames on old `http` pages work. Someone on the network controls the page around the frame, and can show false text next to it. See [confirmations](#confirmations) and T60. |
 | Limits | The limits of EX-7, EX-24, and EX-25 are defaults. A person can change them only in the settings of the desktop app, never from the extension or a page. Decided at 16:18 in São Paulo. | None. It was not a question. | People with unusual needs are not stuck. Higher limits give a compromised extension more. See [change the limits](#change-the-limits) and T66. |
 
 ## Open questions
@@ -981,6 +1018,5 @@ Only Guilherme can close these. The decisions above leave these details open. Ea
 
 | ID | Question | Proposal and tradeoff |
 | --- | --- | --- |
-| EX-30 | How far can a person raise the limits, and what does the app ask for? | Up to ten times each default, and with the master password. A person who wants no limit at all cannot have that. Without a highest value, one careless change would remove the only brake on a [compromised extension](#limits-against-a-compromised-extension). The password also stops someone at an unlocked computer. |
-| EX-31 | Should the window of an [offer](#offer-to-save-after-a-login) have a button "never for this website"? | Not yet. The app respects the mode "Never" of a login that exists, but a website without a login has no place for that choice. Without the button, a person who does not want to save a login sees an offer after each login there. With it, the vault needs a list of such websites, and that list is private data. |
-| EX-32 | May a login for `https` be filled into an `https` frame inside an `http` page? | Yes, only from the popup and after the [confirmation](#confirmations). The frame gets the login over an encrypted connection, so this is not the case that EX-22 stops. But someone on the network controls the page around it, and can show false text next to the frame. A refusal would be simpler to explain. It would break logins in frames on old `http` pages. |
+| EX-33 | Does a person need the master password also to lower a limit? | Yes. EX-30 says that changing the limits requires it, and this page follows these words. The answer also says "as proposed", and the text before it asked for the password only to raise a limit. The password for every change is one simple rule, and it stops someone at an unlocked computer from setting a limit so low that filling is blocked. The cost is one more password for a change that only makes the extension safer. |
+| EX-34 | Does the list of [websites without save offers](#websites-without-save-offers) sync, and is it in a backup file? | No, like the [limits](#change-the-limits), which are the other setting that this page stores. A person then marks a website again on each device, and after a restore. With sync, one click would count on every device, and the server would see only ciphertext. The list would then need a place inside a vault that syncs, and rules for two devices that change it at the same time. |
