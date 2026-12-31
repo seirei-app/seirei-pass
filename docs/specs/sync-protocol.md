@@ -440,6 +440,7 @@ For each vault, the client MUST store the following in the same atomic write as 
 | This device's own newest head statement | Lets it answer a [signed comparison](#signed-comparison) without the server |
 | [Statements above the verified head](#statements-that-the-client-cannot-check-yet) | Detects a fork or withheld operations |
 | [Statements of unknown devices](#statements-that-the-client-cannot-check-yet), and whether the client dropped one that no dismissal covers | Detects a fork that a device reports before the log adds it |
+| [Matches](#which-matches-count) that count, each with its request and reply | Lets the user compare devices at different times |
 | [Dismissals](#end-the-warning-about-an-unknown-device) | Ends the warning about an unknown device, also after a restart |
 | Outbox of signed batches and unsent changes | Makes retries safe |
 | Clock state for [timestamps](#timestamps) | Keeps timestamps increasing |
@@ -539,7 +540,7 @@ A new log carries the complete version history. The first device appends every v
 
 A server that shows two devices different histories, and never lets one see the other's operations or statements, cannot be caught through the server alone. This limit is called [fork consistency](https://www.usenix.org/legacy/event/osdi04/tech/full_papers/li_j/li_j.pdf), and it applies to every untrusted store. Withholding also looks the same as a device that is switched off.
 
-A client also cannot verify a statement by a device that joined only on the other branch, because its own log never holds that device's key. It shows Incomplete and cannot prove the fork. A false statement by an invented device looks the same. The warning stays in both cases until the user [compares two devices](#end-the-warning-about-an-unknown-device).
+A client also cannot verify a statement by a device that joined only on the other branch, because its own log never holds that device's key. It shows Incomplete and cannot prove the fork. A false statement by an invented device looks the same. The warning stays in both cases until the user [compares the device with every other member](#end-the-warning-about-an-unknown-device).
 
 A revoked device whose key is in the wrong hands can sign a false statement. An honest server rejects it, because the hash is not in its log. A hostile server can deliver it, and the client then freezes or stays Incomplete. The same device could do this before its revocation, and a hostile server can freeze a client without any key.
 
@@ -567,7 +568,7 @@ reply   = enc("comparison-reply", statement_b, signature_b, common_hash, proof)
 
 `statement_a` and `statement_b` are the [head statements](#head-statements) that each device signed and stored when it verified its current head, with their signatures. A comparison therefore needs no new head statement, and no server. `nonce` is 32 random bytes. `common_hash` is the other device's `operation_hash` at the lower of the two `seq` values.
 
-1. The asking device makes a request with a new nonce. It SHOULD sync first if the server answers. It notes which statements of unknown devices it has at this moment, and whether it dropped one. It keeps the request and this note only in memory, with at most one open request for each vault. It accepts one valid reply for each request. It MUST discard the request and the note when the user has dismissed the warning or cancels, after 10 minutes, when it freezes, and when the app locks or stops.
+1. The asking device makes a request with a new nonce. It SHOULD sync first if the server answers. It keeps the request only in memory, with at most one open request for each vault. It accepts one valid reply for each request. It MUST discard the request after that reply, after 10 minutes, when the user cancels, when it freezes, when it stores or drops a new statement of an unknown device, and when the app locks or stops.
 2. The user gives the request to the other device, which MUST be unlocked. That device MUST refuse a request for a vault that it does not have. It checks `statement_a` by the same rules as a statement from the server. It MUST reply in every status, also if it is frozen or does not know the asking device. A device on another branch could otherwise not show the fork. The one exception is a device whose own log contains its revocation. It MUST NOT reply, and MUST tell the user that it was removed from the vault.
 3. The asking device checks that the reply decodes, that it names this vault and a device other than itself, and that both signatures pass for the open request. If its own verified log never added the signer, it has no key to check with. It then treats `statement_b` as one more statement of an unknown device. A reply that fails a check changes nothing else, and it MUST NOT freeze the client.
 4. The asking device compares `common_hash` with its own hash at the lower of the `seq` in its request and the `seq` in `statement_b`. It also checks `statement_b` by the same rules as a statement from the server.
@@ -575,39 +576,57 @@ reply   = enc("comparison-reply", statement_b, signature_b, common_hash, proof)
 | Result | Meaning | What the asking device does |
 | --- | --- | --- |
 | A hash differs, and the signer is a known device, also a revoked one | Fork | It enters or keeps the status Frozen, and keeps the request and the reply as [evidence](#checks-on-every-response). It MUST NOT offer a dismissal. This evidence always contradicts its log, so only a new log ends the frozen state. |
-| Every hash matches, and the other device is not ahead | The whole log of the other device is part of this log. | It names the other device as compared. |
-| Every hash matches, and the other device is ahead | The logs are equal up to the head in the request. | It keeps `statement_b` as a [statement above its head](#statements-that-the-client-cannot-check-yet). It therefore stays Incomplete until its log reaches that `seq`, and it freezes if the hash there is different. It MUST NOT offer a dismissal. The app MUST say that this device is behind and has to sync before the next comparison. |
+| Every hash matches, and the other device is not ahead | The whole log of the other device is part of this log. | It stores a match if the signer is a member, see [Which matches count](#which-matches-count). |
+| Every hash matches, and the other device is ahead | The logs are equal up to the head in the request. | It keeps `statement_b` as a [statement above its head](#statements-that-the-client-cannot-check-yet). It therefore stays Incomplete until its log reaches that `seq`, and it freezes if the hash there is different. This is not a match. The app MUST say that this device is behind and has to sync before the next comparison. |
 
 The nonce makes the reply fresh. Without it, the other device's reply from before a fork would still match.
 
 ### End the warning about an unknown device
 
-Guilherme decided that a person can dismiss this warning, but only after a direct comparison with another device. The client MUST NOT offer a dismissal unless all of these conditions hold:
+Guilherme decided that a person can dismiss this warning, but only after a direct comparison with every current member of the device's own log. The client MUST NOT offer a dismissal unless all of these conditions hold at that moment:
 
-- A signed comparison has just matched, and the other device is not ahead. The asking device could otherwise not name a member that only the other device knows.
-- The other device is a member in the asking device's own verified log. A revoked device does not count. A device that the client knows only from the statement in question does not count either, because anyone can invent one.
-- The asking device is not frozen.
+- Every other member in the client's own verified log has a match that counts.
+- At least one match counts. If the client is the only member left, there is nobody to compare with, and it cannot dismiss the warning. [SY-16](#open-questions) asks about this case.
+- The client is not frozen.
 
-The user dismisses the warning with a separate action. The app MUST first name the compared device. It MUST also list every other member of its verified log, and say that a fork with one of them, or with a revoked device, is still possible. An earlier match with one of them MUST NOT shorten the list, because that device can have changed its log since then. A dismissal is not a [device change](#device-changes), so it needs no approval.
+#### Which matches count
 
-A dismissal has these effects:
+The user compares one device at a time, in any order. A **match** is a [signed comparison](#signed-comparison) in which every hash matches and the other device is not ahead. If the other device is ahead, it can know a member that this client does not know. The client then has to sync, and the user compares with that device again.
 
-- **It covers only what came before the request.** These are the statements of unknown devices that the client noted in step 1, and the record of a drop if the client has dropped nothing since then. A statement that arrives later can come from a device that joined after the reply.
-- **It is recorded only on this device.** In one atomic write, the client stores the request, the reply, what the dismissal covers, and that the user dismissed it. It MUST NOT send this record to the server. Every other device keeps its own warning.
+The client MUST store each match, with its request and reply, in one atomic write. Matches survive a lock and a restart, so the user can compare devices that are in different places. A match has no maximum age. It counts only if the client made the request after it stored or dropped the newest statement of an unknown device.
+
+| Event before the dismissal | Effect |
+| --- | --- |
+| A new statement of an unknown device arrives, and the client stores it or drops it | The client MUST discard the open request and every match in the same atomic write. The user compares every member again. An exact copy of a stored statement is not new. |
+| The log adds a member | The new member needs a match too. The other matches still count. |
+| The log revokes a member | It needs no match any more, and a match with it no longer counts. The other matches still count. |
+| A member is lost or out of reach | The dismissal stays blocked until the user reaches the device or revokes it. |
+| The log gets another operation | No effect on the matches |
+| A comparison finds a fork, or the client freezes for another reason | The client MUST discard the open request and every match, and stays Frozen. A match with another device never ends the frozen state. |
+
+- The app MUST show which members have a match that counts and which ones are missing.
+- For a member that the user has lost, the app MUST offer to [revoke](#device-revocation-and-key-rotation) it. A revocation is a device change with its own approval, and a client with this warning can make one. The app MUST first say that nobody can detect a fork with that device afterward, and that the user should not revoke a device that they still have for this purpose.
+
+#### What a dismissal does
+
+The user dismisses the warning with a separate action. If the log has ever revoked a device, the app MUST first say that a fork that a revoked device started is still possible, and that other devices can be on it. A dismissal is not a [device change](#device-changes), so it needs no approval.
+
+- **It covers every statement of an unknown device that the client has at that moment, and the record of a drop.** Every match that counts is newer than all of them.
+- **It is recorded only on this device.** In one atomic write, the client stores the matches, what the dismissal covers, and that the user dismissed it. It MUST NOT send this record to the server. Every other device keeps its own warning.
 - **It does not erase evidence.** The client MUST keep every covered statement, and the statement still counts toward the limit. When the log adds the signer, the dismissal of that statement ends. The client then checks the statement as if nobody had dismissed it, and freezes if it proves a fork.
 - **It ends no other warning.** The client becomes Current only if it has no other reason to be Incomplete.
 
-A second copy of a covered statement changes nothing. Every other new statement of an unknown device starts the warning again, and only a new comparison can end it. If there is no room for a statement, the client drops it and starts the warning again. That also happens when the server repeats a dropped statement, because the client cannot recognize it.
+A second copy of a covered statement changes nothing. Every other new statement of an unknown device starts the warning again, and the user has to compare every member again. If there is no room for a statement, the client drops it and starts the warning again. That also happens when the server repeats a dropped statement, because the client cannot recognize it.
 
-#### What a match proves
+#### Why this is enough
 
-A correct device enrolls another one only after its own verified log contains the `device_add`. If the compared device had enrolled the unknown signer, its log would contain that operation. The asking device's log contains the whole log of the compared device. It would then contain the operation too, and the signer would not be unknown. A match therefore rules out a fork with the compared device, up to the time of its reply.
+Suppose that the statement is real, so its signer joined on another branch. Follow the enrollments that led to the signer, and take the first device that this client's log does not contain. The device that enrolled it is in this client's log. A correct device enrolls another one only after its own log contains the `device_add`, so the enrolling device knew this operation before the statement arrived. If it is still a member, it needs a match with a later request. In that comparison, it is ahead or on another branch, and neither gives a match.
 
-A match does not rule out these cases:
+This does not depend on the order of the comparisons, or on the time between them. It leaves these limits:
 
-- **A fork with a third device.** If another member enrolled the signer on another branch, the compared device does not know of it. The client then shows Current on a fork, as in HS-34. A comparison with every member on the list would have prevented the dismissal, because at least one of them has an operation that the asking device does not have. If the vault never had other devices than these two, this case does not exist. Whether one comparison is enough is open as [SY-15](#open-questions).
-- **A compared device in the wrong hands.** Whoever has its signing key can sign a false match.
-- **A compared device whose own files came from an old copy.** It does not know the branch that it was on.
+- **A fork with a revoked device.** If the enrolling device is revoked, nobody asks it. The client can then show Current on a fork, as in HS-35. The server can also show that branch to a current member after its match, so the fork can grow to include members. A later comparison with such a member shows it. This is the cost of revoking a lost device.
+- **A member in the wrong hands.** Whoever has its signing key can sign a false match.
+- **A member whose own files came from an old copy.** It does not know the branch that it was on.
 
 ## Device changes
 
@@ -990,10 +1009,11 @@ A scripted server attacks the real client. Each scenario states the status that 
 | HS-29 | Delivers a valid operation of another branch in a reply that claims a longer log, and then the client's own branch | The client applies the operation. Frozen, fork, at the other operation. |
 | HS-30 | Shows a fork, and then claims an old head that is an ancestor of the client's log | Frozen, fork. The app does not offer to restore the server's log. |
 | HS-31 | Claims an old head in a reply that also holds a valid new operation, or sends that operation to a frozen client. After the user resumes, it shows another operation at that `seq`. | Frozen, rollback. Incomplete after the resume. Frozen, fork, at the other operation. |
-| HS-32 | Invents a statement by an unknown device. The user compares with a member that has the same log, and dismisses the warning. The server then sends a copy of the statement, and later another one. | Incomplete. Current after the dismissal, after a restart, and after the copy. Incomplete after the other statement. |
+| HS-32 | Invents a statement by an unknown device. The user compares with every other member, all with the same log, and dismisses the warning. The server then sends a copy of the statement, and later another one. | Incomplete. Current after the dismissal, after a restart, and after the copy. Incomplete after the other statement. |
 | HS-33 | Shows two clients different branches, and delivers a statement by a device that joined only on the other branch. The user compares the two clients. | Frozen, fork. The app does not offer a dismissal. |
-| HS-34 | As HS-33, but the user compares with a third client that is not on the other branch, and dismisses the warning | Current. The app has named the client on the other branch. Frozen, fork, after a comparison with that client. |
-| HS-35 | As HS-34, and then delivers another `device_add` of the unknown device, on the client's own branch | Current after the dismissal. Frozen, fork, after the `device_add`. |
+| HS-34 | As HS-33, but with a third client that is not on the other branch. The user first compares with the third client. | Incomplete after the match with the third client. The app does not offer a dismissal, and names the client on the other branch as missing. Frozen, fork, after a comparison with that client. |
+| HS-35 | Delivers a statement by a device that joined only on another branch. The client's log revokes the member that enrolled it. The user compares with every other member, and dismisses the warning. The server then delivers another `device_add` of the unknown device, on the client's own branch. | Current after the dismissal, on a fork with the revoked device. The app has named this limit. Frozen, fork, after the `device_add`. |
+| HS-36 | Delivers a second statement by an unknown device after all but one of the comparisons, with and without room for it | Incomplete after the last comparison. The app does not offer a dismissal until every member matches again. |
 
 ### Client suite
 
@@ -1018,14 +1038,17 @@ These scenarios test the client's own rules, with an honest server or none.
 | CL-15 | The log contains a device change that names this device as the author, but this client did not make it | A notice that says that someone else may have the signing key |
 | CL-16 | A revocation covers two vaults, and the server refuses the operation for one | One prompt. The app shows the vault in which the device is still a member. |
 | CL-17 | During a warning about an unknown device, the user enters a matching 40-digit code, or a reply that is for an earlier request, has a changed byte, or comes from an unknown device, a revoked device, or this device | The warning stays, and the app does not offer a dismissal. |
-| CL-18 | The other device is ahead, and every hash matches | The app does not offer a dismissal. The client is Incomplete until its log reaches the head in the reply. After that, a new comparison allows a dismissal. |
-| CL-19 | A new statement of an unknown device arrives between the request and the reply, with and without room for it | The dismissal does not cover it. The client stays Incomplete. |
-| CL-20 | The user compares the client with every other member, and a new statement of an unknown device arrives. The user then compares with one member again. | Before the dismissal, the app lists every member except the last one compared. |
+| CL-18 | The other device is ahead, and every hash matches | This is not a match. The client is Incomplete until its log reaches the head in the reply. After that, a new comparison with this device can match. |
+| CL-19 | A new statement of an unknown device arrives between a request and its reply, with and without room for it | The client discards the request and every match, and does not accept the reply. |
+| CL-20 | Before the last comparison, the log adds a member, or revokes one that has no match | The app asks for a match with the new member, and no longer asks for one with the revoked member. The other matches still count, also after a restart. |
 | CL-21 | A device that is offline or frozen, and a device whose log contains its own revocation, get a request | The first two reply with their stored head statement. The third one does not reply. |
+| CL-22 | One of the members is lost | The app does not offer a dismissal. After the revocation of that member and a match with every other one, it does. |
+| CL-23 | The user revokes the only other device during the warning | The app does not offer a dismissal. |
+| CL-24 | One comparison matches, and the next one finds a fork. The user then compares with the first device again. | Frozen, fork, also after the last comparison and after a restart |
 
 ### Keep the tests honest
 
-Each check MUST be seen to fail. The suite therefore includes broken servers and clients, and it passes only if they fail. At least these faults are needed: no compare-and-swap, a swap that compares `seq` only, an unconditional insert in a D1 batch, no K4 in the key check, last-writer-wins merging, a client that does not store its verified head, a client that accepts an unlocked session as an approval, a client that uses one approval for a different change, a client that stores a notice after the write that advances the head, and a client that dismisses a warning without a comparison.
+Each check MUST be seen to fail. The suite therefore includes broken servers and clients, and it passes only if they fail. At least these faults are needed: no compare-and-swap, a swap that compares `seq` only, an unconditional insert in a D1 batch, no K4 in the key check, last-writer-wins merging, a client that does not store its verified head, a client that accepts an unlocked session as an approval, a client that uses one approval for a different change, a client that stores a notice after the write that advances the head, a client that dismisses a warning without a comparison, and a client that dismisses it after a match with only one of several members.
 
 ## Invariants for the TLA+ model
 
@@ -1036,7 +1059,7 @@ The model has at least three devices. One can be revoked, and one more can be ad
 | ID | Invariant |
 | --- | --- |
 | INV-1 | **No accepted rollback.** The verified log of a device only grows. Each earlier value is a prefix of each later value. |
-| INV-2 | **Fork detected.** Suppose that the verified logs of two devices are not prefixes of each other, and that one of the two receives an operation or a statement that commits to the other's branch. (a) It is frozen as soon as its own log has reached that `seq`, and, for a statement, has also added the signer. The order of the two does not matter. This does not cover a statement that it [had no room to keep](#statements-that-the-client-cannot-check-yet). (b) Once its own log reaches that `seq`, it never shows Current, whoever signed the statement and whether or not it had room. The only exception is a statement that a [dismissal](#end-the-warning-about-an-unknown-device) covers, also as a drop. A reply in a signed comparison counts as received. |
+| INV-2 | **Fork detected.** Suppose that the verified logs of two devices are not prefixes of each other, and that one of the two receives an operation or a statement that commits to the other's branch. (a) It is frozen as soon as its own log has reached that `seq`, and, for a statement, has also added the signer. The order of the two does not matter. This does not cover a statement that it [had no room to keep](#statements-that-the-client-cannot-check-yet). (b) Once its own log reaches that `seq`, it never shows Current, whoever signed the statement and whether or not it had room. The only exception is a statement that a [dismissal](#end-the-warning-about-an-unknown-device) covers, also as a drop, about a fork with a revoked device. INV-18 states it exactly. A reply in a signed comparison counts as received. |
 | INV-3 | **Forks never join.** After the verified logs of two devices diverge, no operation that one of them signs from then on enters the verified log of the other. |
 | INV-4 | **Convergence.** Two devices with the same verified log, an empty outbox, and a key for every epoch have the same current versions, displayed versions, members, and epoch. |
 | INV-5 | **Order independence.** The merge gives the same result for every order of the versions in which parents come first. |
@@ -1052,7 +1075,7 @@ The model has at least three devices. One can be revoked, and one more can be ad
 | INV-15 | **No unannounced device change.** If the verified log of a device contains a device change from after that device joined, and the device did not make the change itself, the device has stored a notice for it. |
 | INV-16 | **Approved changes only.** Each device change that a correct device signs matches one approval for exactly that change. In one verified log, each approval matches at most one device change. |
 | INV-17 | **Recovery starts apart.** No operation of an old log is in the new log, and no device is a member of the new log unless its `genesis` or a `device_add` in it says so. |
-| INV-18 | **A dismissal hides no fork with the compared device.** Suppose that a device shows Current after a dismissal. Its verified log then contains the whole log that the compared device had when it replied. If it received an operation or a statement about another branch, at a `seq` that its log has reached, then this was a statement, and it came before the request of a dismissal. At that dismissal, at least one member that the app named had an operation that the device did not have. This last part does not cover a fork with a revoked device. |
+| INV-18 | **A dismissal hides only a fork that a revoked device took part in.** Suppose that a device shows Current after a dismissal, and that it received an operation or a statement about another branch, at a `seq` that its log has reached. Then this was a statement, and it came before the dismissal. At the dismissal, the log had revoked a device that signed the statement or one of the operations of that branch that this log did not have. If the log has revoked no device, INV-2 (b) therefore holds without an exception. |
 
 A reply to a request that the client gave up on does not count as received. INV-2 needs a signer that is correct for the statements that the client drops, because only a correct device signs one history. INV-3 depends on the signed `prev_hash`. INV-13 needs a separate run with an honest server. That run MUST include statements of revoked devices. INV-15 says nothing about a change that the server hides.
 
@@ -1063,8 +1086,8 @@ With an honest server, fair scheduling, and an end to new edits, every member th
 ### What the model must show and cannot show
 
 - The model MUST include runs in which each invariant is broken on purpose, by removing one rule at a time.
-- The model MUST include the earlier rules and wording of INV-2, INV-14, and the liveness property as runs that fail, so that nobody restores them by mistake. [R-002](../empirical-research.md#r-002-does-the-sync-protocol-keep-its-promises-in-a-bounded-model) explains them.
-- The model MUST include HS-04, HS-19, and HS-34 as reachable states, to document the limits of fork detection, of notices, and of a dismissal.
+- The model MUST include the earlier rules and wording of INV-2, INV-14, and the liveness property as runs that fail, so that nobody restores them by mistake. [R-002](../empirical-research.md#r-002-does-the-sync-protocol-keep-its-promises-in-a-bounded-model) explains them. The same applies to the earlier rule that a match with one member is enough, see [R-004](../empirical-research.md#r-004-does-a-match-with-every-member-close-the-gap).
+- The model MUST include HS-04, HS-19, and HS-35 as reachable states, to document the limits of fork detection, of notices, and of a dismissal.
 - The model MUST include a state in which a client is Current after a dismissal. INV-18 would otherwise also hold if nobody could dismiss anything.
 - The model does not cover the code, cryptography, metadata, or the steps inside an enrollment. The [threat model](../threat-model.md#how-to-check-these-properties) assigns enrollment and key secrecy to a protocol verifier such as ProVerif or Tamarin.
 
@@ -1087,8 +1110,9 @@ Only Guilherme can close these. The IDs `V`, `S`, and `P` refer to the [project 
 | SY-11 | How often does the app write a backup file, how many does it keep, and does every device write them (V5)? | It says only "periodically". A longer interval loses more changes when every device is lost. |
 | SY-12 | After how long should the app warn that a device has not confirmed a device change, or that another device's last seen entry is old? | It shows both lists and has no warning that depends on time. |
 | SY-13 | Should cryptography enforce the approval, so that an unlocked app cannot sign a device change without the master password? | Only the app enforces it. A signing key that opens with the master password alone would be stronger, and it would change the vault format and the log. |
-| SY-14 | Answered in [issue #23](https://github.com/seirei-app/seirei-pass/issues/23). A person can end the warning that a statement by an unknown device causes, but only after a direct comparison with another device. | See [End the warning about an unknown device](#end-the-warning-about-an-unknown-device). |
-| SY-15 | Should a dismissal need a match with every other member instead of one? One match does not show a fork with a third device. A match with every current member does, as long as none of them is ahead, except for a fork with a device that the log has revoked. One lost or distant device would then block the dismissal until the user revokes it. | One match is enough, as SY-14 says. The app names every other member. |
+| SY-14 | Answered in [issue #23](https://github.com/seirei-app/seirei-pass/issues/23). A person can end the warning that a statement by an unknown device causes, but only after a direct comparison. SY-15 says with which devices. | See [End the warning about an unknown device](#end-the-warning-about-an-unknown-device). |
+| SY-15 | Answered in [pull request #24](https://github.com/seirei-app/seirei-pass/pull/24). A dismissal needs a match with every current member of the device's own log. A lost device must be revoked first, and the dismissal stays blocked until then. | See [Which matches count](#which-matches-count). |
+| SY-16 | How can a person end the warning on the only device that is left in the log, for example after they revoked a lost one? There is nobody to compare with. While the warning lasts, the device cannot enroll another one either. | No dismissal is possible, because it would need no comparison at all. Sync and local editing continue. |
 
 Version 1 leaves out these features on purpose: log compaction, vault deletion through the API, file attachments, sharing between people, recovery through other people, and push notifications. [Notices](#notices) do not need push, because each device creates them from its own log. Until compaction exists, deleted and replaced ciphertext stays on the server. The payload hash in the header lets a later version remove old payloads without breaking the chain.
 

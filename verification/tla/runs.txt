@@ -19,8 +19,11 @@ merge-order-deep     MergeOrderDeep.cfg         none  pass
 hostile-edits        HostileEdits.cfg           none  pass
 hostile-frozen       HostileFrozen.cfg          none  pass
 statements-full      StatementsFull.cfg         none  pass
+dismiss-revoked      DismissRevoked.cfg         none  pass
+dismiss-member       DismissMember.cfg          none  pass
 statements-two       StatementsFullTwo.cfg      none  pass
-dismiss-late         DismissLateMember.cfg      none  pass
+dismiss-alone        DismissAlone.cfg           none  pass
+dismiss-lost         DismissLost.cfg            none  pass
 honest-invented      HonestInvented.cfg         none  pass
 liveness             Liveness.cfg               none  pass
 honest-rotation      HonestRotation.cfg         none  pass
@@ -62,14 +65,18 @@ inv-16  HostileApprovals.cfg  require-approval               ApprovedChangesOnly
 inv-16-bound    HostileApprovals.cfg  approval-covers-one-change  ApprovedChangesOnly
 inv-17  Recovery.cfg          restore-starts-new-log         RecoveryStartsApart
 inv-18          DismissTwo.cfg    compare-before-dismissal       NoCurrentOnFork
-inv-18-three    DismissThree.cfg  compare-before-dismissal       DismissalHidesNoPeerFork
-inv-18-member   DismissTwo.cfg    compare-with-member            NoCurrentOnFork
+inv-18-three    DismissThree.cfg  compare-before-dismissal       DismissalHidesOnlyRevoked
+inv-18-member   DismissMember.cfg  compare-before-dismissal      NoCurrentOnFork
+inv-18-new      DismissChain.cfg  new-member-needs-match         NoCurrentOnFork
+inv-18-lost     DismissLost.cfg   compare-with-every-member      LostMemberBlocksDismissal
+inv-18-nobody   DismissAlone.cfg  compare-with-someone           NoCurrentOnFork
+inv-18-reply    DismissTwo.cfg    check-signer-of-reply          NoCurrentOnFork
 inv-18-replay   DismissTwo.cfg    compare-with-fresh-reply       NoCurrentOnFork
-inv-18-later    DismissTwo.cfg    dismiss-only-earlier-statements  NoCurrentOnFork
+inv-18-later    DismissTwo.cfg    restart-after-new-statement    NoCurrentOnFork
+inv-18-drop     DismissFull.cfg   restart-after-drop             NoCurrentOnFork
 inv-18-common   DismissFull.cfg   compare-common-seq             ForkDetected
-inv-18-evidence  DismissLateMember.cfg  keep-dismissed-statements  ForkDetected
-inv-18-behind   DismissChain.cfg  dismiss-only-when-not-behind   DismissalHidesNoPeerFork
-inv-18-drop     DismissFull.cfg   dismiss-only-earlier-drops     DismissalHidesNoPeerFork
+inv-18-behind   DismissChain.cfg  match-only-when-not-behind     NoCurrentOnFork
+inv-18-evidence  DismissReturn.cfg  keep-dismissed-statements    ForkDetected
 inv-18-signer   DismissTwo.cfg    dismiss-statements-not-signers  NoCurrentOnFork
 live    Liveness.cfg          sign-again                     EventuallySynced
 live-blocked    LivenessBlocked.cfg  send-past-oversized         EventuallySynced
@@ -77,11 +84,12 @@ live-blocked    LivenessBlocked.cfg  send-past-oversized         EventuallySynce
 # Every rule is on, and a client reaches a state that the specification accepts.
 hs-04   HostileEdits.cfg      none  NoHiddenFork
 hs-19   HostileThief.cfg      none  NoHiddenDeviceChange
-hs-34   DismissThree.cfg      none  NoCurrentOnFork
+hs-35   DismissRevoked.cfg    none  NoCurrentOnFork
 
 # Every rule is on, and a client is Current again after a valid dismissal.
-dismissal-possible       DismissTwo.cfg   none  NoDismissal
-dismissal-possible-full  DismissFull.cfg  none  NoDismissalOfDrop
+dismissal-possible       DismissThree.cfg  none  NoDismissal
+dismissal-possible-full  DismissFull.cfg   none  NoDismissalOfDrop
+dismissal-possible-lost  DismissLost.cfg   none  NoDismissal
 
 # One rule from the six findings of the model is off, and the finding comes back.
 finding-signer       StatementsRevoked.cfg     check-revoked-signers       ForkDetected
@@ -98,3 +106,6 @@ wording-signer       StatementsRevoked.cfg     none  ForkDetectedOldWording
 wording-full         StatementsFull.cfg        none  ForkDetectedOldWording
 finding-outbox       OversizedChange.cfg       none  OutboxSafetyOldWording
 finding-liveness     OversizedChange.cfg       none  EventuallySyncedOldWording
+
+# The earlier rule of a dismissal: a match with one of several members is enough.
+one-member   DismissThree.cfg  compare-with-every-member  NoCurrentOnFork

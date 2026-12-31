@@ -127,10 +127,9 @@ PassesValidity(l, o) ==
 
 NoApproval == [id |-> NoId, by |-> 0, kind |-> "none", target |-> {}, remaining |-> {}]
 NoBackup == [exists |-> FALSE, versions |-> <<>>, log |-> <<>>]
-\* `seq` is the head in the request, `log` is what the reply commits to, and `covers`
-\* and `coversDrop` say what a match lets the user dismiss.  `ghost` goes to `compared`.
-NoComparison == [peer |-> 0, seq |-> 0, log |-> <<>>, covers |-> {}, coversDrop |-> FALSE,
-                 ghost |-> [log |-> <<>>, heard |-> {}, dropped |-> FALSE, ahead |-> {}]]
+\* The open request of a direct comparison and its reply.  `seq` is the head in the request,
+\* and `log` is what the reply commits to.
+NoComparison == [peer |-> 0, seq |-> 0, log |-> <<>>]
 
 \* All fields are durable except the two volatile ones.  VF-6 lets a client
 \* change all durable fields in one atomic write, so each action is one write.
@@ -149,13 +148,15 @@ NewDevice ==
    approval |-> NoApproval, \* Volatile
    replies |-> {},          \* Volatile: heads of the replies that it still accepts
    comparison |-> NoComparison,  \* Volatile: the direct comparison that its user started
+   matched |-> {},          \* Devices whose comparison matched since the last new statement
+                            \* of an unknown signer
    \* The ghosts below record what happened to the device.  The actions of the user
    \* and of the server write them, and no client rule reads them.
    saved |-> {},            \* Each saved change: its id, its body, and what the user edited
    heard |-> {},            \* Commitments that it received and that its log does not contain
-   compared |-> {}]         \* For each dismissal: the real log of the other device when it
-                            \* replied, what this device had heard before it asked, and which
-                            \* members that the app named had operations that it did not have
+   dismissals |-> {}]       \* For each dismissal: whether this device had dropped a statement,
+                            \* and which operations that it had heard of came from a branch on
+                            \* which a device that its log had revoked signed something
 
 IsLive(d) == dev[d].life = "live"
 IsSyncing(d) == IsLive(d) /\ dev[d].status = "ok" /\ d \in MembersSeen(dev[d].log)
@@ -266,7 +267,7 @@ Extended(d, s, o) ==
 Frozen(s, evidence) ==
   [s EXCEPT !.status = "frozen",
             !.kept = AsEvidence(s.log, @) \union {Entry(NoSigner, o, TRUE) : o \in evidence},
-            !.replies = {}, !.comparison = NoComparison]
+            !.replies = {}, !.comparison = NoComparison, !.matched = {}]
 
 \* The client can compare two commitments only when they have the same seq.  The
 \* operation can add the signer of a statement about an earlier seq.
@@ -572,10 +573,14 @@ ReceivedStatements(s, arrived) ==
                         ELSE IF Rule("keep-highest-statement") THEN above
                         ELSE {k \in above : ~isFull(k)})
       drops == new # {} /\ ~hasRoom
+      \* Matches from before a new statement say nothing about it.
+      restarts == \/ new # {} /\ hasRoom /\ Rule("restart-after-new-statement")
+                  \/ drops /\ Rule("restart-after-drop")
   IN IF wrong # {} /\ Rule("compare-statements-with-log") THEN Frozen(s, wrong)
      ELSE [s EXCEPT !.kept = Remaining(l, @ \union stored),
                     !.unknownDropped = @ \/ (drops /\ Rule("remember-dropped-unknown")),
-                    !.comparison.coversDrop = @ /\ (drops => ~Rule("dismiss-only-earlier-drops"))]
+                    !.comparison = IF restarts THEN NoComparison ELSE @,
+                    !.matched = IF restarts THEN {} ELSE @]
 
 DeliverStatement(d, e, o, isSigned) ==
   LET s == dev[d]
@@ -633,83 +638,80 @@ HostileServer ==
 (* The direct comparison.  The user carries a signed request from d to p and a signed *)
 (* reply back.  The server has no part in it.                                         *)
 
-\* A bound for each device, not a rule.
+\* A bound for each device, not a rule.  A large config sets a lower one.
 MaxDismissals == 2
 
 \* What d has not resolved yet about unknown signers.
 Undismissed(s) == {k \in Unknown(s.log, s.kept) : ~IsDismissed(s, k)}
 
-\* The logs that the reply of p can commit to.  A nonce makes p sign its log of now.
-\* Without it, any earlier reply of p passes.  The impostor claims a match.  A
-\* device that knows of its own revocation does not reply.
-RepliesOf(p, l) ==
-  IF p \notin Devices THEN {l}
-  ELSE IF ~IsLive(p) \/ p \notin MembersSeen(dev[p].log) THEN {}
-  ELSE IF Rule("compare-with-fresh-reply") THEN {dev[p].log}
-  ELSE {SubSeq(dev[p].log, 1, i) : i \in JoinedAt(p)..Len(dev[p].log)}
+HasWarning(s) == Undismissed(s) # {} \/ s.unknownDropped
 
-\* d makes the request, and p signs the reply.  A statement that reaches d between the two
-\* would not be covered, so one step gives the server no less.  A comparison without a
-\* warning only delivers statements of p, which the server can do as well.
+\* The logs that the reply of p can commit to.  A nonce makes p sign its log of now.
+\* Without it, any earlier reply of p passes.  Without a check of the signer, someone else
+\* can claim a match in the name of p.  A device that knows of its own revocation does not
+\* reply, and a lost one cannot.
+RepliesOf(p, l) ==
+  (IF Rule("check-signer-of-reply") THEN {} ELSE {l})
+  \union
+  (IF ~IsLive(p) \/ p \notin MembersSeen(dev[p].log) THEN {}
+   ELSE IF Rule("compare-with-fresh-reply") THEN {dev[p].log}
+   ELSE {SubSeq(dev[p].log, 1, i) : i \in JoinedAt(p)..Len(dev[p].log)})
+
+\* d makes the request, and p signs the reply.  A new statement that reaches d between the
+\* two would close the request, so one step gives the server no less.  A comparison without
+\* a warning only delivers statements of p, which the server can do as well.
 Compare(d, p) ==
   LET s == dev[d]
-  IN /\ IsSyncing(d) /\ s.comparison = NoComparison
-     /\ Undismissed(s) # {} \/ s.unknownDropped
-     /\ Cardinality(s.compared) < MaxDismissals
+  IN /\ IsSyncing(d) /\ s.comparison = NoComparison /\ p \notin s.matched
+     /\ HasWarning(s)
+     /\ Cardinality(s.dismissals) < MaxDismissals
      /\ \E l \in RepliesOf(p, s.log) :
-          Set(d, [s EXCEPT !.comparison =
-            [peer |-> p, seq |-> Len(s.log), log |-> l,
-             covers |-> Undismissed(s), coversDrop |-> s.unknownDropped,
-             ghost |-> [log |-> IF p \in Devices THEN dev[p].log ELSE <<>>,
-                        heard |-> {h.op : h \in Unknown(s.log, s.heard)},
-                        dropped |-> s.unknownDropped, ahead |-> {}]]])
+          Set(d, [s EXCEPT !.comparison = [peer |-> p, seq |-> Len(s.log), log |-> l]])
      /\ UNCHANGED <<sent, server, commits, granted, backup>>
-
-\* The user of s dismisses these statements, and the drop if `coversDrop` is true.
-Dismissed(s, covers, coversDrop) ==
-  [s EXCEPT !.dismissed = @ \union covers,
-            !.kept = IF Rule("keep-dismissed-statements") THEN @ ELSE @ \ covers,
-            !.unknownDropped = @ /\ ~coversDrop]
 
 \* d reads the reply.  Its head statement and the hash at the common seq count like
 \* statements from the server, so a different hash freezes d.  If p is ahead, d keeps its
-\* head and stays Incomplete.  Otherwise, the user dismisses the warning.
-Dismiss(d) ==
+\* head, and p does not count as matched.
+ReadReply(d) ==
   LET s == dev[d]
       c == s.comparison
-      carried == IF IsKnown(s.log, c.peer)
-                 THEN {Last(c.log), c.log[Min(c.seq, Len(c.log))]} ELSE {}
-      used == IF Rule("compare-common-seq") THEN carried ELSE carried \intersect {Last(c.log)}
+      carried == {Last(c.log), c.log[Min(c.seq, Len(c.log))]}
+      used == IF Rule("compare-common-seq") THEN carried ELSE {Last(c.log)}
       read == ReceivedStatements([s EXCEPT !.comparison = NoComparison],
                                  {Entry(c.peer, o, TRUE) : o \in used})
-      isTimely == Rule("dismiss-only-earlier-statements")
       isAhead == Len(c.log) > Len(s.log)
-      named == Members(s.log) \ {d, c.peer}
-      ahead == {e \in named : ~IsPrefix(dev[e].log, s.log)}
-      after == IF read.status = "frozen" \/ (isAhead /\ Rule("dismiss-only-when-not-behind"))
-               THEN read
-               ELSE [Dismissed(read, IF isTimely THEN c.covers ELSE Undismissed(s),
-                               c.coversDrop \/ ~isTimely)
-                     EXCEPT !.compared = @ \union {[c.ghost EXCEPT !.ahead = ahead]}]
+      after == IF read.status = "frozen" \/ (isAhead /\ Rule("match-only-when-not-behind"))
+               THEN read ELSE [read EXCEPT !.matched = @ \union {c.peer}]
   IN /\ IsSyncing(d) /\ c # NoComparison
      /\ SetAfterReceiving(d, after,
           {[from |-> Signer(c.peer), op |-> o, signed |-> TRUE, room |-> TRUE] : o \in carried})
      /\ UNCHANGED <<sent, server, commits, granted, backup>>
 
-\* What the specification forbids: the user dismisses the warning and compares nothing.
-DismissWithoutComparison(d) ==
+\* Which members have to match before a dismissal is decided when the user dismisses.  The
+\* removed rule "compare-with-every-member" is the earlier rule, in which one is enough.
+CanDismiss(d) ==
   LET s == dev[d]
-  IN /\ ~Rule("compare-before-dismissal") /\ IsSyncing(d)
-     /\ Undismissed(s) # {} \/ s.unknownDropped
-     /\ Set(d, Dismissed(s, Undismissed(s), s.unknownDropped))
+      others == (MembersSeen(s.log) \ {d})
+                  \intersect IF Rule("new-member-needs-match") THEN Devices ELSE Founders
+  IN \/ ~Rule("compare-before-dismissal")
+     \/ /\ s.matched \intersect others # {} \/ ~Rule("compare-with-someone")
+        /\ others \subseteq s.matched \/ ~Rule("compare-with-every-member")
+
+Dismiss(d) ==
+  LET s == dev[d]
+      isByRevoked(h) == \E o \in Range(LogOf(h.op)) \ Range(s.log) : o.author \in Revoked(s.log)
+      ghost == [dropped |-> s.unknownDropped,
+                byRevoked |-> {h.op : h \in {i \in s.heard : isByRevoked(i)}}]
+  IN /\ IsSyncing(d) /\ HasWarning(s) /\ CanDismiss(d)
+     /\ Cardinality(s.dismissals) < MaxDismissals
+     /\ Set(d, [s EXCEPT
+          !.dismissed = @ \union Undismissed(s),
+          !.kept = IF Rule("keep-dismissed-statements") THEN @ ELSE @ \ Undismissed(s),
+          !.unknownDropped = FALSE, !.matched = {}, !.comparison = NoComparison,
+          !.dismissals = @ \union {ghost}])
      /\ UNCHANGED <<sent, server, commits, granted, backup>>
 
-\* Someone who shows the user a device that is in no log.
-Impostor == 99
-
-CompareSome(d) ==
-  \E p \in (MembersSeen(dev[d].log) \ {d})
-          \union (IF Rule("compare-with-member") THEN {} ELSE {Impostor}) : Compare(d, p)
+CompareSome(d) == \E p \in MembersSeen(dev[d].log) \ {d} : Compare(d, p)
 
 ----------------------------------------------------------------------------
 (* The honest server *)
@@ -802,7 +804,7 @@ Next ==
   \/ HostileServer
   \/ HonestServer
   \/ \E d \in Targets : InventStatement(d)
-  \/ \E d \in Comparers : CompareSome(d) \/ Dismiss(d) \/ DismissWithoutComparison(d)
+  \/ \E d \in Comparers : CompareSome(d) \/ ReadReply(d) \/ Dismiss(d)
 
 Spec == Init /\ [][Next]_vars
 
@@ -862,22 +864,25 @@ ForkDetected ==
     (IsForkEvidence(d, h) /\ h.room /\ IsKnown(dev[d].log, h.from))
       => dev[d].status = "frozen"
 
-\* INV-2, second part, without its exception for a dismissal.  It holds in every run in
-\* which nobody compares, and in one in which the other founder is the only device that can
-\* have enrolled the signer.
+\* INV-2, second part, without its exception for a fork with a revoked device.  It holds in
+\* every run in which the log of the comparing device revokes nobody.
 NoCurrentOnFork ==
   \A d \in LiveDevices : \A h \in dev[d].heard :
     IsForkEvidence(d, h) => ~ShowsCurrent(dev[d])
 
-\* INV-18, and the exception in the second part of INV-2.  While d is Current, the log of
-\* each device with which it compared is part of its own, as that log was at the reply.
-\* Every sign of a fork that d received came before the request of a dismissal, and one of
-\* the members that the app named then would have prevented that dismissal.
-DismissalHidesNoPeerFork ==
+\* INV-18, and the exception in the second part of INV-2.  If a dismissal hides a fork, d had
+\* received every sign of it before, and its log had revoked a device that signed one of the
+\* missing operations.
+DismissalHidesOnlyRevoked ==
   \A d \in LiveDevices : ShowsCurrent(dev[d]) =>
-    /\ \A c \in dev[d].compared : IsPrefix(c.log, dev[d].log)
-    /\ \A h \in dev[d].heard : IsForkEvidence(d, h) =>
-         \E c \in dev[d].compared : h.op \in c.heard /\ c.ahead # {}
+    \A h \in dev[d].heard : IsForkEvidence(d, h) =>
+      \E c \in dev[d].dismissals : h.op \in c.byRevoked
+
+\* A member that is lost from the start never matches.  It blocks every dismissal until the
+\* log revokes it.
+LostMemberBlocksDismissal ==
+  \A d \in LiveDevices : (ShowsCurrent(dev[d]) /\ dev[d].dismissals # {}) =>
+    Stolen \subseteq Revoked(dev[d].log)
 
 \* INV-2 before the exceptions for unknown signers and for a lack of room.
 ForkDetectedOldWording ==
@@ -1027,15 +1032,19 @@ NoHiddenDeviceChange ==
         IsDeviceChange(o) => \A p \in Range(dev[d].log) \ Range(dev[e].log) :
           p.author \notin o.target \/ o \in dev[d].notices
 
-\* HS-34 needs no statement of its own.  A comparison with one device says nothing about a
-\* third one, so NoCurrentOnFork is false in DismissThree.
+\* A device that is the only member left cannot dismiss anything.
+DismissalNeedsMember ==
+  [][\A d \in Devices : dev'[d].dismissals # dev[d].dismissals
+       => Members(dev[d].log) \ {d} # {}]_vars
+
+\* HS-35 needs no statement of its own.  A comparison with every member says nothing about a
+\* revoked device, so NoCurrentOnFork is false in DismissRevoked.
 
 \* A dismissal is possible: a client is Current again after one.
-NoDismissal == \A d \in Devices : IsCurrent(d) => dev[d].compared = {}
+NoDismissal == \A d \in Devices : IsCurrent(d) => dev[d].dismissals = {}
 
 \* The same after the client dropped a statement for a lack of room.
 NoDismissalOfDrop ==
-  \A d \in Devices : IsCurrent(d) =>
-    \A c \in dev[d].compared : ~c.dropped
+  \A d \in Devices : IsCurrent(d) => \A c \in dev[d].dismissals : ~c.dropped
 
 =============================================================================

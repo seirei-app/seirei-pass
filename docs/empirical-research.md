@@ -28,7 +28,8 @@ An entry has one of these statuses: `Open`, `Decided`, `Inconclusive`, or `Super
 | --- | --- | --- | --- | --- |
 | [R-001](#r-001-do-independent-ed25519-verifiers-agree-on-our-vectors) | 2026-12-30 | Do independent Ed25519 verifiers agree on our vectors? | Decided | Yes, with the wrapper. Merge the vectors. |
 | [R-002](#r-002-does-the-sync-protocol-keep-its-promises-in-a-bounded-model) | 2026-12-30 | Does the sync protocol keep its promises in a bounded model? | Decided | Not as first written. Six fixes, and the old rules stay as runs that must fail. |
-| [R-003](#r-003-does-a-comparison-with-one-device-make-it-safe-to-dismiss-a-fork-warning) | 2026-12-30 | Does a comparison with one device make it safe to dismiss a fork warning? | Decided | Yes for a fork with that device. No for a fork with a third device, which is open as SY-15. |
+| [R-003](#r-003-does-a-comparison-with-one-device-make-it-safe-to-dismiss-a-fork-warning) | 2026-12-30 | Does a comparison with one device make it safe to dismiss a fork warning? | Superseded by R-004 | Yes for a fork with that device. No for a fork with a third device. |
+| [R-004](#r-004-does-a-match-with-every-member-close-the-gap) | 2026-12-31 | Does a match with every member close the gap? | Decided | Yes, except for a fork with a revoked device. |
 
 ## Entries
 
@@ -147,7 +148,7 @@ The client exists and simulation tests can run the same scenarios with the real 
 
 ### R-003: Does a comparison with one device make it safe to dismiss a fork warning?
 
-- Status: Decided
+- Status: Superseded by R-004
 - Date: 2026-12-30
 - Author: Claude Opus 5.6, for Guilherme
 - Related: [issue #23](https://github.com/seirei-app/seirei-pass/issues/23), [the rule](specs/sync-protocol.md#end-the-warning-about-an-unknown-device), [the model](../verification/tla/README.md#dismissal), SY-14, and SY-15
@@ -168,6 +169,8 @@ Issue #23 and the request for this change set these rules before the first run:
 #### Method
 
 TLC from TLA+ tools 1.7.4 with OpenJDK 21.0.13.1, on a MacBook with an Apple M4 Max. `scripts/checks/tla` repeats every run, except one that the evidence names. The [model README](../verification/tla/README.md#dismissal) lists the configs and results.
+
+The results are those of commit `e299ee6`. R-004 changed the rule and the runs after that.
 
 An independent review then tried to break the rules with changed copies of the model. Its findings are now rules and runs in the repository.
 
@@ -201,6 +204,61 @@ Whether a dismissal should need a match with every other member is open as [SY-1
 #### Revisit when
 
 Guilherme answers SY-15, or the app has a comparison screen that people can test.
+
+### R-004: Does a match with every member close the gap?
+
+- Status: Decided
+- Date: 2026-12-31
+- Author: Claude Opus 5.6, for Guilherme
+- Related: [pull request #24](https://github.com/seirei-app/seirei-pass/pull/24), [the rule](specs/sync-protocol.md#which-matches-count), [the model](../verification/tla/README.md#dismissal), SY-15, and SY-16
+
+#### Question
+
+[R-003](#r-003-does-a-comparison-with-one-device-make-it-safe-to-dismiss-a-fork-warning) found that a match with one device can hide a fork with a third one. Guilherme then decided that a dismissal needs a match with every current member, and that a lost device must be revoked first. Does this close the gap, and how do several comparisons at different times combine?
+
+#### Deciding result
+
+The request for this change set the first three rules before the first run. The fourth is the rule of R-003.
+
+- The counterexample of R-003 must come back when the model selects the old rule, and must be gone with the new one.
+- A valid dismissal must be possible with several members, and after the revocation of a lost member, but not before it.
+- If a fork can still stay hidden, name the case exactly, with the shortest counterexample.
+- Keep a rule only if a run without it fails, or say that no run needs it.
+
+#### Method
+
+TLC from TLA+ tools 1.7.4 with OpenJDK 21.0.13.1, on a MacBook with an Apple M4 Max. `scripts/checks/tla` repeats every run, except one that the evidence names. An independent review tested the runs with changed copies of the model. In the changed model, matches add up over time, and the dismissal is a step of its own.
+
+#### Evidence
+
+- Measured: with the old rule, `one-member` finds the hidden fork of R-003. It has 12 states instead of 11, because the dismissal is now a separate step.
+- Measured: with the new rule, `NoCurrentOnFork` holds in every config that revokes nobody. This includes three founders, a full store, and a new member that joins between two comparisons.
+- Measured: a dismissal is possible after matches with two members (7 states), and after the revocation of a lost member (8 states). No dismissal happens before that revocation.
+- Measured, against the rule as a complete solution: a fork with a revoked device can stay hidden. The shortest counterexample, `hs-35`, has 12 states. A current member can join the hidden branch after its match. INV-18 now says that a revoked device always signed a part of such a branch, and this holds in every passing run.
+- Measured: "every other member" alone is not enough. A client that revoked the only other device has no other member, so it could dismiss a real warning without any comparison. The shortest counterexample, `inv-18-nobody`, has 10 states. A dismissal therefore needs at least one match.
+- Measured: matches from before a new statement, or before a new drop, must not count. `inv-18-later` and `inv-18-drop` hide a fork without this rule.
+- Measured, once and outside `scripts/checks/tla`: with every rule on, TLC found no error in `DismissChain.cfg`, in which device 1 does not know the enrolling device at first. It explored all 1,425,952 distinct states in about 2 minutes with 12 workers.
+- Measured: the review found that no run noticed a client that skips every comparison after a revocation. `dismiss-member` now covers this. It also led to `inv-18-new` and to `DismissalNeedsMember`.
+- Not needed by any run: a freeze discards every match. The specification keeps this rule as a precaution.
+- Inferred: the time between two comparisons does not matter. Whoever enrolled the first unknown device on a hidden branch knew that operation before the statement arrived, and each request that counts is later than the statement.
+
+#### Limits
+
+The model has at most four devices that run the protocol, and at most two dismissals. No member is in the wrong hands, and no device comes from an old copy. The model covers no code, no QR codes, and no cryptography. Nobody has tested whether people finish several comparisons, or revoke a device only to end the warning.
+
+#### Decision
+
+Guilherme decided that every current member must match, and that a lost device must be revoked first. The [sync protocol](specs/sync-protocol.md#which-matches-count) defines how the matches combine. The server does not change.
+
+We rejected these alternatives:
+
+- **Count a match for each statement separately.** A new statement would then not discard older matches for older statements. The client stays Incomplete in both cases until every member matches again, so the extra state has no use.
+- **Give a match a maximum age.** No run needs it, and it would make it harder to compare devices in different places.
+- **Let the last device dismiss the warning with no comparison.** It would hide the fork of `inv-18-nobody`. What such a person can do is open as [SY-16](specs/sync-protocol.md#open-questions).
+
+#### Revisit when
+
+Guilherme answers SY-16, or the app has a comparison screen that people can test.
 
 ## Template
 
