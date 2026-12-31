@@ -35,7 +35,7 @@ CONSTANTS
   MaxForged,        \* Bound on operations that the adversary signs
   MaxRotations,     \* Bound on epoch_change operations that revoke nobody
   MaxLost,          \* Bound on lost devices
-  FalseSigners,     \* Devices in whose name the server invents statements
+  FalseSigners,     \* Unknown devices in whose name the server invents statements
   StatementCap,     \* Statements above the head that a client keeps per known signer
   UnknownCap        \* Statements that a client keeps for all unknown signers together
 
@@ -152,12 +152,13 @@ Set(d, state) == dev' = [dev EXCEPT ![d] = state]
 
 ----------------------------------------------------------------------------
 (* Statements that a client cannot check yet.  An entry of `kept` has the  *)
-(* signer and the operation that the statement commits to.  The signer of  *)
-(* evidence is NoSigner.  A statement with a bad signature has no          *)
-(* operation.  A client notices that only when it knows the signer's key.  *)
+(* signer, the operation that the statement commits to, and whether the    *)
+(* signature is right.  A client can tell that only when it knows the      *)
+(* signer's key.  The signer of evidence is NoSigner.                      *)
 
 NoSigner == 0
-BadSignature == NoOp
+
+Entry(e, o, isSigned) == [from |-> e, op |-> o, signed |-> isSigned]
 
 \* Who signed a checked statement matters only when the limit can be reached.
 Signer(e) == IF StatementCap < 64 THEN e ELSE NoSigner
@@ -169,24 +170,31 @@ IsKnown(l, e) == e = NoSigner \/ e \in Added(l)
 Fitting(statements) ==
   IF Cardinality(statements) <= StatementCap THEN statements
   ELSE {k \in statements :
-          \/ Cardinality({j \in statements : j.op.seq < k.op.seq}) < StatementCap - 1
+          \/ /\ Cardinality({j \in statements : j.op.seq < k.op.seq}) < StatementCap - 1
+             /\ Rule("keep-lowest-statements")
           \/ \A j \in statements : j.op.seq <= k.op.seq}
 
-\* The statements that remain after log l added their signers.
-WithKnownSigners(l, entries) ==
-  LET checked == {IF IsKnown(l, k.from) THEN [k EXCEPT !.from = Signer(@)] ELSE k : k \in entries}
-      valid == {k \in checked : ~(IsKnown(l, k.from) /\ k.op = BadSignature)}
+\* What remains of these entries when the client has log l.  It now checks each
+\* signature whose key it knows, and drops the statements that match its log.
+Remaining(l, entries) ==
+  LET named == {IF IsKnown(l, k.from) THEN [k EXCEPT !.from = Signer(@)] ELSE k : k \in entries}
+      open == {k \in named : IsKnown(l, k.from) =>
+                 /\ k.op \notin Range(l)
+                 /\ k.signed \/ ~Rule("discard-wrong-signatures")}
       isLimited(k) == k.from # NoSigner /\ IsKnown(l, k.from)
-  IN {k \in valid : ~isLimited(k)}
-     \union UNION {Fitting({k \in valid : k.from = e}) :
-                     e \in {k.from : k \in {j \in valid : isLimited(j)}}}
+  IN {k \in open : ~isLimited(k)}
+     \union UNION {Fitting({k \in open : k.from = e}) :
+                     e \in {k.from : k \in {j \in open : isLimited(j)}}}
 
 \* Every entry whose signature the client verified, as evidence that it never drops.
 AsEvidence(l, entries) ==
   {IF IsKnown(l, k.from) THEN [k EXCEPT !.from = NoSigner] ELSE k : k \in entries}
 
 \* The commitments that the client can compare with log l.
-KeptOps(l, s) == {k.op : k \in {j \in s.kept : IsKnown(l, j.from)}} \ {BadSignature}
+KeptOps(l, s) ==
+  {k.op : k \in {j \in s.kept :
+     IF IsKnown(l, j.from) THEN j.signed \/ ~Rule("discard-wrong-signatures")
+     ELSE ~Rule("check-signature-first")}}
 
 \* The status Current.  Without it, a client that is not frozen is Incomplete.
 ShowsCurrent(s) ==
@@ -224,7 +232,7 @@ Extended(d, s, o) ==
   IN [s EXCEPT
         !.log = l,
         !.view = IF IsReadable(o) THEN MergeVersion(@, o.change) ELSE @,
-        !.kept = WithKnownSigners(l, {k \in @ : k.op # o}),
+        !.kept = Remaining(l, @),
         !.outbox = IF Rule("drop-logged-changes")
                    THEN SelectSeq(@, LAMBDA c : c.version.id # o.change.id)
                    ELSE @,
@@ -239,14 +247,15 @@ Extended(d, s, o) ==
 \* The state after a rollback, a fork, or an invalid log.
 Frozen(s, evidence) ==
   [s EXCEPT !.status = "frozen",
-            !.kept = AsEvidence(s.log, @) \union {[from |-> NoSigner, op |-> o] : o \in evidence},
+            !.kept = AsEvidence(s.log, @) \union {Entry(NoSigner, o, TRUE) : o \in evidence},
             !.replies = {}]
 
 \* The client can compare two commitments only when they have the same seq.  The
 \* operation can add the signer of a statement about an earlier seq.
 ContradictsKept(s, o) ==
   LET l == Append(s.log, o)
-  IN \E k \in KeptOps(l, s) : k.seq <= Len(l) /\ l[k.seq] # k
+      first == IF Rule("compare-earlier-statements") THEN 1 ELSE Len(l)
+  IN \E k \in KeptOps(l, s) : k.seq \in first..Len(l) /\ l[k.seq] # k
 
 \* A client checks the next operation before it applies it.
 Received(d, s, o) ==
@@ -462,28 +471,40 @@ ForgeSome ==
 
 \* The state of d after it received commitments and its client moved to state s.
 \* The server records them here, so a wrong client cannot hide what it received.
-\* `room` says whether the specification makes the client keep the statement.
-\* A commitment that the log contains needs no record.
+\* `room` says whether the specification makes the client keep the statement.  It
+\* loses its room when enough lower ones and a higher one by the same device exist.
+\* This does not use the operators of the client, which a run can break.
 SetAfterReceiving(d, s, received) ==
   LET l == s.log
-      entries == {IF IsKnown(l, h.from) THEN [h EXCEPT !.from = Signer(@)] ELSE h :
-                    h \in {i \in dev[d].heard \union received : i.op \notin Range(l)}}
-      withRoom == {[from |-> h.from, op |-> h.op] : h \in {i \in entries : i.room}}
-      remaining == WithKnownSigners(l, withRoom)
-  IN Set(d, [s EXCEPT !.heard =
-       {[h EXCEPT !.room = [from |-> h.from, op |-> h.op] \in remaining] :
-          h \in {i \in entries : ~(IsKnown(l, i.from) /\ i.op = BadSignature)}}])
+      named == {IF IsKnown(l, h.from) THEN [h EXCEPT !.from = Signer(@)] ELSE h :
+                  h \in dev[d].heard \union received}
+      open == {h \in named : IsKnown(l, h.from) => h.signed /\ h.op \notin Range(l)}
+      isCrowdedOut(h) ==
+        /\ h.from # NoSigner /\ IsKnown(l, h.from)
+        /\ LET others == {i \in open : i.from = h.from /\ i.room}
+           IN /\ Cardinality({i \in others : i.op.seq < h.op.seq}) >= StatementCap - 1
+              /\ \E i \in others : i.op.seq > h.op.seq
+  IN Set(d, [s EXCEPT !.heard = {[h EXCEPT !.room = @ /\ ~isCrowdedOut(h)] : h \in open}])
 
-\* The next page of a reply starts with operation o.  An operation commits to its
-\* own hash and to its prev_hash.  INV-2 is about one log, so an operation of
-\* another vault says nothing about it.
+\* What d receives with operation o.  An operation commits to its own hash and to
+\* its prev_hash.  INV-2 is about one log, so an operation of another vault says
+\* nothing about it.
+CommitmentsOf(d, o) ==
+  IF o.vault # Last(dev[d].log).vault THEN {}
+  ELSE {[from |-> NoSigner, op |-> p, signed |-> TRUE, room |-> TRUE] : p \in {o, o.prev} \ {NoOp}}
+
+\* The next page of a reply starts with operation o.
 DeliverOperation(d, o) ==
   /\ Server = "hostile" /\ IsSyncing(d)
-  /\ SetAfterReceiving(d, Received(d, dev[d], o),
-                       IF o.vault = Last(dev[d].log).vault
-                       THEN {[from |-> NoSigner, op |-> p, room |-> TRUE] :
-                               p \in {o, o.prev} \ {NoOp}}
-                       ELSE {})
+  /\ SetAfterReceiving(d, Received(d, dev[d], o), CommitmentsOf(d, o))
+  /\ UNCHANGED <<sent, server, commits, granted, backup>>
+
+\* The reply claims a head that its operations do not reach.  The client uses the
+\* operations anyway, as in DeliverOperation.  Without that rule, it forgets them.
+DiscardOperation(d, o) ==
+  /\ Server = "hostile" /\ IsSyncing(d) /\ ~Rule("use-bad-responses")
+  /\ Received(d, dev[d], o).status = "ok"
+  /\ SetAfterReceiving(d, dev[d], CommitmentsOf(d, o))
   /\ UNCHANGED <<sent, server, commits, granted, backup>>
 
 \* The server claims a head with a lower seq than the verified head.
@@ -508,54 +529,68 @@ ReceivedStatements(s, arrived) ==
   LET l == s.log
       known == {[k EXCEPT !.from = Signer(@)] :
                   k \in {i \in arrived \ Unknown(l, arrived) :
-                           /\ i.op # BadSignature
+                           /\ i.signed
                            /\ i.from \in MembersSeen(l) \/ Rule("check-revoked-signers")}}
       above == {k \in known : k.op.seq > Len(l)}
       wrong == {k.op : k \in {i \in known \ above : l[i.op.seq] # i.op}}
       isFull(k) == Cardinality({j \in s.kept : j.from = k.from}) >= StatementCap
-      new == IF Rule("keep-unknown-signers") THEN Unknown(l, arrived) \ s.kept ELSE {}
+      isCopy(k) == \E j \in s.kept :
+        /\ j.from = k.from /\ j.op = k.op
+        /\ Rule("compare-signatures-of-copies") => j.signed = k.signed
+      new == IF Rule("keep-unknown-signers") THEN {k \in Unknown(l, arrived) : ~isCopy(k)} ELSE {}
       hasRoom == Cardinality(Unknown(l, s.kept) \union new) <= UnknownCap
       stored == (IF hasRoom THEN new ELSE {})
                 \union (IF ~Rule("keep-statements-above-head") THEN {}
                         ELSE IF Rule("keep-highest-statement") THEN above
                         ELSE {k \in above : ~isFull(k)})
   IN IF wrong # {} /\ Rule("compare-statements-with-log") THEN Frozen(s, wrong)
-     ELSE [s EXCEPT !.kept = WithKnownSigners(l, @ \union stored),
-                    !.unknownDropped = @ \/ (~hasRoom /\ Rule("remember-dropped-unknown"))]
+     ELSE [s EXCEPT !.kept = Remaining(l, @ \union stored),
+                    !.unknownDropped = @ \/ (new # {} /\ ~hasRoom /\ Rule("remember-dropped-unknown"))]
 
-DeliverStatement(d, e, o) ==
+DeliverStatement(d, e, o, isSigned) ==
   LET s == dev[d]
-      isKnown == IsKnown(s.log, e)
-      from == IF isKnown THEN Signer(e) ELSE e
-      isRecorded == \E h \in s.heard : h.from = from /\ h.op = o
-      hasRoom == isKnown \/ Cardinality({h \in Unknown(s.log, s.heard) : h.room}) < UnknownCap
-  IN /\ Server = "hostile" /\ IsSyncing(d)
-     /\ IF o = BadSignature THEN TRUE ELSE o.vault = Last(s.log).vault /\ o \notin Range(s.log)
-     /\ SetAfterReceiving(d, ReceivedStatements(s, {[from |-> e, op |-> o]}),
-                          IF isRecorded THEN {} ELSE {[from |-> from, op |-> o, room |-> hasRoom]})
+      from == IF IsKnown(s.log, e) THEN Signer(e) ELSE e
+      isRecorded == \E h \in s.heard : h.from = from /\ h.op = o /\ h.signed = isSigned
+      hasRoom ==
+        \/ IsKnown(s.log, e)
+        \/ Cardinality({h \in Unknown(s.log, s.heard) : h.room}) < UnknownCap
+  IN /\ IsSyncing(d) /\ o.vault = Last(s.log).vault
+     /\ SetAfterReceiving(d, ReceivedStatements(s, {Entry(e, o, isSigned)}),
+          IF isRecorded THEN {}
+          ELSE {[from |-> from, op |-> o, signed |-> isSigned, room |-> hasRoom]})
      /\ UNCHANGED <<sent, server, commits, granted, backup>>
 
-\* The user lets a frozen client continue.  A new fetch extends its log, and
-\* nothing that it verified contradicts the log or another verified commitment.
+\* The user lets a frozen client continue.  A new fetch extends its log, or the
+\* client restored the log of the server.  In both cases, nothing that the client
+\* verified contradicts its log or another verified commitment.
 Resume(d) ==
   LET s == dev[d]
       known == KeptOps(s.log, s) \union Range(s.log)
   IN /\ IsLive(d) /\ s.status = "frozen"
-     /\ \A a, b \in known : a.seq = b.seq => a = b
+     /\ Rule("evidence-keeps-frozen") => \A a, b \in known : a.seq = b.seq => a = b
      /\ Set(d, [s EXCEPT !.status = "ok"])
      /\ UNCHANGED <<sent, server, commits, granted, backup>>
 
-DeliverSomeOperation(d) == \E o \in sent : DeliverOperation(d, o)
+DeliverSomeOperation(d) == \E o \in sent : DeliverOperation(d, o) \/ DiscardOperation(d, o)
 ClaimSomeOlderHead(d) == \E seq \in 1..(Len(dev[d].log) - 1) : ClaimOlderHead(d, seq)
-DeliverSomeStatement(d, e) == \E o \in Statements(e) : DeliverStatement(d, e, o)
-InventStatement(d) == \E e \in FalseSigners : DeliverStatement(d, e, BadSignature)
+DeliverSomeStatement(d, e) ==
+  /\ Server = "hostile"
+  /\ \E o \in Statements(e) \ Range(dev[d].log) : DeliverStatement(d, e, o, TRUE)
+
+\* A hostile server copies a real statement and changes the signature.  A server that
+\* is only faulty keeps the log correctly, and invents a statement about any operation.
+\* It does so only while the client has no other statement of an unknown signer.
+InventStatement(d) ==
+  /\ Unknown(dev[d].log, dev[d].heard) = {}
+  /\ \E e \in FalseSigners \ Added(dev[d].log) :
+       \E o \in IF Server = "hostile" THEN Statements(e) ELSE sent :
+         DeliverStatement(d, e, o, FALSE)
 
 HostileServer ==
   \E d \in Devices :
     \/ DeliverSomeOperation(d)
     \/ ClaimSomeOlderHead(d)
     \/ \E e \in Devices \ {d} : DeliverSomeStatement(d, e)
-    \/ InventStatement(d)
     \/ Resume(d)
 
 ----------------------------------------------------------------------------
@@ -604,7 +639,7 @@ Process(d, h) ==
      /\ \E next \in {IF h.seq < n THEN Frozen(s, {})
                      ELSE IF h.seq = n THEN (IF h = Last(s.log) THEN s ELSE Frozen(s, {h}))
                      ELSE Received(d, s, LogOf(h)[n + 1])} :
-        \E arrived \in {UNION {{[from |-> e, op |-> o] : o \in {p \in Accepted(e) : p.seq <= h.seq}} :
+        \E arrived \in {UNION {{Entry(e, o, TRUE) : o \in {p \in Accepted(e) : p.seq <= h.seq}} :
                                  e \in Devices \ {d}}} :
           \E after \in {IF next.status = "frozen" THEN next ELSE ReceivedStatements(next, arrived)} :
             Set(d, IF Len(after.log) >= h.seq THEN [after EXCEPT !.replies = @ \ {h}] ELSE after)
@@ -648,6 +683,7 @@ Next ==
   \/ ForgeSome
   \/ HostileServer
   \/ HonestServer
+  \/ \E d \in Devices : InventStatement(d)
 
 Spec == Init /\ [][Next]_vars
 
@@ -691,11 +727,12 @@ TypeOK ==
 NoAcceptedRollback ==
   [][\A d \in JoinedDevices : IsPrefix(dev[d].log, dev'[d].log)]_vars
 
-\* Commitment o is to the branch of another device, and the log of d has another
+\* Commitment h is to the branch of another device, and the log of d has another
 \* operation there.
-IsForkEvidence(d, o) ==
+IsForkEvidence(d, h) ==
   LET l == dev[d].log
-  IN /\ o # BadSignature /\ o.vault = l[1].vault
+      o == h.op
+  IN /\ h.signed /\ o.vault = l[1].vault
      /\ o.seq <= Len(l) /\ l[o.seq] # o
      /\ \E e \in JoinedDevices : o.seq <= Len(dev[e].log) /\ dev[e].log[o.seq] = o
 
@@ -703,18 +740,18 @@ IsForkEvidence(d, o) ==
 \* that the log of d has added by now, if d had room for the statement.
 ForkDetected ==
   \A d \in LiveDevices : \A h \in dev[d].heard :
-    (IsForkEvidence(d, h.op) /\ h.room /\ IsKnown(dev[d].log, h.from))
+    (IsForkEvidence(d, h) /\ h.room /\ IsKnown(dev[d].log, h.from))
       => dev[d].status = "frozen"
 
 \* INV-2, second part.  It has no exception.
 NoCurrentOnFork ==
   \A d \in LiveDevices : \A h \in dev[d].heard :
-    IsForkEvidence(d, h.op) => ~ShowsCurrent(dev[d])
+    IsForkEvidence(d, h) => ~ShowsCurrent(dev[d])
 
 \* INV-2 before the exceptions for unknown signers and for a lack of room.
 ForkDetectedOldWording ==
   \A d \in LiveDevices : \A h \in dev[d].heard :
-    IsForkEvidence(d, h.op) => dev[d].status = "frozen"
+    IsForkEvidence(d, h) => dev[d].status = "frozen"
 
 \* INV-3.  o.prev commits to the log that the author had verified when it signed
 \* o.  Logs only grow, so if the logs of the author and of d had diverged by

@@ -9,12 +9,14 @@ hostile-approvals    HostileApprovals.cfg       none  pass
 liveness-edits       LivenessEdits.cfg          none  pass
 recovery             Recovery.cfg               none  pass
 hostile-key-copy     HostileKeyCopy.cfg         none  pass
+statements-earlier   StatementsEarlierSeq.cfg   none  pass
 statements-late      StatementsLateMember.cfg   none  pass
 hostile-conflicts    HostileConflicts.cfg       none  pass
 merge-order-deep     MergeOrderDeep.cfg         none  pass
 hostile-edits        HostileEdits.cfg           none  pass
 statements-full      StatementsFull.cfg         none  pass
 statements-two       StatementsFullTwo.cfg      none  pass
+honest-invented      HonestInvented.cfg         none  pass
 liveness             Liveness.cfg               none  pass
 honest-rotation      HonestRotation.cfg         none  pass
 merge-order          MergeOrder.cfg             none  pass
@@ -26,6 +28,9 @@ inv-01  HostileEdits.cfg      accept-only-extensions         NoAcceptedRollback
 inv-02  HostileEdits.cfg      keep-statements-above-head     ForkDetected
 inv-02-operation  HostileEdits.cfg  freeze-on-bad-operation      ForkDetected
 inv-02-log      HostileEdits.cfg  compare-statements-with-log    ForkDetected
+inv-02-discard  HostileEdits.cfg  use-bad-responses              NoCurrentOnFork
+inv-02-resume   HostileEdits.cfg  evidence-keeps-frozen          ForkDetected
+inv-02-lowest   StatementsFullTwo.cfg  keep-lowest-statements    ForkDetected
 inv-03  HostileEdits.cfg      check-prev-hash                ForksNeverJoin
 inv-04  HostileConflicts.cfg  merge-own-from-log             Convergence
 inv-05  MergeOrder.cfg        replace-only-parents           OrderIndependence
@@ -41,13 +46,15 @@ inv-11  HostileEdits.cfg      drop-logged-changes            NoDoubledChange
 inv-11-merge    MergeOrder.cfg    skip-known-changes             NoDoubledChange
 inv-12  Honest.cfg            compare-and-swap               OneWinner
 inv-13  Honest.cfg            discard-late-replies           NoFalseAlarm
+inv-13-statement  HonestThief.cfg  server-checks-statements  NoFalseAlarm
+inv-13-unchecked  HonestInvented.cfg  check-signature-first   NoFalseAlarm
+inv-13-signature  HonestInvented.cfg  discard-wrong-signatures  NoFalseAlarm
 inv-14  HostileEdits.cfg      store-before-use               OutboxSafety
 inv-14-size     HostileEdits.cfg  replace-only-oversized         OutboxSafety
 inv-15  HostileApprovals.cfg  notice-in-same-write           NoUnannouncedDeviceChange
 inv-16  HostileApprovals.cfg  require-approval               ApprovedChangesOnly
 inv-16-bound    HostileApprovals.cfg  approval-covers-one-change  ApprovedChangesOnly
 inv-17  Recovery.cfg          restore-starts-new-log         RecoveryStartsApart
-inv-13-statement  HonestThief.cfg  server-checks-statements  NoFalseAlarm
 live    Liveness.cfg          sign-again                     EventuallySynced
 live-blocked    LivenessBlocked.cfg  send-past-oversized         EventuallySynced
 
@@ -59,6 +66,8 @@ hs-19   HostileThief.cfg      none  NoHiddenDeviceChange
 finding-signer       StatementsRevoked.cfg     check-revoked-signers       ForkDetected
 finding-ever-member  StatementsRevoked.cfg     warn-about-unknown-signers  NoCurrentOnFork
 finding-late-member  StatementsLateMember.cfg  keep-unknown-signers        ForkDetected
+finding-late-seq     StatementsEarlierSeq.cfg  compare-earlier-statements    ForkDetected
+finding-late-copy    StatementsUnknownFull.cfg compare-signatures-of-copies  NoCurrentOnFork
 finding-late-full    StatementsUnknownFull.cfg remember-dropped-unknown    NoCurrentOnFork
 finding-full         StatementsFull.cfg        keep-highest-statement      NoCurrentOnFork
 finding-full-two     StatementsFullTwo.cfg     keep-highest-statement      NoCurrentOnFork

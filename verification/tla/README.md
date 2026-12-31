@@ -85,8 +85,8 @@ The [specification](../../docs/specs/sync-protocol.md#invariants-for-the-tla-mod
 | Invariant | Property | Checked with | Removed rule, and run |
 | --- | --- | --- | --- |
 | INV-1, no accepted rollback | `NoAcceptedRollback` | Both servers | `accept-only-extensions`, `inv-01` |
-| INV-2, fork detected, part (a) | `ForkDetected` | Hostile | `keep-statements-above-head`, `inv-02`. `freeze-on-bad-operation`, `inv-02-operation`. `compare-statements-with-log`, `inv-02-log`. `check-revoked-signers`, `finding-signer`. `keep-unknown-signers`, `finding-late-member`. |
-| INV-2, part (b) | `NoCurrentOnFork` | Hostile | `warn-about-unknown-signers`, `finding-ever-member`. `keep-highest-statement`, `finding-full` and `finding-full-two`. `remember-dropped-unknown`, `finding-late-full`. |
+| INV-2, fork detected, part (a) | `ForkDetected` | Hostile | `keep-statements-above-head`, `inv-02`. `freeze-on-bad-operation`, `inv-02-operation`. `compare-statements-with-log`, `inv-02-log`. `keep-lowest-statements`, `inv-02-lowest`. `evidence-keeps-frozen`, `inv-02-resume`. `check-revoked-signers`, `finding-signer`. `keep-unknown-signers`, `finding-late-member`. `compare-earlier-statements`, `finding-late-seq`. |
+| INV-2, part (b) | `NoCurrentOnFork` | Hostile | `use-bad-responses`, `inv-02-discard`. `warn-about-unknown-signers`, `finding-ever-member`. `keep-highest-statement`, `finding-full` and `finding-full-two`. `remember-dropped-unknown`, `finding-late-full`. `compare-signatures-of-copies`, `finding-late-copy`. |
 | INV-3, forks never join | `ForksNeverJoin` | Both servers | `check-prev-hash`, `inv-03` |
 | INV-4, convergence | `Convergence` | Both servers | `merge-own-from-log`, `inv-04` |
 | INV-5, order independence | `OrderIndependence` | `MergeOrder` | `replace-only-parents`, `inv-05` |
@@ -97,16 +97,16 @@ The [specification](../../docs/specs/sync-protocol.md#invariants-for-the-tla-mod
 | INV-10, new data uses the new key | `NewDataUsesNewKey` | Both servers | `encrypt-again`, `inv-10` |
 | INV-11, no doubled change | `NoDoubledChange` | `MergeOrder`, both servers | `drop-logged-changes`, `inv-11`. `skip-known-changes`, `inv-11-merge`. |
 | INV-12, one winner | `OneWinner` | Honest | `compare-and-swap`, `inv-12` |
-| INV-13, no false alarm | `NoFalseAlarm` | Honest | `discard-late-replies`, `inv-13`. `server-checks-statements`, `inv-13-statement`. |
+| INV-13, no false alarm | `NoFalseAlarm` | Honest | `discard-late-replies`, `inv-13`. `server-checks-statements`, `inv-13-statement`. `check-signature-first`, `inv-13-unchecked`. `discard-wrong-signatures`, `inv-13-signature`. |
 | INV-14, outbox safety | `OutboxSafety` | Both servers | `store-before-use`, `inv-14`. `replace-only-oversized`, `inv-14-size`. |
 | INV-15, no unannounced device change | `NoUnannouncedDeviceChange` | Both servers | `notice-in-same-write`, `inv-15` |
 | INV-16, approved changes only | `ApprovedChangesOnly` | Both servers | `require-approval`, `inv-16`. `approval-covers-one-change`, `inv-16-bound`. |
 | INV-17, recovery starts apart | `RecoveryStartsApart` | Hostile | `restore-starts-new-log`, `inv-17` |
 | Liveness | `EventuallySynced` | Honest | `sign-again`, `live`. `send-past-oversized`, `live-blocked`. |
 
-INV-2 and INV-14 need to know what a device received and what its user saved. The actions of the server and of the user record this in the fields `heard` and `saved`. No client rule reads or writes them, so a wrong client cannot hide its mistake. Each entry of `heard` also says whether the specification makes the client keep it.
+INV-2 and INV-14 need to know what a device received and what its user saved. The actions of the server and of the user record this in the fields `heard` and `saved`. No client rule reads or writes them, so a wrong client cannot hide its mistake. Each entry of `heard` also says whether the specification makes the client keep it. The model computes this without the operators of the client.
 
-INV-13 now depends on statements of revoked devices too. In `honest`, a client receives the statements of a device after its own log revoked that device. In `honest-thief`, someone with the key of a revoked device also signs statements about operations that lost the race for their place in the log. The server rejects those, because the hash is not in its log. `inv-13-statement` removes that check, and a client then freezes.
+INV-13 now depends on statements of revoked devices too. In `honest`, a client receives the statements of a device after its own log revoked that device. In `honest-thief`, someone with the key of a revoked device also signs statements about operations that lost the race for their place in the log. The server rejects those, because the hash is not in its log. `inv-13-statement` removes that check, and a client then freezes. In `honest-invented`, the server keeps the log correctly but also delivers statements with a wrong signature. They leave a client Incomplete until its log adds the device, and they never freeze it.
 
 `ClockMovesForward` checks the hybrid logical clock for every pair of small clock values.
 
@@ -132,8 +132,8 @@ Each run in this table must fail. A run either removes the new rule or checks th
 | --- | --- | --- | --- |
 | A client ignored a statement of a device that its log revoked. | It checks the statements of every device that its log ever added. | `finding-signer` | `statements-revoked`. No false alarm: `honest`, `honest-thief`. |
 | A client cannot verify a signer that joined only on the other branch. | INV-2 (a) covers only signers that the client's log added. By INV-2 (b), the client shows Incomplete and never Current. | `finding-ever-member`. Earlier wording: `wording-signer`. | `statements-revoked` |
-| A client ignored a statement whose signer it added later. | It keeps the statement, and checks it when its log adds the signer. If it has no room, it stays Incomplete. | `finding-late-member`, `finding-late-full` | `statements-late`, `statements-unknown` |
-| A client without room dropped the only evidence. | It always keeps the statement with the highest `seq`, and it is Incomplete until it has compared that one. | `finding-full`, `finding-full-two`. Earlier wording: `wording-full`. | `statements-full`, `statements-two` |
+| A client ignored a statement whose signer it added later. | It keeps the statement, and checks it when its log adds the signer. A wrong signature cannot push it out. If it has no room, it stays Incomplete. | `finding-late-member`, `finding-late-seq`, `finding-late-copy`, `finding-late-full` | `statements-late`, `statements-earlier`, `statements-unknown` |
+| A client without room dropped the only evidence. | It always keeps the statement with the highest `seq`, and it is Incomplete until it has compared that one. | `finding-full`, `finding-full-two`, `inv-02-lowest`. Earlier wording: `wording-full`. | `statements-full`, `statements-two` |
 | INV-14 did not allow for a change that is too large and that the user edits again. | INV-14 names this case. | Earlier wording: `finding-outbox` | `hostile-conflicts` |
 | The liveness property promised an empty outbox. | The outbox can hold changes that are too large. | Earlier wording: `finding-liveness` | `liveness-edits`, `liveness-blocked` |
 
@@ -160,11 +160,11 @@ No run uses every bound at once. Each config combines the few that matter for it
 | Abstraction | Why it is acceptable |
 | --- | --- |
 | A client is Incomplete as soon as it keeps a statement. | The specification lets it show progress until the fetch ends. It never lets it show Current. |
-| The server invents only statements with a wrong signature, and only for a device that can still join. | An invented device that never joins has the same effect as this one before it joins. |
+| The server invents statements only in the name of a device that can still join, and at most one at a time for each client. A hostile server copies a real statement and changes the signature. | An invented device that never joins has the same effect as this one before it joins. |
 | The limits are 1 or 2 instead of 64 and 1,024. | The rules for a full store are the same for every limit. TLC checks only these small ones. |
 | An operation contains the previous operation instead of its hash. | The specification asks for perfect hashes. Two operations are then equal exactly when their histories are equal. |
 | `sent` never shrinks. | A message that can arrive at any later time, or never, covers loss, delay, repetition, and reordering. |
-| A page and an append hold one operation. | A client that checks a longer page passes through the same states one by one. A hostile server can stop a page anywhere. |
+| A page and an append hold one operation. | A client that checks a longer page passes through the same states one by one. This needs the rule that a client uses the valid operations of a bad response, and `inv-02-discard` removes it. A hostile server can stop a page anywhere. |
 | A crash removes only the approval and the pending reply. | VF-6 makes each durable change one atomic write. A crash between two writes is a crash between two steps. |
 | Signing, storing, and sending a data operation are one step. | The operation is a function of the log and the outbox, so a stored batch that was not sent holds no more information than the outbox. |
 | The founders share one first operation. | Their enrollment is over before the model starts. |
@@ -178,7 +178,7 @@ No run uses every bound at once. Each config combines the few that matter for it
 - Bad or missing key packages, and the status Incomplete that they cause.
 - An approval that covers several vaults.
 - "Start a new log" after a fork. The model has the other new log, the one after a restore.
-- A server that loses data and gets it back from a client (HS-17). The model has only the rollback, the freeze, and the resume.
+- A server that loses data and gets it back from a client (HS-17). The model has the rollback, the freeze, and one action for both ways to continue, because they have the same condition about evidence.
 - False statements that a member or the holder of its key signs and a hostile server delivers. They can freeze a client or keep it Incomplete. INV-2 (b) needs a correct signer for the statements that a client drops.
 - Change sets by an adversary that do decrypt.
 - M6, `omitted` bodies, sessions, size limits other than a version that is too large, the last seen list, the direct comparison, and dismissing a notice.
@@ -186,41 +186,43 @@ No run uses every bound at once. Each config combines the few that matter for it
 
 ## Results
 
-All 59 runs gave the expected result on 30 December 2026, on a MacBook with an Apple M4 Max (14 cores), OpenJDK 21.0.13.1, and TLA+ tools 1.7.4. The complete check took 105 seconds.
+All 68 runs gave the expected result on 30 December 2026, on a MacBook with an Apple M4 Max (14 cores), OpenJDK 21.0.13.1, and TLA+ tools 1.7.4. The complete check took 105 seconds.
 
 These runs keep every rule and explore every state within their bounds. Each used 4 workers, next to at most two others.
 
 | Run | States generated | Distinct states | Depth | Seconds |
 | --- | ---: | ---: | ---: | ---: |
-| `statements-unknown` | 1,915,693 | 246,608 | 25 | 38 |
-| `honest` | 1,104,736 | 183,184 | 31 | 26 |
-| `statements-revoked` | 977,562 | 103,960 | 21 | 19 |
+| `statements-unknown` | 1,440,012 | 198,293 | 25 | 29 |
+| `honest` | 1,104,736 | 183,184 | 31 | 27 |
+| `statements-revoked` | 977,562 | 103,960 | 21 | 18 |
 | `hostile-thief` | 1,055,946 | 160,289 | 24 | 24 |
-| `hostile-approvals` | 1,158,587 | 105,597 | 21 | 25 |
-| `liveness-edits` | 157,129 | 30,424 | 26 | 23 |
-| `recovery` | 883,535 | 147,190 | 28 | 21 |
-| `hostile-key-copy` | 952,568 | 102,190 | 19 | 19 |
-| `statements-late` | 727,818 | 104,912 | 24 | 15 |
-| `hostile-conflicts` | 697,485 | 130,814 | 19 | 11 |
-| `merge-order-deep` | 4,276,224 | 1,064,960 | 5 | 10 |
-| `hostile-edits` | 474,969 | 64,313 | 17 | 7 |
+| `hostile-approvals` | 1,158,587 | 105,597 | 21 | 22 |
+| `liveness-edits` | 157,129 | 30,424 | 26 | 21 |
+| `recovery` | 883,535 | 147,190 | 28 | 20 |
+| `hostile-key-copy` | 952,568 | 102,190 | 19 | 17 |
+| `statements-earlier` | 659,353 | 96,415 | 24 | 12 |
+| `statements-late` | 727,818 | 104,912 | 24 | 14 |
+| `hostile-conflicts` | 697,485 | 130,814 | 19 | 12 |
+| `merge-order-deep` | 4,276,224 | 1,064,960 | 5 | 11 |
+| `hostile-edits` | 474,969 | 64,313 | 17 | 8 |
 | `statements-full` | 250,855 | 41,156 | 22 | 5 |
 | `statements-two` | 177,593 | 23,679 | 24 | 4 |
-| `liveness` | 26,285 | 4,922 | 21 | 2 |
+| `honest-invented` | 14,242 | 3,160 | 20 | 0 |
+| `liveness` | 26,285 | 4,922 | 21 | 3 |
 | `honest-rotation` | 136,829 | 26,547 | 26 | 3 |
 | `merge-order` | 802,816 | 262,144 | 4 | 2 |
-| `honest-thief` | 70,300 | 14,501 | 26 | 1 |
-| `liveness-blocked` | 15,943 | 4,482 | 22 | 1 |
+| `honest-thief` | 70,300 | 14,501 | 26 | 2 |
+| `liveness-blocked` | 15,943 | 4,482 | 22 | 2 |
 
 The state counts and the depth are the same in every run of the check. The times depend on the computer.
 
-Each of the other 40 runs must find a counterexample. TLC searches in breadth-first order with one worker, so each counterexample of a safety property is a shortest one. This table gives the length in states:
+Each of the other 47 runs must find a counterexample. TLC searches in breadth-first order with one worker, so each counterexample of a safety property is a shortest one. This table gives the length in states:
 
 | Runs | Length of each counterexample |
 | --- | --- |
-| One rule removed | `inv-01` 5, `inv-02` 8, `inv-02-operation` 8, `inv-02-log` 8, `inv-03` 9, `inv-04` 6, `inv-05` 4, `inv-06` 3, `inv-06-sync` 7, `inv-06-items` 3, `inv-06-orphans` 1, `inv-07` 3, `inv-08` 6, `inv-09` 6, `inv-10` 7, `inv-11` 6, `inv-11-merge` 3, `inv-12` 7, `inv-13` 14, `inv-14` 3, `inv-14-size` 3, `inv-15` 4, `inv-16` 2, `inv-16-bound` 6, `inv-17` 5, `inv-13-statement` 7, `live` 11, `live-blocked` 11 |
+| One rule removed | `inv-01` 5, `inv-02` 8, `inv-02-operation` 8, `inv-02-log` 8, `inv-02-discard` 8, `inv-02-resume` 9, `inv-02-lowest` 13, `inv-03` 9, `inv-04` 6, `inv-05` 4, `inv-06` 3, `inv-06-sync` 7, `inv-06-items` 3, `inv-06-orphans` 1, `inv-07` 3, `inv-08` 6, `inv-09` 6, `inv-10` 7, `inv-11` 6, `inv-11-merge` 3, `inv-12` 7, `inv-13` 14, `inv-13-statement` 7, `inv-13-unchecked` 9, `inv-13-signature` 9, `inv-14` 3, `inv-14-size` 3, `inv-15` 4, `inv-16` 2, `inv-16-bound` 6, `inv-17` 5, `live` 11, `live-blocked` 11 |
 | Accepted limits | `hs-04` 7, `hs-19` 6 |
-| A finding, with its rule removed | `finding-signer` 8, `finding-ever-member` 9, `finding-late-member` 12, `finding-late-full` 13, `finding-full` 13, `finding-full-two` 15 |
+| A finding, with its rule removed | `finding-signer` 8, `finding-ever-member` 9, `finding-late-member` 12, `finding-late-seq` 12, `finding-late-copy` 13, `finding-late-full` 13, `finding-full` 13, `finding-full-two` 15 |
 | Earlier wording | `wording-signer` 9, `wording-full` 11, `finding-outbox` 3, `finding-liveness` 4 |
 
 ## Change the model

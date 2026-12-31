@@ -118,6 +118,7 @@ TLC from TLA+ tools 1.7.4 explored bounded models of the protocol with OpenJDK 2
 | INV-14 failed for a change that was too large to send and that the user edited again. | Wrong wording | INV-14 names this case. |
 | The liveness property failed for a change that is too large to send. | Wrong wording | The final outbox can hold such changes. |
 
+- Measured: an independent review of the first draft of these fixes found more counterexamples with modified models. A client that throws away a "bad response" also throws away proof of a fork. A copy of a statement with a wrong signature could keep out the real one. "Restore the server's log" could end the frozen state in spite of the evidence. The specification now closes all three. The review also found that a property used the client's own rule, so that a wrong client passed. The property now has its own definition.
 - Measured: with the fixes, all runs with every rule pass. Each old rule and each old wording still fails.
 - Measured: an honest server causes no false alarm when clients also check statements of revoked devices. This includes a thief who signs false statements with the key of a revoked device, because the server rejects a hash that is not in its log. Without that check in the server, a client freezes.
 - Measured: with an honest server, no kept statement leaves a client Incomplete forever.
