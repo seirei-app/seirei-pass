@@ -1,14 +1,17 @@
 # name  config  broken-rule-or-none  expected
 
 # Every rule is on.  The longest runs come first, so that the check ends sooner.
+dismiss-three        DismissThree.cfg           none  pass
 statements-unknown   StatementsUnknownFull.cfg  none  pass
 honest               Honest.cfg                 none  pass
 statements-revoked   StatementsRevoked.cfg      none  pass
 hostile-thief        HostileThief.cfg           none  pass
+dismiss-full         DismissFull.cfg            none  pass
 hostile-approvals    HostileApprovals.cfg       none  pass
 liveness-edits       LivenessEdits.cfg          none  pass
 recovery             Recovery.cfg               none  pass
 hostile-key-copy     HostileKeyCopy.cfg         none  pass
+dismiss-two          DismissTwo.cfg             none  pass
 statements-earlier   StatementsEarlierSeq.cfg   none  pass
 statements-late      StatementsLateMember.cfg   none  pass
 hostile-conflicts    HostileConflicts.cfg       none  pass
@@ -17,6 +20,7 @@ hostile-edits        HostileEdits.cfg           none  pass
 hostile-frozen       HostileFrozen.cfg          none  pass
 statements-full      StatementsFull.cfg         none  pass
 statements-two       StatementsFullTwo.cfg      none  pass
+dismiss-late         DismissLateMember.cfg      none  pass
 honest-invented      HonestInvented.cfg         none  pass
 liveness             Liveness.cfg               none  pass
 honest-rotation      HonestRotation.cfg         none  pass
@@ -57,12 +61,27 @@ inv-15  HostileApprovals.cfg  notice-in-same-write           NoUnannouncedDevice
 inv-16  HostileApprovals.cfg  require-approval               ApprovedChangesOnly
 inv-16-bound    HostileApprovals.cfg  approval-covers-one-change  ApprovedChangesOnly
 inv-17  Recovery.cfg          restore-starts-new-log         RecoveryStartsApart
+inv-18          DismissTwo.cfg    compare-before-dismissal       NoCurrentOnFork
+inv-18-three    DismissThree.cfg  compare-before-dismissal       DismissalHidesNoPeerFork
+inv-18-member   DismissTwo.cfg    compare-with-member            NoCurrentOnFork
+inv-18-replay   DismissTwo.cfg    compare-with-fresh-reply       NoCurrentOnFork
+inv-18-later    DismissTwo.cfg    dismiss-only-earlier-statements  NoCurrentOnFork
+inv-18-common   DismissFull.cfg   compare-common-seq             ForkDetected
+inv-18-evidence  DismissLateMember.cfg  keep-dismissed-statements  ForkDetected
+inv-18-behind   DismissChain.cfg  dismiss-only-when-not-behind   DismissalHidesNoPeerFork
+inv-18-drop     DismissFull.cfg   dismiss-only-earlier-drops     DismissalHidesNoPeerFork
+inv-18-signer   DismissTwo.cfg    dismiss-statements-not-signers  NoCurrentOnFork
 live    Liveness.cfg          sign-again                     EventuallySynced
 live-blocked    LivenessBlocked.cfg  send-past-oversized         EventuallySynced
 
 # Every rule is on, and a client reaches a state that the specification accepts.
 hs-04   HostileEdits.cfg      none  NoHiddenFork
 hs-19   HostileThief.cfg      none  NoHiddenDeviceChange
+hs-34   DismissThree.cfg      none  NoCurrentOnFork
+
+# Every rule is on, and a client is Current again after a valid dismissal.
+dismissal-possible       DismissTwo.cfg   none  NoDismissal
+dismissal-possible-full  DismissFull.cfg  none  NoDismissalOfDrop
 
 # One rule from the six findings of the model is off, and the finding comes back.
 finding-signer       StatementsRevoked.cfg     check-revoked-signers       ForkDetected

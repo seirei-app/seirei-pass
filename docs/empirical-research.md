@@ -28,6 +28,7 @@ An entry has one of these statuses: `Open`, `Decided`, `Inconclusive`, or `Super
 | --- | --- | --- | --- | --- |
 | [R-001](#r-001-do-independent-ed25519-verifiers-agree-on-our-vectors) | 2026-12-30 | Do independent Ed25519 verifiers agree on our vectors? | Decided | Yes, with the wrapper. Merge the vectors. |
 | [R-002](#r-002-does-the-sync-protocol-keep-its-promises-in-a-bounded-model) | 2026-12-30 | Does the sync protocol keep its promises in a bounded model? | Decided | Not as first written. Six fixes, and the old rules stay as runs that must fail. |
+| [R-003](#r-003-does-a-comparison-with-one-device-make-it-safe-to-dismiss-a-fork-warning) | 2026-12-30 | Does a comparison with one device make it safe to dismiss a fork warning? | Decided | Yes for a fork with that device. No for a fork with a third device, which is open as SY-15. |
 
 ## Entries
 
@@ -143,6 +144,63 @@ Whether a person can end the warning about an unknown device is open as [SY-14](
 #### Revisit when
 
 The client exists and simulation tests can run the same scenarios with the real limits, or the answer to SY-14 changes a rule.
+
+### R-003: Does a comparison with one device make it safe to dismiss a fork warning?
+
+- Status: Decided
+- Date: 2026-12-30
+- Author: Claude Opus 5.6, for Guilherme
+- Related: [issue #23](https://github.com/seirei-app/seirei-pass/issues/23), [the rule](specs/sync-protocol.md#end-the-warning-about-an-unknown-device), [the model](../verification/tla/README.md#dismissal), SY-14, and SY-15
+
+#### Question
+
+A server can invent a statement by an unknown device, and the client then shows a warning that never ends. Guilherme decided that a person may dismiss it, but only after a direct comparison with another device. Which rules does that comparison need, so that a dismissal never hides a real fork?
+
+#### Deciding result
+
+Issue #23 and the request for this change set these rules before the first run:
+
+- Accept the rules only if TLC finds no state in which a dismissal hides a fork with the compared device, and a run without the comparison does find a hidden fork.
+- Keep a rule only if a run without it fails.
+- Show that a client can become Current through a dismissal. The first result would otherwise mean nothing.
+- If a match with an honest device can still hide a fork, report it with the shortest counterexample.
+
+#### Method
+
+TLC from TLA+ tools 1.7.4 with OpenJDK 21.0.13.1, on a MacBook with an Apple M4 Max. `scripts/checks/tla` repeats every run, except one that the evidence names. The [model README](../verification/tla/README.md#dismissal) lists the configs and results.
+
+An independent review then tried to break the rules with changed copies of the model. Its findings are now rules and runs in the repository.
+
+#### Evidence
+
+- Measured: with the other founder as the only device that can enroll the signer, no dismissal hides a fork. `NoCurrentOnFork` holds without an exception.
+- Measured: without the comparison, a client is Current on a fork after 10 states. Eight more rules each have a run that fails without them, and the [model README](../verification/tla/README.md#which-property-checks-which-invariant) lists them. The rules about a revoked, frozen, or restored device have no such run.
+- Measured: a valid dismissal is possible after 4 states, and after 5 states if the client dropped a statement.
+- Measured, against the decision: with three members, a match with an honest device can hide a fork with the third one. The shortest counterexample has 11 states. Device 3 enrolls device 4 on one branch, and device 1 is on the other. The server delivers a statement by device 4 to device 1. The user compares device 1 with device 2, whose log contains neither branch yet. Everything matches, and the user dismisses a real warning.
+- Measured: whenever a dismissal hides such a fork, a member that the app named had an operation that the client did not have. A comparison with it would have prevented the dismissal.
+- Measured, against the first draft: the review found two ways to hide a fork without naming the member behind it. A device that is ahead can know a member that the client does not know, and the draft allowed a dismissal then. The shortest counterexample has 16 states. The draft also left a member out of the list after an earlier match, although that member could have enrolled a device since. The dismissal now needs a device that is not ahead, and the list always has every other member.
+- Measured, once and outside `scripts/checks/tla`: with the corrected rules, TLC found no error in the config of the 16-state counterexample, `DismissChain.cfg`. It explored all 6,359,800 distinct states in 11 minutes with 8 workers.
+- Inferred: a match rules out a fork with the compared device because a correct device enrolls another one only from its own verified log.
+
+#### Limits
+
+The model has at most four devices that run the protocol, and at most two dismissals. Nobody is revoked in these runs, and no compared device is in the wrong hands. The model covers no code, no QR codes, and no cryptography. No run covers an earlier match without a dismissal. No person has tested whether the text on the screen is clear.
+
+#### Decision
+
+Guilherme decided that one direct comparison is required. The [sync protocol](specs/sync-protocol.md#end-the-warning-about-an-unknown-device) defines it. The app names every other member. The server does not change.
+
+We rejected these alternatives:
+
+- **Let the 40-digit code end the warning.** It has no signature, and the server can compute it.
+- **Allow a dismissal when the other device is ahead.** The client would stay Incomplete until its log contains the other head, so this is safe for a fork with that device. But the app could not name every member that may be behind the warning.
+- **Delete a dismissed statement.** The log can add its signer later, and the statement is then proof of a fork.
+
+Whether a dismissal should need a match with every other member is open as [SY-15](specs/sync-protocol.md#open-questions).
+
+#### Revisit when
+
+Guilherme answers SY-15, or the app has a comparison screen that people can test.
 
 ## Template
 
