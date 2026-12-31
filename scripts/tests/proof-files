@@ -66,7 +66,7 @@ rm "$repo/.git/info/attributes"
 
 mkdir -p "$XDG_CONFIG_HOME/git"
 echo '*.txt diff' > "$XDG_CONFIG_HOME/git/attributes"
-printf '[color]\n\tui = always\n[diff]\n\trenames = copies\n\tnoprefix = true\n' > "$XDG_CONFIG_HOME/git/config"
+printf '[init]\n\tdefaultObjectFormat = sha256\n[color]\n\tui = always\n[diff]\n\trenames = copies\n\tnoprefix = true\n' > "$XDG_CONFIG_HOME/git/config"
 git -C "$repo" rm -q .gitattributes
 commit_all "Delete the attributes"
 try "$proof_files"
@@ -77,6 +77,10 @@ restart
 add_file run.log "Script started on 2026-12-31 21:38:04+00:00 [COMMAND=\"true\"]"
 try "$proof_files"
 expect "proof-files rejects a recording with another name" 1 "- run.log (recorded output"
+restart
+add_file run.log "Script iniciado em 2026-12-31 21:38:04+00:00 [COMMAND=\"true\" <no>]"
+try "$proof_files"
+expect "proof-files rejects a recording in another language" 1 "- run.log (recorded output"
 restart
 add_file notes.md "The header is: Script started on 2026-12-31"
 try "$proof_files"

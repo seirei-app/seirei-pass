@@ -24,7 +24,11 @@ shallow=$(git rev-parse --is-shallow-repository)
 objects=$(git rev-parse --path-format=absolute --git-path objects)
 empty=$(mktemp -d)
 trap 'rm -rf "$empty"' EXIT
-git init -q --bare --template= "$empty"
+git init -q --bare --template= --object-format="$(git rev-parse --show-object-format)" "$empty"
+
+# The command "script" writes a line such as "Script started on 2026-12-31 21:38:04+00:00 [COMMAND=..."
+# in the language of the user. On macOS, it writes only the first words, in English.
+recording='^Script started on | [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:]+[-+][0-9:]+ \[(<|[A-Z_]+=")'
 
 # Prints each commit and the files that it changed, with the given options of git diff-tree.
 history_files() {
@@ -40,8 +44,7 @@ tab=$(printf '\t')
 found=$(
   {
     history_files &&
-      # The first line that the command "script" writes gives away a recording with any name.
-      history_files --text -G'^Script started on ' | sed "s/^[0-9][0-9]*$tab/recording$tab/"
+      history_files --text -G"$recording" | sed "s/^[0-9][0-9]*$tab/recording$tab/"
   } |
     product_files=$product_files awk '
       BEGIN {

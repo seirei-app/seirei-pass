@@ -30,7 +30,7 @@ Change type: one or more of these, with commas between them:
 Crypto or vault format, Sync server, CLI, Extension, Desktop UI, Repository tooling, Docs only
 Spec IDs: the rules in docs/specs that this change covers, such as VF-3.
 Base commit: the full hash that "git merge-base origin/main HEAD" prints. If the base branch of the
-pull request is not main, use that branch in the command and in "Before".
+pull request is not main, use that branch in the command. Keep the heading "Before (main)".
 Head commit: the full hash of the last commit. Run the proof again after each push.
 Machine: the computer, its operating system, and its processor.
 -->

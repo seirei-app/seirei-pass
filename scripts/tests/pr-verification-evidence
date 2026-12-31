@@ -90,7 +90,8 @@ edit "- Base commit:" "- Base commit: $head"
 rejects "a wrong base commit" "Base commit is $head, but the merge base is $main"
 
 for image in "![x](https://example.com/a.png)" "![x](./a.png)" "![x]($assets/placeholder)" "<img alt='x' src='https://example.com/a.png'>" \
-  "![x]($assets/../../a.png)"; do
+  "![x]($assets/../../a.png)" \
+  "![x](https://github-com/user-attachments/assets/12345678-aaaa-bbbb-cccc-123456789abc)"; do
   tooling
   captures=$image
   write_body
@@ -117,6 +118,29 @@ for type_and_path in "Repository tooling|scripts/a" "Sync server|server/a.ts" "C
   write_body
   rejects "only a capture as the result: $type" "$type needs the output between two lines"
 done
+tooling
+before="$assets/12345678-aaaa-bbbb-cccc-123456789abc/../../a"
+write_body
+rejects "an address that only starts like an attachment" '"### Before (main)" needs the output'
+tooling
+edit "macOS, because" "![x]($assets/12345678-aaaa-bbbb-cccc-123456789abc)"
+rejects "an attachment as the text of Not checked" '"### Not checked" is empty'
+start "Extension, Sync server" extension/a.ts server/a.ts
+after="#### Sync server
+
+$fence
+HTTP/1.1 409 Conflict
+$fence
+
+![After, the response]($assets/12345678-aaaa-bbbb-cccc-123456789abc)
+
+#### Extension
+
+All tests pass."
+captures="Chrome for Testing 143.0.7499.40"
+write_body
+rejects "a capture of one change type as the result of another" '"#### Extension" only says that tests pass'
+
 start CLI cli/a.blood
 after="$assets/12345678-aaaa-bbbb-cccc-123456789abc
 
@@ -136,6 +160,8 @@ rejects "a CLI without an exit code" "CLI needs three results"
 start Extension extension/a.ts
 edit "Chrome for Testing" "Chrome for Testing, the newest one."
 rejects "an extension without the browser version" "Extension needs the browser version"
+edit "- Machine:" "- Machine: arch-vm, Chrome for Testing 143.0.7499.40"
+accepts "an extension with the browser version in Machine"
 
 for name in "Before, macOS" "Before, Linux" "After, macOS" "after linux"; do
   start "Desktop UI" desktop/a.blood

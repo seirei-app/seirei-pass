@@ -136,7 +136,9 @@ split_body() {
       for (i = 1; i <= count; i++) types[tolower(names[i])] = names[i]
       # Older versions of awk on macOS do not know {4}.
       hex = "[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]"
+      gsub(/[.]/, "[.]", assets)
       asset = assets "/" hex hex "-" hex "-" hex "-" hex "-" hex hex hex
+      only_asset = "^[ \t]*(!\\[[^]]*\\]\\([^)]*\\)|<img[^>]*>|" asset ")[ \t]*$"
       parts["### Commands"] = "commands"
       parts["### Before (main)"] = "before"
       parts["### After (branch)"] = "after"
@@ -293,8 +295,9 @@ split_body() {
         sub(/^[-*][ \t]+/, "", title)
         put("fields", title "\t" trim(substr(shown, RLENGTH + 1)))
       }
-      put_part("text", shown)
-      if (plain ~ asset) put_part("captures", plain)
+      # An attachment alone is not text, because gh adds it to the last part of the description.
+      if (plain !~ only_asset) put_part("text", shown)
+      if (plain ~ (asset "([^0-9A-Za-z/_-]|$)")) put_part("captures", plain)
       read_images(plain)
     }
   ' "$work/body"
@@ -442,8 +445,14 @@ name_screenshots() {
 }
 
 # A capture belongs to a part if it is in the part, or if its alternative text names the part.
+# With several change types, that text cannot say which type it proves. Only Desktop UI needs captures.
 has_capture() {
-  [ -s "$work/$1.captures" ] || { [ -s "$work/$1.text" ] && grep -q "^${1%%.*} " "$work/screenshots"; }
+  [ ! -s "$work/$1.captures" ] || return 0
+  [ -s "$work/$1.text" ] || return 1
+  case $1 in
+    "after.Desktop UI") grep -qE '^after (macos|linux) ' "$work/screenshots" ;;
+    *) grep -q "^$1 " "$work/screenshots" ;;
+  esac
 }
 
 check_result() {
@@ -462,7 +471,7 @@ check_note() {
   local heading=$1 part=$2
   # gh adds an attachment at the end of the description, so it can be in another part.
   if [ "$part" = captures ] && cat "$work"/*.captures | grep . > /dev/null; then return 0; fi
-  if [ ! -s "$work/$part.code" ] && [ ! -s "$work/$part.captures" ] && says_nothing "$(cat "$work/$part.text")"; then
+  if [ ! -s "$work/$part.code" ] && says_nothing "$(cat "$work/$part.text")"; then
     problem "\"$heading\" is empty. If there is nothing to say, write \"None:\" and the reason."
   fi
 }
@@ -472,7 +481,7 @@ check_images() {
   while IFS=$'\t' read -r address alt; do
     if [ "$address" = "no address" ]; then
       problem "The image \"$alt\" has no address that this check can read. Write it on one line as: ![text](address)"
-    elif ! [[ $address =~ ^$assets/[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]]; then
+    elif ! [[ $address =~ ^"$assets"/[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$ ]]; then
       problem "The image \"$alt\" is not attached to GitHub ($address). Use: gh pr edit $pr --attach <file>"
     fi
   done < "$work/images"
@@ -495,7 +504,7 @@ needs_exit_codes() {
 }
 
 needs_chrome_version() {
-  cat "$work"/{commands,before,after,captures}.{text,code} |
+  cat "$work/fields" "$work"/{commands,before,after,captures}.{text,code} |
     grep -iE 'Chrome for Testing[] :/v(`*]*[0-9]' > /dev/null ||
     problem "$1 needs the browser version in the evidence, such as \"Chrome for Testing 143.0.7499.40\"."
 }
