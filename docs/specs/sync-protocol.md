@@ -2,7 +2,7 @@
 
 This page is the normative specification of the Seirei Pass sync protocol, version 1. It defines what the app and the optional sync server send, accept, and reject.
 
-**Nothing on this page is implemented.** The specification is a proposal until its pull request is merged. Decisions that belong to Guilherme are listed in [Open questions](#open-questions) and are not assumed here.
+**The app implements nothing on this page.** A first part of the server exists, and [its README](../../server/README.md) lists what is missing. Decisions that belong to Guilherme are listed in [Open questions](#open-questions) and are not assumed here.
 
 - [Conventions](#conventions)
 - [Roles and trust](#roles-and-trust)
@@ -224,7 +224,7 @@ These 14 byte strings are all the encodings of the eight small-order points. The
 
 ### Required test vectors
 
-The byte-level vectors will live in `docs/specs/test-vectors/ed25519-verify.json`, in the file format that `docs/specs/test-vectors/README.md` defines. The app and the server MUST pass the same file. Each vector states the expected result of the key check and of the signature check.
+The byte-level vectors are in [`ed25519-verify.json`](test-vectors/ed25519-verify.json), in the file format that [its README](test-vectors/README.md) defines. The app and the server MUST pass the same file. Each vector states the expected result of the key check and of the signature check.
 
 | ID | Case | Expected |
 | --- | --- | --- |

@@ -160,6 +160,7 @@ run "Markdown links" markdown_links
 run "BLOOD $blood_version" blood_toolchain
 run "BLOOD build and tests (placeholder)" blood_build_placeholder
 run "Crypto vectors" scripts/checks/crypto-vectors
+run "Sync server" scripts/checks/server
 
 echo "scripts/check at $commit on $host"
 echo

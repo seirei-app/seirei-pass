@@ -2,7 +2,7 @@
 
 This page says what Seirei Pass protects, who it protects against, and where the protection stops. It answers question S1 in the [project goals](project-goals.md#security).
 
-**Nothing on this page is implemented.** The repository has no code yet. Every mitigation below describes intent, and a threat counts as mitigated only when the code exists and its checks pass.
+**The app implements nothing on this page.** The only code is the [crypto binding](../crypto/README.md) and the start of the [sync server](../server/README.md). Every mitigation below describes intent, and a threat counts as mitigated only when the code exists and its checks pass.
 
 Each design element has one of three states:
 
