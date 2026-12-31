@@ -5,7 +5,15 @@
 
 This page specifies `seirei`, the command that gives secrets from a Seirei Pass vault to agents, scripts, and people in a terminal. [Agent access](agent-access.md) defines tokens, scopes, bundles, and use records. The key words "MUST", "SHOULD", and "MAY" have the meaning that [that page](agent-access.md#conventions) gives them.
 
-`seirei` has one way in: an [agent token](agent-access.md#token). It never asks for the master password or the Secret Key, and it never opens the account directory. A person who wants to use it in their own terminal creates an agent for it. [AG-3 and AG-4](agent-access.md#open-questions) ask whether this should change.
+`seirei` has one way in: an [agent token](agent-access.md#token). In version 1, it opens only [bundles](agent-access.md#bundles):
+
+- It MUST NOT ask for the master password or the Secret Key.
+- It MUST NOT unlock the vault or open the account directory.
+- It MUST NOT talk to the running app.
+
+A person who wants to use it in their own terminal creates an agent for it in the app.
+
+On 2026-12-31, Guilherme accepted the defaults of version 1 in [issue #30](https://github.com/seirei-app/seirei-pass/issues/30). The [decisions](agent-access.md#decisions) that shape this page are AG-2 to AG-5, AG-7, and AG-15.
 
 - [Commands](#commands)
 - [Secret references](#secret-references)
@@ -42,7 +50,7 @@ These flags work with every command:
 
 `list` and `status` release no secret, so they write no use record. Titles are still private data, and a person should treat the output of `list` with care.
 
-`seirei` has no command that changes the vault, creates an agent, or revokes one.
+`seirei` MUST NOT have a command that changes the vault, or that creates, changes, or revokes an agent. Only the app on an enrolled device [manages agents](agent-access.md#create-change-and-revoke-an-agent).
 
 ## Secret references
 
@@ -69,8 +77,8 @@ The client takes the token from the first of these places that is set:
 4. The operating system's credential store
 
 - There is no flag that takes the token itself, because other users can read command lines on many systems.
-- The client MUST NOT write the token to a file. A token is a plaintext secret.
-- `seirei token save` MUST fail with `unsupported` if the system has no credential store that the client can use. It MUST NOT fall back to a file.
+- The client MUST NOT write the token to a file. A token is a plaintext secret. The only place where the client stores one is the operating system's credential store. Otherwise the person's job system keeps it and provides it for each run.
+- `seirei token save` MUST fail with `unsupported` if the system has no credential store that the client can use. It MUST NOT fall back to a file. BLOOD 0.0.28 supports only the macOS Keychain, so on Linux the person provides the token for each run in one of the first three ways.
 - If a token file can be read by other users, the client MUST refuse it.
 - `SEIREI_TOKEN` is the weakest of the four. Every process of the same user can often read it, also in the environment of `seirei` itself while it waits for a command. A job system that can mount a secret as a file should use `SEIREI_TOKEN_FILE`.
 
@@ -81,7 +89,7 @@ seirei read "seirei://Work/Database/password" | psql-login --password-stdin
 ```
 
 - The client writes exactly the bytes of the field. It adds a newline only if standard output is a terminal.
-- If the agent is [run only](agent-access.md#agent-details), the client MUST refuse, with `not_permitted`.
+- If the agent is [run only](agent-access.md#agent-details), the client MUST refuse, with `not_permitted`. This is the default, so `read` works only for an agent for which the person allowed any output.
 
 Prefer a pipe into the program that needs the secret, or `seirei run`. An AI agent that runs `seirei read` alone puts the secret into its own context, and often into a transcript that is stored elsewhere.
 
@@ -145,7 +153,8 @@ The client replaces each `{{ seirei://Work/Database/password }}` with the value,
 - **Standard output** holds only the result that the person asked for.
 - **Standard error** holds errors, warnings, and progress. It MUST NOT hold a secret, a token, or a part of one.
 - **The client never writes a plaintext secret to disk.** It MUST NOT put one in a temporary file, a cache, a log, or a crash report. The cached bundle and the waiting use records stay sealed.
-- `read` and `inject` MUST check what standard output is. If it is a regular file, the client MUST refuse, with `refused_output`, before it reads the references, so this refusal leaves no use record. This stops `seirei read ... > secret.txt`. It does not stop `| tee secret.txt`, because the client cannot see behind a pipe. [AG-15](agent-access.md#open-questions) asks about an override.
+- `read` and `inject` MUST check what standard output is. If it is a regular file, the client MUST refuse, with `refused_output`, before it reads the references, so this refusal leaves no use record. This stops `seirei read ... > secret.txt`. It does not stop `| tee secret.txt`, because the client cannot see behind a pipe.
+- The client MUST NOT have a flag, a variable, or a setting that overrides this refusal. A tool that needs a file needs a pipe, or a memory file system that the person fills from a pipe.
 
 With `--json`, each command prints one JSON object on standard output and has `"schema": 1`:
 

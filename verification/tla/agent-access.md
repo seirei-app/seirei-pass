@@ -78,10 +78,12 @@ Three more runs must reach a useful state. Without them, the rules could hold be
 | The revocation of a device and of its agents is one operation. | The specification puts both in one batch, with the agents first. |
 | Two edits never conflict. The later one wins. | A bundle holds the displayed version. `Merge.tla` covers which one that is. |
 | A checkpoint holds the list instead of its hash. | Hashes are perfect. |
+| No record is ever deleted. | A receiver that [deletes an old record](../../docs/specs/agent-access.md#delete-old-records) keeps its place, its hash, the hash of the record before it, its chain, and its number. The modeled checks use nothing else. A device that never had the record does not call the log complete. |
 | A record that the server hides, one that got lost, and one that is still in a spool are the same. | A device cannot tell them apart. |
 
 ## What is not covered
 
+- When a receiver may delete an old use record, and what the app shows for it.
 - Expiry, rate limits, the offline limit, and every other rule that only the client or an honest server enforces.
 - The master password for each change. INV-16 in `Sync.tla` covers the same rule for device changes.
 - A change of an agent that two devices make at the same time, and a revocation that waits for a connection.
