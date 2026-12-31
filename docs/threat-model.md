@@ -28,6 +28,7 @@ This model covers one person who uses the desktop app on one or more devices, wi
 | Emergency Kit | A printed PDF with the Secret Key and a space where the person can write the master password | If the master password is written on it, the attacker can open every backup file that they get. If the space is empty, the kit is worth as much as the Secret Key. |
 | Backup files | Encrypted copies of the vaults in a folder that the person chose | Nothing readable without both the Secret Key and the master password |
 | Metadata | Facts about the data, such as sizes, times, counts, device identifiers, and IP addresses | The attacker learns habits and activity, but not secrets. |
+| Account and billing records | On the hosted server only: who the customer is, how they sign in, their plan, and their payments | The attacker learns who uses Seirei Pass, and can link a person to their vaults' metadata. Nothing in these records opens a vault. |
 | Device keys | The private key that each device uses to sign operations | The attacker can forge changes as that device until the person revokes it. |
 | Agent token | The secret seed of one agent | The attacker can read every item in that agent's scope, in every copy of its bundles that they get. |
 | Agent bundles | Sealed copies of the items in one agent's scope | Nothing readable without that agent's token |
@@ -69,6 +70,7 @@ flowchart LR
         net["Network"]
         server["Sync server and its operator"]
         store[("Hosting provider storage")]
+        billing["Billing, hosted server only"]
     end
 
     subgraph supply["Supply chain"]
@@ -87,6 +89,8 @@ flowchart LR
     core -->|"signed ciphertext"| net
     net --> server
     server --> store
+    person -->|"account and payment data"| billing
+    billing -->|"plan status"| server
     other -->|"signed ciphertext"| net
     core <-->|"QR code enrollment"| other
     core -->|"agent token, shown once"| agent
@@ -102,6 +106,7 @@ flowchart LR
 The boundaries have these consequences:
 
 - **App to server.** Only ciphertext, signatures, public keys, and unavoidable metadata cross this boundary. The app treats everything that comes back as hostile input.
+- **Person to billing.** Only account and payment data cross this boundary. Vault data never does (decided). A self-hosted server has no billing.
 - **App to disk.** Only ciphertext and the parameters needed to unlock it cross this boundary. The app treats the file that it reads back as hostile input too.
 - **App to backup folder.** Only encrypted backup files cross this boundary. The folder can be on a cloud drive, so the app treats a file that it reads back as hostile input.
 - **App to Emergency Kit.** The Secret Key crosses this boundary in readable form, on purpose. From then on, only the person protects the paper and any copy of the PDF.
@@ -114,7 +119,7 @@ The boundaries have these consequences:
 
 | ID | Adversary | Capabilities | In scope |
 | --- | --- | --- | --- |
-| A1 | Malicious or compromised sync server or hosting provider | Reads, drops, delays, reorders, replays, and changes anything it stores. Serves an old state. Shows different histories to different devices. Records everything forever. | Yes |
+| A1 | Malicious or compromised sync server or hosting provider | Reads, drops, delays, reorders, replays, and changes anything it stores. Serves an old state. Shows different histories to different devices. Records everything forever. The project's own hosted server counts as A1. | Yes |
 | A2 | Malicious self-host operator | Everything that A1 can do. Often knows the people who use the server, so metadata reveals more. | Yes, treated as A1 |
 | A3 | Network attacker | Reads, blocks, and changes traffic. May hold a certificate that the device trusts. | Yes |
 | A4 | Thief with a locked device | Copies the disk and guesses passwords offline without limit. | Yes |
@@ -183,6 +188,24 @@ Every mitigation in these tables is **intended** unless the row says otherwise. 
 | T10 | One account reads or changes another account's data on a shared server. | The server authorizes every request. Encryption and signatures still hold if authorization fails. | A server bug can expose ciphertext and metadata, or delete stored data. |
 
 A self-host operator gets no more trust than any other server. Self-hosting changes who holds the metadata. It does not change the cryptographic guarantees.
+
+### Hosted server
+
+The project will run a paid [hosted server](project-goals.md#hosted-sync-server), and the app will offer its address during setup (decided). **The hosted server is untrusted exactly like a self-hosted one**, so T1 to T10 and T35 apply to it without change.
+
+The built-in address only saves typing. It adds no trust (decided):
+
+- The app holds no key that belongs to the hosted server's operator. The operator cannot vouch for a device, approve a change, or recover a vault.
+- The app skips no check, warning, or approval because a vault uses the built-in address.
+- An account is not a key. Signing in to one gives no access to a vault.
+
+| ID | Threat | Mitigation | Residual risk |
+| --- | --- | --- | --- |
+| T55 | The operator, a thief of its database, or a court order links a person to their vaults through account and billing records. | Billing is a separate system that never touches vault data (decided). Store only what the service needs. HS-1 and HS-8 ask what that is. | The hosted server must know which account pays for a vault. The operator can therefore link a customer to the vault's device count, IP addresses, sync times, and sizes. The payment provider keeps its own records. Someone who does not accept this can host their own server or not sync. |
+| T56 | Someone takes over an account, for example through the person's mailbox, or imitates the sign-in page. | An account gives no vault access. The app never asks for the master password or the Secret Key to sign in to an account. | The attacker sees the account's data, and may end the plan or delete the server's copy. HS-7 proposes a wait before a deletion. A person can still type the master password into a false page. |
+| T57 | The hosted server is down, closes, or suspends an account. One failure affects every customer at once. | The app is local-first (decided), and G8 applies. A person can [move to another server](project-goals.md#required-changes-to-other-specs) once SH-4 is defined. | Until the server returns or the person moves, edits do not reach other devices, no device can join, and a revocation does not reach the other devices. |
+| T58 | An attacker takes over the built-in address, for example through DNS, the domain registration, or a false certificate. | The attacker becomes A1 and gets no more than A1. The signature, rollback, and fork checks are the same for every address. The app follows no redirect to another origin. | Every customer is affected at once. The attacker can collect ciphertext and metadata, stop sync, and ask for account or payment data. Signing the server origin does not help here, because the attacker answers at the same origin. |
+| T59 | A changed app or update replaces the built-in address. | The address is part of the source code, so a change is visible in review. The app shows the address before the first use. An update never changes the server of an existing vault. Signed releases are open as O3. | If only the address changed, the attacker is A1. **If the attacker controls the update, the address does not matter.** A malicious app can send the plaintext and the keys anywhere, as in T24 and T26. The project publishes the app and runs the hosted server, so whoever compromises its releases does not need the server. |
 
 ### Network
 
@@ -290,6 +313,7 @@ The [design principles](design-principles.md#verify-beyond-example-tests-where-f
 | Revocation stays correct when it races with edits from other devices. | TLA+ | G2, G7 |
 | An attacker who controls the server and the network never learns a vault key, the master password, or the Secret Key. | ProVerif or Tamarin | G1 |
 | A device enrolls only after approval of that exact device. | ProVerif or Tamarin | G6 |
+| The app makes the same checks with the built-in address as with a typed one. | The hostile server tests of the app, run with both | G1 to G4 |
 | The app signs a device addition or revocation only after the person enters the master password for that change. | TLA+ for the rule, and ordinary tests for the app | G6 |
 | A device that accepts a device addition or revocation that it did not make stores a notice, also after a crash. | TLA+, and simulation tests with crashes | G10 |
 | A revoked device that cooperates with the server cannot read data that a device writes after it learns of the revocation. | ProVerif or Tamarin | G7 |
@@ -330,7 +354,7 @@ Only Guilherme can close these questions. They use the prefix `TM` so that they 
 
 The questions about agents have the prefix `AG`. Guilherme answered all of them, and the [agent access specification](specs/agent-access.md#decisions) lists the answers.
 
-These questions in the project goals also affect this model: B2, B3, B4, B5, B6, B8, B9, P2, P3, S2, S3, S4, S5, V2, V3, V5, and O3.
+These questions in the project goals also affect this model: B2, B3, B4, B5, B6, B8, B9, P2, P3, S2, S3, S4, S5, V3, V5, O3, HS-1, HS-5, HS-6, HS-7, and HS-8.
 
 ## When to update this page
 
