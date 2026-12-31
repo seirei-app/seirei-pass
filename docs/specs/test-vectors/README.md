@@ -197,9 +197,9 @@ The secret scan in `scripts/check` takes these keys for real ones. [`.gitleaks.t
 
 A Python script wrote the 14 files. It implements the vault format from the text of the specification, with its own encoders and strict decoders. Its author did not read the BLOOD code. The primitives come from OpenSSL, and the vault core uses AWS-LC and the reference Argon2 library, so the two share no cryptographic code. [R-007](../../empirical-research.md#r-007-do-two-independent-implementations-of-the-vault-format-agree) records the comparison.
 
-The script is not in the repository, because TypeScript is the only approved exception to BLOOD. [The pull request that added the files](https://github.com/seirei-app/seirei-pass/pulls?q=is%3Apr+26+in%3Abody) contains it in its comments. To regenerate the files:
+The script is not in the repository, because TypeScript is the only approved exception to BLOOD. [Pull request #34](https://github.com/seirei-app/seirei-pass/pull/34) contains it, in two comments. To regenerate the files:
 
-1. Copy the script from the pull request to `generate_vault_vectors.py`. Its SHA-256 is `7c672f7556f373d3216d2d01165e33d01701e7acdc227e8500cf99dfe2d18c70`.
+1. Join the code blocks of the two comments, in order, into `generate_vault_vectors.py`. Its SHA-256 is `7c672f7556f373d3216d2d01165e33d01701e7acdc227e8500cf99dfe2d18c70`.
 2. Run it with an empty directory as its argument. It needs [uv](https://docs.astral.sh/uv/), and takes about a minute.
 
    ```sh
