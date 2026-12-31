@@ -847,9 +847,11 @@ Guilherme decided EX-20 to EX-29 and the configurable limits on 2026-12-31. The 
 
 We rejected an observer, a timer, the permission `webRequest`, and a script in the page's own world. The [specification](specs/browser-extension.md#rejected-alternatives) gives the reasons.
 
+Guilherme answered EX-30 to EX-32 later on the same day, see the [decisions](specs/browser-extension.md#decisions). They do not change the listener. The app, and not the detector, checks whether the person turned offers off for a website.
+
 #### Revisit when
 
-The real extension can be measured, people report that offers are missing on websites that they use, Chrome changes how it starts workers, or Guilherme answers EX-30, EX-31, or EX-32.
+The real extension can be measured, people report that offers are missing on websites that they use, or Chrome changes how it starts workers.
 
 ## Template
 

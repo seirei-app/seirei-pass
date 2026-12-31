@@ -64,18 +64,18 @@ The [agent access](specs/agent-access.md) and [command-line client](specs/cli.md
 
 ### Browser extension
 
-[Issue #29](https://github.com/seirei-app/seirei-pass/issues/29), [issue #39](https://github.com/seirei-app/seirei-pass/issues/39), and [issue #41](https://github.com/seirei-app/seirei-pass/issues/41) record these decisions. Guilherme made the ones in issues #39 and #41 on 2026-12-31.
+[Issue #29](https://github.com/seirei-app/seirei-pass/issues/29), [issue #39](https://github.com/seirei-app/seirei-pass/issues/39), [issue #41](https://github.com/seirei-app/seirei-pass/issues/41), and [issue #43](https://github.com/seirei-app/seirei-pass/issues/43) record these decisions. Guilherme made the ones in issues #39, #41, and #43 on 2026-12-31.
 
 - Seirei Pass gets a browser extension that fills logins. It must be very fast, and a check enforces its performance limits.
 - **Second exception to BLOOD:** the extension and its tests are written in TypeScript, without runtime packages. The app, the native messaging host, and everything that handles vault data in the app stay in BLOOD.
 - Version 1 supports Chrome, Edge, Brave, Chromium, and Vivaldi. The extension is published only in the Chrome Web Store, and its performance is measured only in Chrome.
-- A login fills on the whole site by default, and "exact host" is an option for each login. On another host, such a login appears only after the shortcut. A login that was saved for `http` can be filled on an `http` page after a warning that the person confirms every time. A login that was saved for `https` is never filled there.
-- Version 1 also saves new logins, generates passwords, fills and copies one-time codes, and searches the whole vault. After a person sends a login form, it offers to save a password that the vault does not have. The app confirms every save and update, and an update keeps the last 5 old passwords.
-- The limits on what the extension can ask for are defaults. A person can change them only in the settings of the desktop app.
+- A login fills on the whole site by default, and "exact host" is an option for each login. On another host, such a login appears only after the shortcut. A login that was saved for `http` can be filled on an `http` page after a warning that the person confirms every time. A login that was saved for `https` is never filled there. It can be filled into an `https` frame inside an `http` page, only from the popup and after a confirmation.
+- Version 1 also saves new logins, generates passwords, fills and copies one-time codes, and searches the whole vault. After a person sends a login form, it offers to save a password that the vault does not have. The offer has a button "never for this website", and the settings of the desktop app show the list and can undo each entry. The app confirms every save and update, and an update keeps the last 5 old passwords.
+- The limits on what the extension can ask for are defaults. A person can change them only in the settings of the desktop app, with the master password, and raise each one up to ten times its default.
 - Version 1 has no passkeys.
 - Guilherme owns the Chrome Web Store account, and the signing key stays on Guilherme's MacBook. The [threat model](threat-model.md#browser-extension) records this as an accepted risk in T64. For now, the key has no password of its own and the account has no physical security key, which is an accepted risk in T65.
 
-The [browser extension](specs/browser-extension.md) specification defines the design. It lists [all answers, EX-1 to EX-29](specs/browser-extension.md#decisions), and the [questions that they leave open](specs/browser-extension.md#open-questions).
+The [browser extension](specs/browser-extension.md) specification defines the design. It lists [all answers, EX-1 to EX-32](specs/browser-extension.md#decisions), and the [questions that they leave open](specs/browser-extension.md#open-questions).
 
 ### Repository
 
@@ -109,7 +109,7 @@ To close a question, replace it with the answer and a link to where Guilherme ga
 - **P1.** What must the app do before Guilherme can stop using 1Password?
 - **P2.** Who is the first version for: one person, a family, or a team?
 - **P3.** Which operating systems come first?
-- **P4.** Answered in [issue #29](https://github.com/seirei-app/seirei-pass/issues/29), [issue #39](https://github.com/seirei-app/seirei-pass/issues/39), and [issue #41](https://github.com/seirei-app/seirei-pass/issues/41). Autofill comes through a browser extension in TypeScript, the second exception to BLOOD. The app stays in BLOOD. See [the decision](#browser-extension) and the [specification](specs/browser-extension.md).
+- **P4.** Answered in [issue #29](https://github.com/seirei-app/seirei-pass/issues/29), [issue #39](https://github.com/seirei-app/seirei-pass/issues/39), [issue #41](https://github.com/seirei-app/seirei-pass/issues/41), and [issue #43](https://github.com/seirei-app/seirei-pass/issues/43). Autofill comes through a browser extension in TypeScript, the second exception to BLOOD. The app stays in BLOOD. See [the decision](#browser-extension) and the [specification](specs/browser-extension.md).
 - **P5.** Which item types come first: passwords, passkeys, one-time codes, notes, or files? Partly answered for the extension in [issue #39](https://github.com/seirei-app/seirei-pass/issues/39): its version 1 fills passwords and one-time codes, and has no passkeys.
 - **P6.** Must the app import data from 1Password? Which export format should it read?
 - **P7.** Partly answered. AI agents and a command-line client are in scope, see [the decision](#command-line-client-and-agents). Still open: are mobile apps or a web app out of scope?
