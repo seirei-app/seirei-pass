@@ -11,7 +11,7 @@ This page specifies how an AI agent or an automated job reads chosen items of a 
 - The client never writes a plaintext secret to disk.
 - Each agent has its own key and a scoped token. A person can revoke it, and an audit log exists.
 
-Everything else on this page is a proposal. [Open questions](#open-questions) lists the choices that only Guilherme can make.
+[Issue #30](https://github.com/seirei-app/seirei-pass/issues/30) records that he accepted the defaults of version 1 on 2026-12-31. [Decisions](#decisions) lists them with their reasons, and the rules on this page apply them.
 
 - [Summary](#summary)
 - [What this design does not protect](#what-this-design-does-not-protect)
@@ -28,7 +28,7 @@ Everything else on this page is a proposal. [Open questions](#open-questions) li
 - [Scenarios for the implementation](#scenarios-for-the-implementation)
 - [Required changes to other specs](#required-changes-to-other-specs)
 - [Rejected alternatives](#rejected-alternatives)
-- [Open questions](#open-questions)
+- [Decisions](#decisions)
 
 ## Conventions
 
@@ -108,6 +108,8 @@ These measures lower the chance or the damage. Each one is policy or interface. 
 | Expiry and the exposure list | Shortens the exposure, and says what to change afterward | The leak has already happened. |
 | Advice in the app: use credentials with few rights, and restrict the agent's network access | Limits what a leaked secret can do, and where it can go | Seirei Pass does not control the service or the network. |
 
+Version 1 does not ask a person to approve each use in the app. That should come next, because it is the only measure on this page that can stop an injected agent before a leak.
+
 The app MUST say this when a person creates an agent, in plain words, for example: "This agent can leak anything that you select here. Seirei Pass cannot prevent that."
 
 ## Agent identity
@@ -125,6 +127,7 @@ agent_id              = SHA-256(enc("seirei-pass/sync/v1/agent-id", signing_publ
 
 The signing key is Ed25519, and it follows the [verification rule](sync-protocol.md#ed25519-verification-rule) of the sync protocol. The agreement key is X25519.
 
+- In version 1, the app MUST generate the seed. It MUST NOT accept a public key that an agent made. That can come later as a second way.
 - The label of `agent_id` differs from the one of `device_id`. The same key therefore never names a device and an agent.
 - An agent signs only sessions and use records. Each has its own label, so no agent signature passes as an operation.
 - An agent MUST NOT share its seed with another agent. Two jobs that should be revoked separately need two agents.
@@ -159,7 +162,7 @@ A token for one vault has 128 characters with the local source. With the server 
 
 The app MUST NOT store the seed or the token, and MUST wipe both when the person closes the screen. If the person lost the token, they create another agent.
 
-[Where the agent keeps its token](cli.md#token) is part of the client. `seirei` never writes a token to a file.
+A token belongs in the operating system's credential store, or in the secret store of the person's job system. `seirei` MUST NOT write it to a file. The [client's rules](cli.md#token) say where it looks for a token.
 
 ## Scope
 
@@ -168,8 +171,9 @@ A scope belongs to one agent and one vault. It has one of two kinds:
 | Kind | Meaning | When a new item appears in the vault |
 | --- | --- | --- |
 | 1, items | A list of `item_id` | The agent cannot read it. |
-| 2, whole vault | Every item of the vault | The agent can read it. The app MUST say so when the person selects this kind. |
+| 2, whole vault | Every item of the vault | The agent can read it without another approval. The app MUST warn about this when the person selects this kind. |
 
+- A scope only permits reading. In version 1, an agent MUST NOT write to the vault, and the server MUST refuse an append in an agent's session.
 - The smallest unit is an item. An agent that may read an item can read all of its fields.
 - An agent can have scopes in up to 8 vaults. Each vault's log holds its own scope.
 - The app MUST NOT offer a scope that depends on tags, titles, or a search. An ordinary edit could then widen a scope without the master password.
@@ -274,6 +278,7 @@ agents/<agent_id>/
 - The app MUST replace a bundle with a flushed temporary file and a rename, so that the client reads the old or the new bundle and never a part of one.
 - The app MUST NOT follow a symbolic link in the agent store.
 - An agent that runs as another operating system user cannot read this folder. It needs the server source, or a container.
+- The app MUST offer the local source for an agent that runs as the same operating system user as the app. When the person selects this source, the app MUST warn that this [does not contain a hostile agent](#what-this-design-does-not-protect).
 - A container can mount the folder of one agent. It then sees nothing of the account or of other agents.
 - The person MUST create an agent with the local source on the computer that the agent uses.
 - Only that device publishes local bundles for this agent, and the [agent details](#agent-details) name it. If a person revokes that device, the app MUST say which agents stop getting data.
@@ -305,7 +310,7 @@ A client with no stored state, such as a job in a new container, has only the pi
 
 ## Create, change, and revoke an agent
 
-Only the app on an enrolled device makes these changes. Each one needs an [approval](sync-protocol.md#approval), which is the master password for exactly this change. Every other member shows a [notice](sync-protocol.md#notices), as for a device change. The rules for retries, cancelled changes, and several vaults are the same too.
+Only the app on an enrolled device can create, change, or revoke an agent. `seirei` MUST NOT do any of these. Each change needs an [approval](sync-protocol.md#approval), which is the master password for exactly this change. Every other member shows a [notice](sync-protocol.md#notices), as for a device change. The rules for retries, cancelled changes, and several vaults are the same too.
 
 One rule is stricter. After `head_mismatch`, an `agent_set` is the same change only if the log has no newer `agent_set` or `agent_revoke` for this agent than the one that the person saw. Otherwise the app MUST show the new state and ask again. An old change could otherwise bring back an item that another device just removed from the scope.
 
@@ -347,16 +352,18 @@ sealed_details = Seal(vault key of epoch, purpose = 13, aad, Pad(AgentDetails, s
 | `publisher_device_id` | `bytes[32]` | The device that makes local bundles, or 32 zero bytes for the server source |
 | `scope_kind` | `u8` | 1 is items, 2 is whole vault |
 | `item_ids` | `list<id>` | Sorted, 1 to 1,024 for kind 1, empty for kind 2 |
-| `output_policy` | `u8` | 1 is run only, 2 is any output. The client enforces it. |
-| `max_offline_hours` | `u16` | How long the client uses a cached server bundle, counted from the last time that it verified the chain. The client enforces it. |
-| `max_uses_per_hour` | `u32` | 0 is no limit. The client enforces it. |
+| `output_policy` | `u8` | 1 is run only, 2 is any output. The default is 1. The client enforces it. |
+| `max_offline_hours` | `u16` | How long the client uses a cached server bundle, counted from the last time that it verified the chain. The default is 72. The client enforces it. |
+| `max_uses_per_hour` | `u32` | 0 is no limit, and the default. The client enforces it. |
+
+The app MUST use these defaults for a new agent. Another value needs an explicit choice by the person, for this agent.
 
 If the epoch changes before an `agent_set` commits, the device MUST seal the details again under the new vault key before it signs again. If a device cannot open the details, it MUST NOT publish for this agent, and it MUST tell the person which device wrote them.
 
 ### Create an agent
 
-1. The person chooses a name, the vaults, the scope in each vault, the source, and the expiry. The app shows how many items the agent will read, and lists them.
-2. The app shows the warning about [what it cannot prevent](#prompt-injected-agents), and asks for the approval.
+1. The person chooses a name, the vaults, the scope in each vault, and the source. The app fills in the defaults for the [expiry](#expiry) and the [policies](#agent-details), which the person can change. The app shows how many items the agent will read, and lists them.
+2. The app shows the warning about [what it cannot prevent](#prompt-injected-agents), and the warnings for a [whole vault](#scope) and for the [local source](#local-source) if they apply. It asks for the approval.
 3. The app generates the seed. It signs one `agent_set` for each vault, and stores a mark that nobody has seen the token yet.
 4. After the commit in every vault, the app publishes the first bundles. Each pin is the agent's own `agent_set` in that vault.
 5. The app shows the token, and removes the mark when the person confirms that they saved it. If the app stops before that, the token is gone, and the app MUST offer to revoke the agent.
@@ -372,7 +379,7 @@ A narrower scope works like a small revocation. The next bundle leaves the item 
 1. The person selects the agent and gives an approval.
 2. The app appends one `agent_revoke` in each vault of the agent.
 3. The app deletes the agent's local bundles. An honest server deletes its bundle and refuses the agent as soon as the operation commits.
-4. The app imports the use records that still wait. If its own checkpoints do not cover all records that it has, it appends an `audit_checkpoint`.
+4. The app imports the use records that still wait, up to the [daily limit](#rate-limits), and shows how many are left in the spool. If its own checkpoints do not cover all records that it has, it appends an `audit_checkpoint`.
 5. The app shows the [exposure list](#exposure-list), and says that a revocation alone is not enough if the token leaked.
 
 **Without a connection.** The operation cannot commit while the device is offline or Frozen. The app MUST then store a pending mark in the account, stop publishing for the agent, and delete its local bundles on this device, before it reports success. The mark survives a lock and a restart, although the approval does not. It ends when the operation commits or when the person cancels the revocation. After a restart, the app asks for the approval again. Until the commit, the server and other devices do not know of the revocation. The same applies to the agents in a pending device revocation.
@@ -439,19 +446,29 @@ An honest server cannot cause this, because it accepts one append for each head.
 
 An expiry is not a revocation in the log. The person can extend it with a new `agent_set` and an approval. The app SHOULD offer to revoke agents that expired.
 
-Expiry depends on a clock, and clocks can be wrong. A device whose clock is slow publishes for too long, and one whose clock is fast stops too early. Both end when the clock is right. A person who needs certainty revokes the agent. [AG-1](#open-questions) asks for the default.
+Expiry depends on a clock, and clocks can be wrong. A device whose clock is slow publishes for too long, and one whose clock is fast stops too early. Both end when the clock is right. A person who needs certainty revokes the agent.
+
+These rules apply when the person creates an agent or changes its expiry:
+
+- The app MUST set the expiry to 90 days from now by default.
+- The app MUST NOT accept an expiry more than 365 days from now. The only exception is "no expiry", which the person MUST select explicitly.
+- If the app rounds `expires_at` up to a full day, it applies the limit before it rounds.
+
+Only the app enforces the limit of 365 days. The log does not prove when an `agent_set` was signed, so other devices and the server cannot check it.
 
 ### Rate limits
 
 A bundle holds the whole scope. One successful fetch therefore gives a thief everything that the agent can read at that time, and **no rate limit changes that**. The limits have other purposes:
 
-| Limit | Proposed value | Who enforces it | Purpose |
+| Limit | Value | Who enforces it | Purpose |
 | --- | --- | --- | --- |
 | Requests to the server | 600 per hour for each agent | Honest server | Protects the server |
 | Use records | 1,000 per day for each agent | Honest server, and the app for the local store | Keeps a broken or hostile agent from filling the log |
 | Uses | `max_uses_per_hour`, off by default | Client | Shows a runaway agent early. Policy only. |
 
-The server returns `429` with `Retry-After`. [AG-8](#open-questions) asks about the values.
+The server MUST enforce the first two limits, and returns `429` with `Retry-After`. For the local source, the app MUST enforce the second one, and leaves the records over the limit in the spool until a later day.
+
+The values are a start, and no measurement supports them yet. We revisit them after real use.
 
 ## Audit logs
 
@@ -561,11 +578,26 @@ The log can be [forked only visibly](sync-protocol.md#rollback-and-fork-detectio
 
 Only the publishing device has the use list of an agent with the **local source**. Other devices see its checkpoints, but have no list to compare. The app MUST say so there.
 
+### Delete old records
+
+A device keeps each use record for one year, which is 365 days. The server keeps it for 90 days. Each of them counts from the time when it got the record, by its own clock. It never counts from `recorded_at`, which is a claim by the agent.
+
+- A device or server MUST NOT delete a record before this time.
+- It MUST NOT delete a record that no checkpoint covers. A checkpoint covers the records up to its `position`, and it counts here only if its `list_hash` agrees with the list of this device or server.
+- When both conditions hold, it SHOULD delete the record.
+- It MUST keep the position, `record_hash`, `prev_hash`, `chain_id`, and `seq` of each deleted record. The list then never gets shorter, and the checks for `list_hash`, gaps, copied clients, and records that arrive twice still work.
+- For a deleted record, the server sends these five values instead of the record. A device that already has the record MUST keep its own copy for the full year.
+- A device that never had the record cannot verify these values or show the use. The app MUST show how many records it is missing for this reason, and MUST NOT call the use log complete. If no agreeing checkpoint covers such a record, the app MUST show that the server removed it too early. The device MUST NOT sign a checkpoint over that record, because its own checkpoint would hide this evidence.
+
+This has four costs. A device whose clock is far ahead deletes records too early, and they do not come back when the clock is right. A device that does not sync for more than 90 days can miss uses. A device that never had a record cannot tell whether a hostile server deleted it early. The server still knows how many records an agent sent, also after it deleted them.
+
+These rules never shorten the [exposure list](#exposure-list).
+
 ### What the use log shows and hides
 
 | Event | Result |
 | --- | --- |
-| The server removes or changes a record below a checkpoint | Every device that verified the checkpoint and reads the list shows it. |
+| The server removes or changes a record below a checkpoint | Every device that verified the checkpoint and reads the list shows it. If the server says that it [deleted an old record](#delete-old-records), a device without a copy shows a missing record. |
 | The server removes a record above the last checkpoint, and later records of the same chain arrive | The app shows a gap in the chain. |
 | The server hides the newest records of a chain | **Nobody notices.** This looks the same as an agent that did nothing. |
 | Someone deletes the spool before the records are sent | As above |
@@ -575,9 +607,9 @@ Only the publishing device has the use list of an agent with the **local source*
 | A thief signs a false record to fill a gap that the server made | The next honest record names another `prev_hash`, so the gap stays visible. |
 | A stolen device signs a false checkpoint | The app shows a conflict and its author. New records still arrive. |
 
-Records are not needed to open the vault. A lost use log never blocks a person. How long devices and the server keep old records is open as [AG-11](#open-questions).
+Records are not needed to open the vault. A lost use log never blocks a person.
 
-A device that joins later can derive the audit keys of all epochs, so it can read the old records that the server still has.
+A device that joins later can derive the audit keys of all epochs, so it can read the records that the server has not deleted yet.
 
 ## What the server learns
 
@@ -612,7 +644,7 @@ The [TLA+ model](../../verification/tla/agent-access.md) checks these rules. Eac
 | AG-INV-8 | **Recorded use.** The honest client releases a secret only after a durable record. |
 | AG-INV-9 | **Kept records.** A record under an honest checkpoint cannot disappear unnoticed from a device that verified the checkpoint and reads the list. |
 | AG-INV-10 | **Visible gaps.** If an honest record of a chain arrived, the app shows whether an earlier one is missing, even if a thief signs a false one in its place. |
-| AG-INV-11 | **Growing list.** The list of records that a device accepted only grows. |
+| AG-INV-11 | **Growing list.** The list of records that a device accepted only grows. A [deleted record](#delete-old-records) keeps its place. |
 | AG-INV-12 | **Visible copies.** The app never shows a log as complete if it has two different records at one place of a chain. |
 
 INV-15 and INV-16 of the sync protocol, about notices and approvals, also apply to `agent_set` and `agent_revoke`.
@@ -646,10 +678,12 @@ The first implementation MUST turn these into tests, next to the [conformance su
 | AA-21 | A stolen device signs a checkpoint with the highest position and a random hash | The app shows a conflict and its author. New records and honest checkpoints still arrive. |
 | AA-22 | The server drops a record, and a thief signs another one with the same `chain_id` and `seq` | The app shows a gap, or a copied client if both arrive. |
 | AA-23 | A new client with a new token starts with no state | It verifies the chain from the pin and reads the bundle. |
+| AA-24 | A person creates an agent and changes no default. Another person enters an expiry of 366 days. | The first agent expires after 90 days, is run only, and works offline for 72 hours. The app refuses the second expiry. |
+| AA-25 | Records are older than 90 days on the server and older than one year on a device. Some have no checkpoint, and some have only a false one. | Only the records under an agreeing checkpoint are deleted. The remaining values still agree with every checkpoint, and the app shows no false gap. A new device shows how many records it is missing. |
 
 ## Required changes to other specs
 
-This page changes no other specification. The changes below are needed before anyone implements it. Version 1 of both specifications is still a draft, so the changes can join it without a new version number. [AG-13](#open-questions) asks when that happens. The numbers below are the next free ones today. Whoever makes the change MUST check them again.
+This page changes no other specification. The changes below are needed before anyone implements it. They join version 1 of both specifications, which is still a draft, so they need no new version number. The numbers below are the next free ones today. Whoever makes the change MUST check them again.
 
 ### Vault format
 
@@ -666,10 +700,10 @@ new:     agent agreement key -> scope key (one per bundle) -> displayed versions
 - **VA-3. Sealed box purposes.** Add purpose 12, scope key, bundle content, and purpose 13, vault key, agent details.
 - **VA-4. Structures.** Add the [bundle](#bundle-bytes), its content, the [agent details](#agent-details), the [use record](#use-records) and its content, and the [token](#token). Add their labels: `agent-signing-key`, `agent-agreement-key`, `agent-token-check`, `agent-scope-key`, `agent-bundle`, `agent-details`, `use-record`, `use-record-hash`, `use-record-key`, `use-list`, and `audit-key`, each with the prefix `seirei-pass/v1/`.
 - **VA-5. Object types.** Add type 11, bundle, type 12, use record, and type 13, use log segment. Types 11 and 12 can lie outside the account directory, and the app sends them to the server. Two sentences must change: that the app sends no file to a server, and that type 9 is the only one that belongs outside the account directory.
-- **VA-6. Use log on the device.** Type 13 holds a run of consecutive records of one agent, up to 1 MiB, sealed with the account key under a new purpose 14. Sync records do not fit, because the limit of 100,000 records is shared with sync. The manifest gets a list of segments, sorted by `vault_id || agent_id || first position`. A second list in the same object holds the [exposed versions](#exposure-list) that the log does not hold.
+- **VA-6. Use log on the device.** Type 13 holds a run of consecutive records of one agent, up to 1 MiB, sealed with the account key under a new purpose 14. Sync records do not fit, because the limit of 100,000 records is shared with sync. The manifest gets a list of segments, sorted by `vault_id || agent_id || first position`. A second list in the same object holds the [exposed versions](#exposure-list) that the log does not hold. A segment also needs the time when the device got each record, and a short form for a [deleted record](#delete-old-records).
 - **VA-7. Local operation log.** A vault with an agent and no server has a log, a sync state, and sync records, and it keeps its old vault keys. The rules for a vault that does not sync must not apply to it. [Starting to sync](vault-format.md#starting-to-sync) must cover a start without a server. Turning sync off creates a new `vault_id`, so it ends every agent of the vault, and the app must say so.
 - **VA-8. Agent store.** Add `agents/` to the [layout](vault-format.md#layout), with its modes. It is outside the lock and the commit protocol. The app rebuilds it from the account, and deletes a bundle whose agent is revoked or unknown at each unlock.
-- **VA-9. Time.** The [encoding](vault-format.md#encoding) forbids any security decision that depends on a `time`. `expires_at` and `max_offline_hours` depend on a clock on purpose, so the rule needs these two exceptions.
+- **VA-9. Time.** The [encoding](vault-format.md#encoding) forbids any security decision that depends on a `time`. `expires_at`, `max_offline_hours`, and the [deletion of old records](#delete-old-records) depend on a clock on purpose, so the rule needs these three exceptions.
 - **VA-10. Key changes.** A vault key rotation also needs new bundles, because the audit key changes. A change of the master password, the Secret Key, or the account key needs none. If malware ran on a device, the app MUST also offer to revoke every agent.
 - **VA-11. Limits.** Add 64 agents for each vault, 8 vaults for each agent, 1,024 items in an item scope, 1,048,576 bytes of padded bundle content, 16,384 bytes of padded use content, and 64 members in a token pin.
 - **VA-12. Backup files.** State that a backup holds no agent and no use log.
@@ -682,11 +716,11 @@ new:     agent agreement key -> scope key (one per bundle) -> displayed versions
 - **SA-3. Agent sessions.** A challenge can also name an `agent_id`. The session then belongs to an agent and permits only SA-4, reading its own bundle, and sending its own records. A revoked or expired agent can still use SA-4 up to its `agent_revoke`, and send records for 30 days. For everything else, the server MUST check at the current head, on every request, that the agent is in the log, is not revoked, and has not expired. The new error codes are `agent_revoked` and `agent_expired`, both with status 403.
 - **SA-4. Header chain.** `GET /v1/vaults/{vault_id}/chain?after={seq}&limit={count}` returns headers and signatures. It returns payloads only for `genesis`, `device_add`, `epoch_change`, `agent_set`, and `agent_revoke`.
 - **SA-5. Bundles.** `PUT /v1/vaults/{vault_id}/agents/{agent_id}/bundle` stores a bundle. It requires a session of the publisher. The server MUST reject it if the agent is not current, if `log_seq` and `log_hash` are not in its log, or with `409 stale_bundle` if the stored one has the same or a higher `log_seq` and its publisher is still a member. `GET` on the same path requires a session of that agent. The body limit for this request is 1.5 MiB. The server MUST delete a bundle when its agent is revoked.
-- **SA-6. Use records.** `POST /v1/vaults/{vault_id}/agents/{agent_id}/records` appends up to 16 records to the agent's list, with a position for each. The same record sent again gives `200` and its old position. `GET ...?after={position}` requires a session of a member, and works also for a revoked agent. The body limit for `POST` is 512 KiB, because 16 records of the largest size take 354,480 characters in base64url.
+- **SA-6. Use records.** `POST /v1/vaults/{vault_id}/agents/{agent_id}/records` appends up to 16 records to the agent's list, with a position for each. The same record sent again gives `200` and its old position. `GET ...?after={position}` requires a session of a member, and works also for a revoked agent. The server [deletes old records](#delete-old-records), and `GET` then returns the values that remain. The body limit for `POST` is 512 KiB, because 16 records of the largest size take 354,480 characters in base64url.
 - **SA-7. Device changes.** Extend [approval](sync-protocol.md#approval), [notices](sync-protocol.md#notices), and INV-15 and INV-16 to `agent_set` and `agent_revoke`. Define when an `agent_set` is [the same change](#create-change-and-revoke-an-agent) after `head_mismatch`, and that its details need new encryption after an epoch change. Change the rule that a device revocation is the same change if the members are the same, because the [agents can differ](#revoke-a-device). Add `agent_revoke` to the list of unconfirmed members. Extend [device revocation](sync-protocol.md#device-revocation-and-key-rotation) with the agents that the device [added or changed](#revoke-a-device), and with the order in the batch.
 - **SA-8. Client status.** Say that a Frozen or Incomplete client does not publish bundles by itself.
-- **SA-9. Storage adapters.** Add the current agents to the snapshot and to the atomic change of an append. Add one replaceable bundle for each agent, with a conditional write, and one append-only list of records.
-- **SA-10. Metadata, limits, and suites.** Add the [metadata](#what-the-server-learns), the rate limits, and AA-02, AA-05, AA-06, AA-11, and AA-15. Someone MUST measure a 1 MiB bundle on Workers Free, because the server hashes the bytes to check the signature.
+- **SA-9. Storage adapters.** Add the current agents to the snapshot and to the atomic change of an append. Add one replaceable bundle for each agent, with a conditional write, and one append-only list of records, whose old bytes the server can delete.
+- **SA-10. Metadata, limits, and suites.** Add the [metadata](#what-the-server-learns), the rate limits, and AA-02, AA-05, AA-06, AA-11, AA-15, and AA-25. Someone MUST measure a 1 MiB bundle on Workers Free, because the server hashes the bytes to check the signature.
 - **SA-11. Client storage.** Add to what the client stores for each vault: every agent with its newest `agent_set`, the revoked agent IDs, the checkpoints by author, the ones that a person set aside, and the [pending revocations](#revoke-an-agent).
 - **SA-12. Roles.** Say that an agent is not a member, and that a member approves agents as well as devices.
 
@@ -705,24 +739,24 @@ If the branch `spec/new-log-fork-escape` changes how a new log starts, that text
 - **A Merkle tree for the use log.** It gives short proofs for logs with millions of entries. Every device reads all records here, so a hash chain has the same effect with less code.
 - **Put full use records in the operation log.** The log has no compaction. An agent that runs 200 commands a day would add about 54 MB a year, in records of 744 bytes. A checkpoint has 72 bytes for each agent.
 
-## Open questions
+## Decisions
 
-Only Guilherme can close these. Each row says what this page does until then.
+On 2026-12-31 at 11:41 (America/Sao_Paulo), Guilherme accepted all 15 recommendations of this page as the defaults of version 1. [Issue #30](https://github.com/seirei-app/seirei-pass/issues/30) records them. No question with the prefix `AG` is open.
 
-| ID | Question | Recommendation and tradeoff |
-| --- | --- | --- |
-| AG-1 | How long does a token last by default, and may a person choose no expiry? | 90 days, at most 1 year unless the person selects "no expiry" explicitly. A shorter life limits a forgotten token but breaks jobs that nobody watches. |
-| AG-2 | May agents write to the vault? | No, in version 1. Writing would let an injected agent replace passwords, and needs signed operations by agents. The cost is that an agent cannot save a credential that it creates. |
-| AG-3 | Does `seirei` talk to the running app, or unlock the vault itself with the master password? | Neither, in version 1. It opens only bundles. A prompt in a terminal that an agent controls would teach people to type the master password there. The cost is that a person also needs a token to use `seirei`. |
-| AG-4 | Should `seirei` create and revoke agents? | No. Only the app does, so that one screen shows each approval. The cost is that a server without a display cannot manage agents. |
-| AG-5 | Where may a token be stored? | In the operating system's credential store, or wherever the person's job system keeps its secrets. `seirei` never writes it to a file. BLOOD 0.0.28 supports only the macOS Keychain, so on Linux the person must provide the token for each run. |
-| AG-6 | How long may an agent with the server source work without reaching the server? | 72 hours by default. A longer time helps on a journey, and lets an honest client miss a revocation for longer. It never stops a thief. |
-| AG-7 | Is "run only" the default, so that an agent cannot print a secret unless the person allows it? | Yes. It keeps secrets out of model transcripts by default. Some scripts need `read`, and the person must then allow any output. |
-| AG-8 | Are 600 requests per hour and 1,000 use records per day the right limits? | Start with them, and change them after real use. Low limits break busy jobs, and high ones cost storage. |
-| AG-9 | May a scope be a whole vault, and is 1 MiB enough for a bundle? | Allow it with a warning, and keep the limit. Without it, automation breaks whenever someone adds an item. With it, a new item is exposed without another approval. |
-| AG-10 | Should an item be able to require a person's approval in the app for each use? | Not in version 1, but it should come next. It is the only measure here that can stop an injected agent before a leak. It needs the app to run and a person to answer. |
-| AG-11 | How long do devices and the server keep use records? | One year on devices and 90 days on the server, deleted only below a checkpoint. A longer time helps an investigation, and keeps more data about habits. |
-| AG-12 | Should an agent be able to make its own key, so that the secret never passes through the app or the clipboard? | Later, as a second way. It is safer for a permanent agent. A job in a new container needs a ready token anyway. |
-| AG-13 | Do the changes to the other specifications join version 1, or do agents wait for version 2? | Join version 1, because nothing uses it yet. A version 2 would need a migration and a rule for old clients. The cost is a larger first version. |
-| AG-14 | Should the app offer the local source for an agent that runs as the same operating system user? | Yes, with a warning that this does not contain a hostile agent. Without it, a local agent needs a server, which breaks the local-first goal. |
-| AG-15 | May a person override the refusal to [write a secret into a file](cli.md#output)? | No override. The decision says "never". Tools that need a file need a pipe or a memory file system. |
+| ID | Decision | Reason and cost | Rules |
+| --- | --- | --- | --- |
+| AG-1 | A token lasts 90 days by default, and at most 1 year unless the person selects "no expiry" explicitly. | A shorter life limits a forgotten token but breaks jobs that nobody watches. | [Expiry](#expiry) |
+| AG-2 | Agents cannot write to the vault in version 1. | Writing would let an injected agent replace passwords, and needs signed operations by agents. The cost is that an agent cannot save a credential that it creates. | [Scope](#scope) |
+| AG-3 | In version 1, `seirei` neither talks to the running app nor unlocks the vault. It opens only bundles. | A prompt in a terminal that an agent controls would teach people to type the master password there. The cost is that a person also needs a token to use `seirei`. | [Client](cli.md) |
+| AG-4 | Only the desktop app creates and revokes agents. | One screen shows each approval. The cost is that a server without a display cannot manage agents. | [Create, change, and revoke](#create-change-and-revoke-an-agent) |
+| AG-5 | A token is stored in the operating system's credential store or in the person's job system. `seirei` never writes it to a file. | A token is a plaintext secret. BLOOD 0.0.28 supports only the macOS Keychain, so on Linux the person provides the token for each run. | [Token](cli.md#token) |
+| AG-6 | An agent with the server source may work offline for 72 hours by default. | A longer time helps on a journey, and lets an honest client miss a revocation for longer. It never stops a thief. | [Agent details](#agent-details) |
+| AG-7 | "Run only" is the default output policy. | It keeps secrets out of model transcripts by default. Some scripts need `read`, and the person must then allow any output. | [Agent details](#agent-details) |
+| AG-8 | The limits start at 600 requests per hour and 1,000 use records per day for each agent. We revisit them after real use. | Low limits break busy jobs, and high ones cost storage. | [Rate limits](#rate-limits) |
+| AG-9 | A scope may be a whole vault, with a warning. The limit of 1 MiB for a bundle stays. | Without whole vaults, automation breaks whenever someone adds an item. With them, a new item is exposed without another approval. | [Scope](#scope), [bundle content](#bundle-content) |
+| AG-10 | A person's approval in the app for each use is not in version 1. It should come next. | It needs the app to run and a person to answer. | [Prompt-injected agents](#prompt-injected-agents) |
+| AG-11 | Devices keep use records for one year, and the server keeps them for 90 days. Both delete them only below a checkpoint. | A longer time helps an investigation, and keeps more data about habits. | [Delete old records](#delete-old-records) |
+| AG-12 | The app generates the agent's keys in version 1. An agent that makes its own keys comes later, as a second way. | The second way is safer for a permanent agent, because the secret never passes through the app or the clipboard. A job in a new container needs a ready token anyway. | [Keys](#keys) |
+| AG-13 | The [required changes to the other specifications](#required-changes-to-other-specs) join version 1. | Nothing uses version 1 yet. A version 2 would need a migration and a rule for old clients. The cost is a larger first version. | [Required changes](#required-changes-to-other-specs) |
+| AG-14 | The app offers the local source for an agent that runs as the same operating system user, with a warning that this does not contain a hostile agent. | Without it, a local agent needs a server, which breaks the local-first goal. | [Local source](#local-source) |
+| AG-15 | Nobody can override the refusal to write a secret into a file. | Issue #27 says "never". A tool that needs a file needs a pipe or a memory file system. | [Output](cli.md#output) |

@@ -30,7 +30,7 @@ An entry has one of these statuses: `Open`, `Decided`, `Inconclusive`, or `Super
 | [R-002](#r-002-does-the-sync-protocol-keep-its-promises-in-a-bounded-model) | 2026-12-30 | Does the sync protocol keep its promises in a bounded model? | Decided | Not as first written. Six fixes, and the old rules stay as runs that must fail. |
 | [R-003](#r-003-does-a-comparison-with-one-device-make-it-safe-to-dismiss-a-fork-warning) | 2026-12-30 | Does a comparison with one device make it safe to dismiss a fork warning? | Superseded by R-004 | Yes for a fork with that device. No for a fork with a third device. |
 | [R-004](#r-004-does-a-match-with-every-member-close-the-gap) | 2026-12-31 | Does a match with every member close the gap? | Decided | Yes, except for a fork with a revoked device. |
-| [R-005](#r-005-how-can-an-agent-read-chosen-items-without-a-key-to-the-vault) | 2026-12-31 | How can an agent read chosen items without a key to the vault? | Decided | A signed bundle for each agent, with a new key each time. Proposed, and open for Guilherme's answers to AG-1 to AG-15. |
+| [R-005](#r-005-how-can-an-agent-read-chosen-items-without-a-key-to-the-vault) | 2026-12-31 | How can an agent read chosen items without a key to the vault? | Decided | A signed bundle for each agent, with a new key each time. Guilherme accepted it with AG-1 to AG-15. |
 
 ## Entries
 
@@ -333,13 +333,13 @@ The models are small, and they assume perfect cryptography. The fixes after the 
 
 #### Decision
 
-This is a proposal until Guilherme accepts the specification. An agent gets a bundle: a signed copy of the items in its scope, sealed with a new key that is wrapped to the agent's public key. Agents and their revocations are operations in the log. The exposure list comes from the log, and the use log is a separate, weaker statement by the agent's client.
+Guilherme accepted the specification's defaults, AG-1 to AG-15, on 2026-12-31 in [issue #30](https://github.com/seirei-app/seirei-pass/issues/30). An agent gets a bundle: a signed copy of the items in its scope, sealed with a new key that is wrapped to the agent's public key. Agents and their revocations are operations in the log. The exposure list comes from the log, and the use log is a separate, weaker statement by the agent's client.
 
 The [specification](specs/agent-access.md#rejected-alternatives) lists the rejected alternatives. The main one is a long-lived key for each collection. It needs a rotation after each revocation of an agent or a device, and a forgotten one leaks silently.
 
 #### Revisit when
 
-Guilherme answers AG-2, AG-9, or AG-10, many agents need the same large scope, or an implementation shows that whole bundles are too slow.
+Agents get write access (AG-2) or an approval for each use (AG-10), real use shows that the limits of AG-8 or AG-9 are wrong, many agents need the same large scope, or an implementation shows that whole bundles are too slow.
 
 ## Template
 

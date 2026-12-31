@@ -26,13 +26,14 @@ The [design principles](design-principles.md) say how we build it. Security and 
 
 ### Command-line client and agents
 
-[Issue #27](https://github.com/seirei-app/seirei-pass/issues/27) records these decisions.
+[Issue #27](https://github.com/seirei-app/seirei-pass/issues/27) and [issue #30](https://github.com/seirei-app/seirei-pass/issues/30) record these decisions.
 
 - Seirei Pass gets a command-line client, `seirei`, for AI agents and automation. It reads an item or a field, starts a command with secrets in its environment, and fills in templates.
 - The client never writes a plaintext secret to disk.
 - Each agent has its own key and a scoped token for chosen vaults or items. A person can revoke it, and an audit log exists.
+- In version 1, agents only read. Only the desktop app creates and revokes them.
 
-The [agent access](specs/agent-access.md) and [command-line client](specs/cli.md) specifications propose the design, and list what is still open.
+The [agent access](specs/agent-access.md) and [command-line client](specs/cli.md) specifications define the design. Guilherme accepted its [defaults for version 1](specs/agent-access.md#decisions) on 2026-12-31.
 
 ### Repository
 
@@ -69,7 +70,7 @@ To close a question, replace it with the answer and a link to where Guilherme ga
 - **P4.** Does the first version need browser autofill? If it does, how does that fit with an app written entirely in BLOOD?
 - **P5.** Which item types come first: passwords, passkeys, one-time codes, notes, or files?
 - **P6.** Must the app import data from 1Password? Which export format should it read?
-- **P7.** Partly answered. A command-line client is in scope, see [the decision](#command-line-client-and-agents). Are mobile apps or a web app out of scope?
+- **P7.** Partly answered. AI agents and a command-line client are in scope, see [the decision](#command-line-client-and-agents). Still open: are mobile apps or a web app out of scope?
 
 ### Security
 
