@@ -30,6 +30,7 @@ An entry has one of these statuses: `Open`, `Decided`, `Inconclusive`, or `Super
 | [R-002](#r-002-does-the-sync-protocol-keep-its-promises-in-a-bounded-model) | 2026-12-30 | Does the sync protocol keep its promises in a bounded model? | Decided | Not as first written. Six fixes, and the old rules stay as runs that must fail. |
 | [R-003](#r-003-does-a-comparison-with-one-device-make-it-safe-to-dismiss-a-fork-warning) | 2026-12-30 | Does a comparison with one device make it safe to dismiss a fork warning? | Superseded by R-004 | Yes for a fork with that device. No for a fork with a third device. |
 | [R-004](#r-004-does-a-match-with-every-member-close-the-gap) | 2026-12-31 | Does a match with every member close the gap? | Decided | Yes, except for a fork with a revoked device. |
+| [R-005](#r-005-how-can-an-agent-read-chosen-items-without-a-key-to-the-vault) | 2026-12-31 | How can an agent read chosen items without a key to the vault? | Decided | A signed bundle for each agent, with a new key each time. Proposed, and open for Guilherme's answers to AG-1 to AG-15. |
 
 ## Entries
 
@@ -259,6 +260,86 @@ We rejected these alternatives:
 #### Revisit when
 
 Guilherme answers SY-16, or the app has a comparison screen that people can test.
+
+### R-005: How can an agent read chosen items without a key to the vault?
+
+- Status: Decided
+- Date: 2026-12-31
+- Author: Claude Opus 5.6, for Guilherme
+- Related: [issue #27](https://github.com/seirei-app/seirei-pass/issues/27), [agent access](specs/agent-access.md), [command-line client](specs/cli.md), [the models](../verification/tla/agent-access.md), AG-1 to AG-15
+
+#### Question
+
+Guilherme decided that agents get scoped tokens, a revocation, and an audit log. Which key structure enforces the scope, what must a revocation change, and what can an honest audit log promise? The app, the client, and the server will all be written from the answer.
+
+#### Deciding result
+
+Issue #27 set the first two rules. We wrote the third before the first run.
+
+- The scope must hold against an agent that has every file and the server's help. A design in which a server or a client filters is rejected.
+- After a revocation, no later version may become readable for the agent. If a case remains, name it exactly.
+- Keep a rule only if a run without it fails, or say that no run needs it.
+
+#### Method
+
+- We read the public documentation, standards, and papers below on 2026-12-31. We did not test the products.
+- We read the BLOOD source at tag `v0.0.28`, and ran none of it.
+- TLC from TLA+ tools 1.7.4 with OpenJDK 21.0.13.1 checked two bounded models, on a computer with an Apple M4 Max. `scripts/checks/tla` repeats every run.
+- An independent review then attacked the first draft of the specification and changed copies of the models. Its findings are now rules, runs, or stated limits.
+
+#### Evidence
+
+Secrets for machines:
+
+- Sourced: a 1Password service account token contains the keys that [unlock the account's keyset](https://www.1password.dev/service-accounts/security/). Access is for whole vaults, and it [cannot be changed after creation](https://www.1password.dev/service-accounts/manage-service-accounts). Requests have [hourly and daily limits](https://www.1password.dev/service-accounts/rate-limits/).
+- Sourced: `op run` gives secrets to a child process as environment variables, and [conceals them in its output by default](https://www.1password.dev/cli/reference/commands/run/).
+- Sourced: with a Bitwarden Secrets Manager access token, a machine decrypts [the organization's symmetric key](https://bitwarden.com/help/secret-decryption/), and the server decides which data the machine gets. Inferred: the scope of one machine then depends on the server. This is the policy-only design that our first rule rejects.
+- Sourced: after a revocation, a Bitwarden machine that already logged in can [continue for up to one hour](https://bitwarden.com/help/access-tokens/).
+
+Keys and tokens:
+
+- Sourced: [age](https://github.com/C2SP/C2SP/blob/main/age.md) encrypts each file with a new file key and wraps it to each recipient. It forbids the reuse of a file key. A bundle does the same for one recipient.
+- Sourced: HPKE base mode does not authenticate the sender, has no replay protection, and has [no forward secrecy](https://www.rfc-editor.org/rfc/rfc9180.html#section-9.7.4) if the recipient's key leaks. A bundle therefore needs a signature and a position, and a leaked token opens every old bundle.
+- Sourced: [macaroons](https://research.google.com/pubs/archive/41892.pdf) are bearer credentials whose holder can add restrictions, and [Biscuit](https://github.com/eclipse-biscuit/biscuit/blob/main/SPECIFICATIONS.md) does this with public keys. Both need a verifier that enforces the restrictions. Inferred: they cannot limit an agent that decrypts a file offline.
+- Sourced: GitHub gave its tokens [a prefix and a checksum](https://blog.github.com/engineering/platform-security/behind-githubs-new-authentication-token-formats/) so that scanners recognize them.
+
+Audit logs:
+
+- Sourced: Crosby and Wallach describe [tamper-evident logs](https://www.usenix.org/legacy/event/sec09/tech/full_papers/crosby.pdf) with an untrusted logger. Without audits, clients cannot detect a logger that drops events, removes events that nobody audited, or forks the log. The commitments must reach the auditors.
+- Sourced: Certificate Transparency uses signed tree heads, and says that a log can [show different views to different clients](https://www.rfc-editor.org/rfc/rfc9162.html#section-1) unless they compare them. Inferred: our operation log already gives all devices one signed order, so a checkpoint in it needs no other witness.
+
+Agents and processes:
+
+- Sourced: the NCSC says that prompt injection ["may never be totally mitigated"](https://www.ncsc.gov.uk/blog-post/prompt-injection-is-not-sql-injection), and OWASP says that ["no reliable prevention mechanism exists today"](https://genai.owasp.org/llm2026/llm012026-prompt-injection/). Both recommend few privileges.
+- Sourced: `/proc/<pid>/environ` holds [the initial environment](https://man7.org/linux/man-pages/man5/proc_pid_environ.5.html) of a process, also after the process changes it. Child processes [inherit variables](https://systemd.io/CREDENTIALS/).
+- Sourced: BLOOD 0.0.28 can replace a child's environment and the current process. It has a credential store only for macOS. We found no way to turn off core dumps. The [client's page](specs/cli.md#what-blood-0028-provides) links the source.
+
+The models:
+
+- Measured: with every rule on, TLC found no error in the eight configs of the two models.
+- Measured: each of the 21 runs that remove a rule fails. They include a scope that only the client enforces (2 states), an agent with the vault key (2 states), and a revocation after which devices keep sealing to the agent (5 states).
+- Measured, against the first idea: it is not enough to stop sealing to a revoked agent. If a server bundle also holds unsent edits, a device that does not know of the revocation leaks a later version (`ag-inv-2-outbox`, 5 states). Server bundles therefore hold only what the log holds.
+- Measured, against the first idea: revoking the agents that a stolen device added is not enough. The device can widen the scope of an agent that someone else added (`ag-inv-5-changed`, 7 states).
+- Measured: a client must check that the signer of a bundle is a member now. A check at the position that the bundle claims accepts a revoked device (`ag-inv-6`, 6 states).
+- Measured, against the first draft: the review found that "no later version is readable, even with a hostile server" was false. The server can accept an edit on a hidden branch (`ag-limit-fork`, 6 states). The specification now states this limit. The first model could not show it, because its log could not fork.
+- Measured, against the first draft: a device revocation that is retried after a lost race missed an agent that the stolen device added in between (`ag-inv-5-retry`, 6 states).
+- Measured, against the first draft: a thief with the token could fill a gap that the server made in a chain of records (`ag-inv-10-false`, 5 states). A client that dropped a bundle could accept an older one (`ag-inv-7-dropped`, 10 states).
+- Inferred, against the first draft: one false checkpoint by a stolen device could stop all later checkpoints for an agent. Checkpoints are now ordered for each author. No model covers this.
+- Measured, accepted: with a local store, an unsent edit can reach an agent that another device has revoked (`ag-limit-local`, 5 states). The server can hide the newest use records (`ag-limit-tail`, 5 states).
+
+#### Limits
+
+The models are small, and they assume perfect cryptography. The fixes after the review did not get a second review. They cover no code, no expiry, and no rate limit. We read what the products say about themselves, which can be incomplete or out of date. Nobody has tested the client's interface with people or agents. No model covers what an agent does with a secret in its scope.
+
+#### Decision
+
+This is a proposal until Guilherme accepts the specification. An agent gets a bundle: a signed copy of the items in its scope, sealed with a new key that is wrapped to the agent's public key. Agents and their revocations are operations in the log. The exposure list comes from the log, and the use log is a separate, weaker statement by the agent's client.
+
+The [specification](specs/agent-access.md#rejected-alternatives) lists the rejected alternatives. The main one is a long-lived key for each collection. It needs a rotation after each revocation of an agent or a device, and a forgotten one leaks silently.
+
+#### Revisit when
+
+Guilherme answers AG-2, AG-9, or AG-10, many agents need the same large scope, or an implementation shows that whole bundles are too slow.
 
 ## Template
 

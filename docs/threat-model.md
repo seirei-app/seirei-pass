@@ -10,11 +10,11 @@ Each design element has one of three states:
 - **Intended** means that issue [#5](https://github.com/seirei-app/seirei-pass/issues/5), [#6](https://github.com/seirei-app/seirei-pass/issues/6), or [#8](https://github.com/seirei-app/seirei-pass/issues/8) describes it as the planned design. The specifications can still change it.
 - **Open** means that nobody has chosen. [Open questions](#open-questions) lists these items.
 
-Two specifications will define the exact bytes and messages: `docs/specs/vault-format.md` and `docs/specs/sync-protocol.md`. If a specification cannot meet a goal on this page, change this page in the same pull request.
+Two specifications will define the exact bytes and messages: `docs/specs/vault-format.md` and `docs/specs/sync-protocol.md`. For agents, `docs/specs/agent-access.md` does the same. If a specification cannot meet a goal on this page, change this page in the same pull request.
 
 ## Scope
 
-This model covers one person who uses the desktop app on one or more devices, with or without the sync server. Sharing a vault between people, browser autofill, mobile apps, and a web app are not covered. Each of them adds new adversaries, so update this model before you design one.
+This model covers one person who uses the desktop app on one or more devices, with or without the sync server, and who can give chosen items to [agents](specs/agent-access.md). Sharing a vault between people, browser autofill, mobile apps, and a web app are not covered. Each of them adds new adversaries, so update this model before you design one.
 
 ## Assets
 
@@ -29,6 +29,9 @@ This model covers one person who uses the desktop app on one or more devices, wi
 | Backup files | Encrypted copies of the vaults in a folder that the person chose | Nothing readable without both the Secret Key and the master password |
 | Metadata | Facts about the data, such as sizes, times, counts, device identifiers, and IP addresses | The attacker learns habits and activity, but not secrets. |
 | Device keys | The private key that each device uses to sign operations | The attacker can forge changes as that device until the person revokes it. |
+| Agent token | The secret seed of one agent | The attacker can read every item in that agent's scope, in every copy of its bundles that they get. |
+| Agent bundles | Sealed copies of the items in one agent's scope | Nothing readable without that agent's token |
+| Audit logs | The list of what each agent could read, and the agent's own records of what it used | The attacker learns which items an agent used and when, but no secret value. If the attacker changes the logs, the person changes the wrong passwords after a leak. |
 
 Item titles and URLs count as plaintext, not as metadata. A list of the sites that a person uses is sensitive.
 
@@ -57,6 +60,11 @@ flowchart LR
 
     other["Another enrolled device"]
 
+    subgraph agentside["Agent: trusted with its scope only"]
+        cli["seirei"]
+        agent["Agent and its child processes"]
+    end
+
     subgraph untrusted["Untrusted for confidentiality and integrity"]
         net["Network"]
         server["Sync server and its operator"]
@@ -81,6 +89,11 @@ flowchart LR
     server --> store
     other -->|"signed ciphertext"| net
     core <-->|"QR code enrollment"| other
+    core -->|"agent token, shown once"| agent
+    core -->|"sealed bundles, only items in scope"| cli
+    server -->|"sealed bundles"| cli
+    cli -->|"secrets in scope"| agent
+    cli -->|"signed use records"| server
     blood -.->|"compiles"| app
     dev -.->|"checks"| app
     npm -.->|"runs inside"| server
@@ -93,6 +106,8 @@ The boundaries have these consequences:
 - **App to backup folder.** Only encrypted backup files cross this boundary. The folder can be on a cloud drive, so the app treats a file that it reads back as hostile input.
 - **App to Emergency Kit.** The Secret Key crosses this boundary in readable form, on purpose. From then on, only the person protects the paper and any copy of the PDF.
 - **App to clipboard.** A secret that crosses this boundary is out of the app's control.
+- **App to agent.** Only items in the agent's scope cross this boundary, sealed to the agent's key. A vault key never does.
+- **`seirei` to agent.** A secret that crosses this boundary is out of the product's control, like one on the clipboard.
 - **App to operating system.** The app cannot defend itself against the system that runs it.
 
 ## Adversaries
@@ -109,6 +124,8 @@ The boundaries have these consequences:
 | A8 | Supply chain attacker | Changes an npm package, the BLOOD toolchain or a BLOOD library, or a release file. | Partly |
 | A9 | Revoked or stolen device that was once enrolled | Holds every key and item that the device ever had. May cooperate with A1. | Yes, for data written after revocation |
 | A10 | Someone with access to the backup folder or the Emergency Kit | Reads, copies, deletes, or replaces backup files. Reads the kit. | Yes, unless they have a backup file, the Secret Key, and the master password |
+| A11 | Holder of a stolen agent token | Reads every bundle of that agent that they can get. Signs false use records. May cooperate with A1 or A9. | Yes, for items outside the scope and for versions written after the revocation |
+| A12 | Malicious or manipulated agent | Everything that A11 can do, with a valid token. May follow instructions from hostile text that it reads. | Only for items outside its scope. What it does with items in scope is [out of reach](#agents). |
 
 Unaudited cryptography is not an adversary, but it can defeat every defense against one. [Cryptographic implementation risk](#cryptographic-implementation-risk) covers it.
 
@@ -127,6 +144,10 @@ These goals assume that the cryptography is sound and that the device is not com
 - **G9. Safe failure.** When a check fails, the app stops that operation, keeps the last good state, and tells the person.
 - **G10. Visible device changes.** When a device accepts an operation that adds or revokes a device, and it did not make that change itself, it tells the person. A server can delay or hide the operation, so this goal does not promise when.
 
+- **G11. Agent scope.** An agent, or a thief with its token, cannot read an item outside the agent's scope, even with every file, every message, and the server's help.
+- **G12. Agent revocation.** No version that enters the log after an agent's revocation becomes readable for the agent. A local store and a forked log are exceptions, see T39.
+- **G13. Known exposure.** A person can see which items an agent was allowed to read, without trusting the agent. A forked log can hide a part of it, as in T6, and only the publishing device knows what a local store held.
+
 ## Non-goals
 
 Seirei Pass does not try to provide these properties:
@@ -138,6 +159,8 @@ Seirei Pass does not try to provide these properties:
 - **N5.** Sync availability. A server can always refuse to serve or can delete its copy.
 - **N6.** Taking back data that a device already read. Revocation protects only later data.
 - **N7.** Recovery of a forgotten master password, or of a vault without a backup file or an enrolled device.
+- **N8.** Control over what an agent does with a secret in its scope, whether the agent is hostile, broken, or the victim of a prompt injection.
+- **N9.** A complete record of what an agent used. Only the agent's own client can write it.
 
 ## Threats, mitigations, and residual risks
 
@@ -203,6 +226,24 @@ Two narrower statements remain true:
 
 After malware ran on a device, changing the master password is not enough. From a clean device, the person must first remove the affected device and every device that they do not recognize. They must then replace the master password, the Secret Key, and every key in the hierarchy. Only then is it safe to change the passwords stored in the vault. How the app does this is open as TM1.
 
+### Agents
+
+The [agent access](specs/agent-access.md) specification defines tokens, scopes, bundles, and audit logs. The [command-line client](specs/cli.md) specification covers `seirei`.
+
+**A prompt-injected agent is outside the reach of cryptography.** It has a valid token, and it asks for secrets that a person allowed. Every check passes, and the secret leaves through the agent. The UK's NCSC writes that prompt injection attacks ["may never be totally mitigated"](https://www.ncsc.gov.uk/blog-post/prompt-injection-is-not-sql-injection). The mitigations for T38 are policy and interface only. The product must not claim that they stop such an agent.
+
+| ID | Threat | Mitigation | Residual risk |
+| --- | --- | --- | --- |
+| T36 | Someone steals an agent token, for example from a job log, a repository, or an environment variable. | The token opens only one agent's bundles. It has a fixed prefix, so that scanners find it. It expires, and a person can revoke it with the master password. `seirei` never writes it to a file, and does not pass it to child processes. | The thief reads everything in scope until the revocation, and keeps it forever. Bundles that were copied earlier also stay readable. The person must change those passwords. A thief who does not use `seirei` leaves no use record. Any process of the same user can often read a token in an environment variable. |
+| T37 | A malicious agent tries to read items outside its scope, with all files of the device and all data of the server. | Items outside the scope are never sealed to the agent's key. The agent never gets a vault key. | None from the files alone, if the cryptography is sound. An agent that runs as the same operating system user as an unlocked app is as strong as A7. |
+| T38 | Hostile text makes an honest agent leak a secret in its scope. | **Policy and interface only:** small scopes, run only by default, masked output, a warning before the token exists, and advice to use credentials with few rights. | **The agent can still leak every secret in its scope.** Nothing in this design prevents it. |
+| T39 | A revoked agent keeps reading. | Each bundle has a new key, wrapped only to agents that are not revoked. The log orders the revocation before every later version, so a device that is only behind cannot publish one. The app lists the devices that have not confirmed the revocation. | A hostile server can put a device that does not know of the revocation on its own branch of the log, as in T6. The agent can read that device's later edits until the devices compare heads. A device that has not learned of the revocation can put its own unsent edits into its local bundle. Versions that did not change since the revocation stay known to the agent. |
+| T40 | A stolen device adds an agent, or widens the scope of one, and keeps reading through it after its own revocation. | The revocation of a device also selects every agent that the device added or changed, and computes that list again after a lost race. The approval names the ones that remain. | A person can keep the agent by mistake. The exceptions of T39 apply. |
+| T41 | A revoked device or the server gives an agent an invented or an old secret, for example a password for a server that the attacker controls. | A device signs each bundle. The client checks that the signer is a member now, and never goes back to an older bundle. | A client without stored state, such as a job in a new container, cannot detect an older bundle. A stolen device that is not revoked yet can sign any content. |
+| T42 | A secret leaks from the process that uses it, through arguments, the environment, output, or a file. | `seirei` takes no secret as an argument, refuses to write one into a regular file, and hides values in the output of a child process. | Other processes of the same user can often read a child's environment. The child can write the secret anywhere. |
+| T43 | Someone changes or removes use records to hide a leak. | The agent signs and chains its records. Devices sign checkpoints into the operation log. One device's checkpoint never blocks another one's. | A stolen device can sign a false checkpoint, which causes a warning that lasts until a person sets it aside. The server can hide records that no checkpoint covers yet. An agent can write no record, or a false one. The exposure list does not depend on them. |
+| T44 | The server studies agents. | Names, scopes, and use records are sealed. Bundle sizes are padded. | The server sees how many agents exist, when they fetch, and when a bundle changes. |
+
 ### Supply chain
 
 | ID | Threat | Mitigation | Residual risk |
@@ -253,6 +294,8 @@ The [design principles](design-principles.md#verify-beyond-example-tests-where-f
 | A device that accepts a device addition or revocation that it did not make stores a notice, also after a crash. | TLA+, and simulation tests with crashes | G10 |
 | A revoked device that cooperates with the server cannot read data that a device writes after it learns of the revocation. | ProVerif or Tamarin | G7 |
 | The server's records and backup files do not let an attacker test a password guess without the Secret Key. | ProVerif or Tamarin | G1, G5 |
+| An agent never reads an item outside its scope, or a version that enters the log after its revocation. No agent of a stolen device outlives it. | [TLA+](../verification/tla/agent-access.md) for the rules, ProVerif or Tamarin for the keys, and tests that try every key on every sealed box | G11, G12 |
+| A use record under a checkpoint cannot disappear unnoticed, and `seirei` records each use before it releases a secret. | TLA+ for the rules, and simulation tests with crashes | G13 |
 | Both sides produce and accept the same bytes, including Ed25519 edge cases. | Shared test vectors | G2 |
 | Changed ciphertext, AAD, or signatures are always rejected, and malformed input never crashes the app. | Property tests with generated input | G2, G9 |
 | A crash during a save or sync leaves a valid vault. | Simulation tests with disk and network faults | G8, G9 |
@@ -284,6 +327,8 @@ Only Guilherme can close these questions. They use the prefix `TM` so that they 
 - **TM10.** What are the Argon2id parameters, the auto-lock delay, and the clipboard delay? Each value needs a [research log](empirical-research.md) entry.
 - **TM11.** Is it acceptable that the app cannot detect an old copy of the local vault file (T20)?
 - **TM12.** Which tool models the cryptographic protocol, ProVerif or Tamarin? B3 also asks whether models may use a language other than BLOOD.
+
+The questions about agents have the prefix `AG` and are in the [agent access specification](specs/agent-access.md#open-questions).
 
 These questions in the project goals also affect this model: B2, B3, B4, B5, B6, B8, B9, P2, P3, S2, S3, S4, S5, V2, V3, V5, and O3.
 
