@@ -1,28 +1,38 @@
 # name  config  broken-rule-or-none  expected
 
 # Every rule is on.  The longest runs come first, so that the check ends sooner.
-statements-ever      StatementsEverMember.cfg  none  pass
-hostile-thief        HostileThief.cfg          none  pass
-liveness-edits       LivenessEdits.cfg         none  pass
-honest               Honest.cfg                none  pass
-recovery             Recovery.cfg              none  pass
-hostile-conflicts    HostileConflicts.cfg      none  pass
-merge-order-deep     MergeOrderDeep.cfg        none  pass
-hostile-approvals    HostileApprovals.cfg      none  pass
-hostile-edits        HostileEdits.cfg          none  pass
-hostile-key-copy     HostileKeyCopy.cfg        none  pass
-statements-full      StatementsFull.cfg        none  pass
-liveness             Liveness.cfg              none  pass
-liveness-blocked     LivenessBlocked.cfg       none  pass
-merge-order          MergeOrder.cfg            none  pass
-honest-rotation      HonestRotation.cfg        none  pass
-honest-thief         HonestThief.cfg           none  pass
+statements-unknown   StatementsUnknownFull.cfg  none  pass
+honest               Honest.cfg                 none  pass
+statements-revoked   StatementsRevoked.cfg      none  pass
+hostile-thief        HostileThief.cfg           none  pass
+hostile-approvals    HostileApprovals.cfg       none  pass
+liveness-edits       LivenessEdits.cfg          none  pass
+recovery             Recovery.cfg               none  pass
+hostile-key-copy     HostileKeyCopy.cfg         none  pass
+statements-earlier   StatementsEarlierSeq.cfg   none  pass
+statements-late      StatementsLateMember.cfg   none  pass
+hostile-conflicts    HostileConflicts.cfg       none  pass
+merge-order-deep     MergeOrderDeep.cfg         none  pass
+hostile-edits        HostileEdits.cfg           none  pass
+hostile-frozen       HostileFrozen.cfg          none  pass
+statements-full      StatementsFull.cfg         none  pass
+statements-two       StatementsFullTwo.cfg      none  pass
+honest-invented      HonestInvented.cfg         none  pass
+liveness             Liveness.cfg               none  pass
+honest-rotation      HonestRotation.cfg         none  pass
+merge-order          MergeOrder.cfg             none  pass
+honest-thief         HonestThief.cfg            none  pass
+liveness-blocked     LivenessBlocked.cfg        none  pass
 
 # One rule is off, and the invariant that needs it fails.
 inv-01  HostileEdits.cfg      accept-only-extensions         NoAcceptedRollback
 inv-02  HostileEdits.cfg      keep-statements-above-head     ForkDetected
 inv-02-operation  HostileEdits.cfg  freeze-on-bad-operation      ForkDetected
 inv-02-log      HostileEdits.cfg  compare-statements-with-log    ForkDetected
+inv-02-discard  HostileEdits.cfg  use-bad-responses              NoCurrentOnFork
+inv-02-resume   HostileEdits.cfg  evidence-keeps-frozen          ForkDetected
+inv-02-frozen   HostileFrozen.cfg  keep-unapplied-operations      NoCurrentOnFork
+inv-02-lowest   StatementsFullTwo.cfg  keep-lowest-statements    ForkDetected
 inv-03  HostileEdits.cfg      check-prev-hash                ForksNeverJoin
 inv-04  HostileConflicts.cfg  merge-own-from-log             Convergence
 inv-05  MergeOrder.cfg        replace-only-parents           OrderIndependence
@@ -38,6 +48,9 @@ inv-11  HostileEdits.cfg      drop-logged-changes            NoDoubledChange
 inv-11-merge    MergeOrder.cfg    skip-known-changes             NoDoubledChange
 inv-12  Honest.cfg            compare-and-swap               OneWinner
 inv-13  Honest.cfg            discard-late-replies           NoFalseAlarm
+inv-13-statement  HonestThief.cfg  server-checks-statements  NoFalseAlarm
+inv-13-unchecked  HonestInvented.cfg  check-signature-first   NoFalseAlarm
+inv-13-signature  HonestInvented.cfg  discard-wrong-signatures  NoFalseAlarm
 inv-14  HostileEdits.cfg      store-before-use               OutboxSafety
 inv-14-size     HostileEdits.cfg  replace-only-oversized         OutboxSafety
 inv-15  HostileApprovals.cfg  notice-in-same-write           NoUnannouncedDeviceChange
@@ -51,10 +64,18 @@ live-blocked    LivenessBlocked.cfg  send-past-oversized         EventuallySynce
 hs-04   HostileEdits.cfg      none  NoHiddenFork
 hs-19   HostileThief.cfg      none  NoHiddenDeviceChange
 
-# Every rule is on, and a sentence of the specification is too strong.
-finding-signer       StatementsMember.cfg      none  ForkDetectedLiteral
-finding-ever-member  StatementsEverMember.cfg  none  ForkDetectedLiteral
-finding-late-member  StatementsLateMember.cfg none  ForkDetectedForLateMember
-finding-full         StatementsFull.cfg        none  ForkDetectedLiteral
-finding-outbox       OversizedChange.cfg       none  OutboxSafetyLiteral
-finding-liveness     OversizedChange.cfg       none  EventuallySyncedLiteral
+# One rule from the six findings of the model is off, and the finding comes back.
+finding-signer       StatementsRevoked.cfg     check-revoked-signers       ForkDetected
+finding-ever-member  StatementsRevoked.cfg     warn-about-unknown-signers  NoCurrentOnFork
+finding-late-member  StatementsLateMember.cfg  keep-unknown-signers        ForkDetected
+finding-late-seq     StatementsEarlierSeq.cfg  compare-earlier-statements    ForkDetected
+finding-late-copy    StatementsUnknownFull.cfg compare-signatures-of-copies  NoCurrentOnFork
+finding-late-full    StatementsUnknownFull.cfg remember-dropped-unknown    NoCurrentOnFork
+finding-full         StatementsFull.cfg        keep-highest-statement      NoCurrentOnFork
+finding-full-two     StatementsFullTwo.cfg     keep-highest-statement      NoCurrentOnFork
+
+# Every rule is on, and an earlier wording of the specification is too strong.
+wording-signer       StatementsRevoked.cfg     none  ForkDetectedOldWording
+wording-full         StatementsFull.cfg        none  ForkDetectedOldWording
+finding-outbox       OversizedChange.cfg       none  OutboxSafetyOldWording
+finding-liveness     OversizedChange.cfg       none  EventuallySyncedOldWording

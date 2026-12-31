@@ -43,7 +43,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 
 `SHA-256` and `SHA-512` are the FIPS 180-4 functions. `base64url` is the unpadded URL-safe alphabet of [RFC 4648, section 5](https://www.rfc-editor.org/rfc/rfc4648#section-5).
 
-`enc(...)` is the canonical, deterministic byte encoding that `docs/specs/vault-format.md` defines. This page names the fields and their order of meaning. It does not define their bytes.
+`enc(...)` is the canonical, deterministic byte encoding of [labelled values](vault-format.md#labelled-values) in the vault format: the label, a zero byte, and then each field in order. Integers are big-endian. Where a table on this page has offsets, it defines the exact bytes. `enc` adds no length before a header, a head statement, or a signature, because their lengths are fixed.
 
 ### Requirements on the vault format
 
@@ -81,17 +81,21 @@ Each vault has one append-only log. `seq` starts at 1 and increases by exactly 1
 
 An operation has three parts: a header, a signature over the header, and a payload.
 
-| Header field | Type | Rule |
-| --- | --- | --- |
-| `protocol_version` | unsigned 16-bit | MUST be 1. |
-| `vault_id` | 16 random bytes | MUST match the log. |
-| `seq` | unsigned 64-bit | MUST be the previous `seq` plus 1. MUST NOT exceed 2^53 - 1, so that JSON numbers are exact. |
-| `prev_hash` | 32 bytes | `operation_hash` of the previous operation. All zero bytes when `seq` is 1. |
-| `kind` | unsigned 8-bit | One of the [kinds](#operation-kinds). |
-| `epoch` | unsigned 32-bit | The epoch in force after this operation. |
-| `device_id` | 32 bytes | The author. MUST be a member at `seq` minus 1, except in `genesis`. |
-| `payload_length` | unsigned 32-bit | Exact length of the payload in bytes. |
-| `payload_hash` | 32 bytes | `SHA-256(payload)`. |
+A header is exactly 131 bytes long. It holds these fields in this order, with nothing between them:
+
+| Offset | Length | Header field | Type | Rule |
+| ---: | ---: | --- | --- | --- |
+| 0 | 2 | `protocol_version` | `u16` | MUST be 1. |
+| 2 | 16 | `vault_id` | `id` | 16 random bytes. MUST match the log. |
+| 18 | 8 | `seq` | `u64` | MUST be the previous `seq` plus 1. MUST NOT exceed 2^53 - 1, so that JSON numbers are exact. |
+| 26 | 32 | `prev_hash` | `bytes[32]` | `operation_hash` of the previous operation. All zero bytes when `seq` is 1. |
+| 58 | 1 | `kind` | `u8` | One of the [kinds](#operation-kinds). |
+| 59 | 4 | `epoch` | `u32` | The epoch in force after this operation. |
+| 63 | 32 | `device_id` | `bytes[32]` | The author. MUST be a member at `seq` minus 1, except in `genesis`. |
+| 95 | 4 | `payload_length` | `u32` | Exact length of the payload in bytes. |
+| 99 | 32 | `payload_hash` | `bytes[32]` | `SHA-256(payload)`. |
+
+The types are those of the [vault format](vault-format.md#encoding). A decoder of these bytes checks only the total length, that `vault_id` is not all zero, and that `seq` is at most 2^53 - 1. [Log validity](#log-validity) covers every other rule. The vectors in [`operation-header.json`](test-vectors/operation-header.json) fix the bytes.
 
 The derived values are:
 
@@ -316,6 +320,7 @@ The admission token decides who may store data on this server. The operator gene
 ```
 
 - `head`, `operations`, and `head_statements` MUST come from one consistent snapshot of the storage.
+- `head_statements` MUST hold only the newest stored statement of each member at `head`. A client that reached `head` therefore knows every signer.
 - The server MAY return fewer operations than `limit`. It MUST return at least one if `after` is lower than `head.seq`.
 - `has_more` is `true` exactly when the last returned operation has a lower `seq` than `head.seq`. The client then fetches the next page, with `after` set to the last `seq` that it verified. The head can advance between pages.
 - If `after` is higher than `head.seq`, the server MUST return `200`, its real head, and no operations. The client then detects the rollback.
@@ -430,9 +435,10 @@ For each vault, the client MUST store the following in the same atomic write as 
 | `vault_id` and the `operation_hash` of `genesis` | Pins the identity of the log |
 | Verified head | Detects a rollback |
 | `operation_hash` for every verified `seq` | Compares with statements about older heads |
-| Members, revoked device IDs, and epoch | Checks later operations |
+| Members, epoch, and the ID and signing key of each revoked device | Checks later operations, and statements of revoked devices |
 | Newest valid head statement of each other device | Shows when the device was last seen |
-| Statements above the verified head | Detects a fork or withheld operations |
+| [Statements above the verified head](#statements-that-the-client-cannot-check-yet) | Detects a fork or withheld operations |
+| [Statements of unknown devices](#statements-that-the-client-cannot-check-yet), and whether the client ever dropped one | Detects a fork that a device reports before the log adds it |
 | Outbox of signed batches and unsent changes | Makes retries safe |
 | Clock state for [timestamps](#timestamps) | Keeps timestamps increasing |
 | [Notices](#notices) that the user has not dismissed | Shows every device change, also after a crash |
@@ -444,16 +450,18 @@ The client MUST NOT advance the verified head before the operations up to it are
 
 A head statement is a signed checkpoint. It says which history a device has verified.
 
-| Field | Type | Rule |
-| --- | --- | --- |
-| `protocol_version` | unsigned 16-bit | MUST be 1. |
-| `vault_id` | 16 bytes | MUST match the log. |
-| `device_id` | 32 bytes | The signer. MUST be a member. |
-| `seq` | unsigned 64-bit | The verified head |
-| `head_hash` | 32 bytes | `operation_hash` at `seq` |
-| `issued_at` | unsigned 64-bit | Milliseconds since the Unix epoch by the signer's clock, rounded down to a full hour. Shown to the user, never used in a check. |
+A statement is exactly 98 bytes long. It holds these fields in this order, with nothing between them:
 
-The signature covers `enc("head-statement", statement)`.
+| Offset | Length | Field | Type | Rule |
+| ---: | ---: | --- | --- | --- |
+| 0 | 2 | `protocol_version` | `u16` | MUST be 1. |
+| 2 | 16 | `vault_id` | `id` | MUST match the log. |
+| 18 | 32 | `device_id` | `bytes[32]` | The signer. MUST be a member at `seq` in its own log. |
+| 50 | 8 | `seq` | `u64` | The verified head |
+| 58 | 32 | `head_hash` | `bytes[32]` | `operation_hash` at `seq` |
+| 90 | 8 | `issued_at` | `time` | Milliseconds since the Unix epoch by the signer's clock, rounded down to a full hour. Shown to the user, never used in a check. |
+
+The signature covers `enc("head-statement", statement)`. A decoder checks the total length, that `vault_id` is not all zero, and that `seq` and `issued_at` are at most 2^53 - 1. The vectors in [`head-statement.json`](test-vectors/head-statement.json) fix the bytes.
 
 - A client MUST fetch and verify before it signs a statement. This also covers a device whose own files came from an old copy.
 - A client MUST publish a statement after its verified head advances. It SHOULD publish one every 24 hours while it is online, so that a silent device is visible.
@@ -472,23 +480,46 @@ Let `(n, h)` be the verified head when the client sent the request. The client r
 | The operation at `n + 1` has a `prev_hash` other than `h` | Fork |
 | An operation breaks [log validity](#log-validity) | Invalid log |
 | `has_more` contradicts the operations, or, on the last page, the verified operations do not end at the claimed `head` | Bad response |
-| A valid statement from a member has a `seq` up to the new verified head and a different hash there | Fork |
-| On the last page, a valid statement has a `seq` above the server's head, and a second fetch does not return the missing operations | Withheld operations |
+| A valid statement from a known device has a `seq` up to the new verified head and a different hash there | Fork |
+| On the last page, a valid statement from a known device has a `seq` above the server's head, and a second fetch does not return the missing operations | Withheld operations |
+| After the last page, the client still has a statement of an unknown device, or it ever dropped one | Unknown signer |
 | A statement from a device goes back to a lower `seq` than one already seen | Withheld statements |
 
-A bad response contains no conflicting signature. The client discards it and tries again with backoff.
+A **known device** is one that the client's own verified log has ever added, also if the log revoked it later. Every other device is an **unknown device**. A revoked device can hold the only proof of a fork, because the server may have hidden the revocation from it. The client MUST therefore check the statements of revoked devices like those of members.
 
-A statement above the verified head cannot be checked yet. The client MUST keep it until its log reaches that `seq`, and then compare the hashes. It MUST keep at least 64 such statements for each device. When the space is full, it MUST drop new ones and keep the oldest. A server could otherwise replace the evidence of a fork with a newer statement each time.
+Rollback, Fork, and Invalid log take priority over Bad response. A bad response proves nothing against the log, but its signed parts are still evidence. The client MUST NOT use `head` or `has_more` from it. It MUST apply the operations that pass every check, in order, and MUST process the `head_statements`. A valid operation stays valid whatever the server claims around it. The client then tries again with backoff. Without this rule, a server could show an operation of another branch, and the client would forget it.
 
-The client MUST keep the evidence: the conflicting operations, statements, and heads.
+The client MUST keep the evidence: the conflicting operations, statements, and heads. It MUST also keep the `seq` and `operation_hash` of every valid operation that it received but did not apply, because the same reply froze it or because it was already frozen. Such an operation conflicts with nothing yet, but it can be the only proof of a later fork. Only a member can sign one, so the server cannot invent them. An operation that directly follows the client's own head and breaks log validity is in no valid log. It proves nothing about another branch, and it MUST NOT block a Resume.
+
+A frozen client MUST process the `head_statements` that it receives by the same rules as any other client.
+
+### Statements that the client cannot check yet
+
+The client MUST keep every valid statement that it cannot compare with its log yet, up to these limits. It ignores a statement for another vault, and a second copy with the same statement and the same signature. A copy with another signature is a different statement, because the first one can be the wrong one. For a known device, the client checks the signature at once. It then also ignores a statement of a known device if it already has one of that device with the same `seq` and hash.
+
+| | Known device, `seq` above the verified head | Unknown device, any `seq` |
+| --- | --- | --- |
+| Why it cannot check | Its log has no operation at that `seq` yet. | It does not have the signing key. `device_id` is only a hash of the key. |
+| Limit | 64 statements for each device in each vault | 1,024 statements in each vault, for all unknown devices together |
+| When there is no room | Keep the 63 with the lowest `seq` and the one with the highest `seq`. Drop the others. | Keep the ones that arrived first. Drop the new one, and store that this happened. |
+| When it can check | The log reaches the `seq`. Compare the hashes. A different hash is a fork. | The log adds the device. Check the signature, and discard the statement if the signature is wrong. Then treat it like any statement of a known device, in the order of `seq`. |
+| Status | Incomplete until the client has compared the kept statement with the highest `seq` | Incomplete until the log adds the device. After a drop, Incomplete for as long as the client uses this log. |
+
+A statement and its signature take 162 bytes. The limits are therefore 10,368 bytes for each known device and 165,888 bytes for all unknown devices.
+
+- **The client MUST NOT show Current while it keeps such a statement or after it dropped one of an unknown device.** During a fetch, it MAY show progress instead of a warning. If the fetch stops early, it MUST show Incomplete.
+- **Why a drop is safe for a known device.** A correct device signs only one history, and each head commits to everything before it. If the hash at the highest `seq` matches, every dropped statement with a lower `seq` matches too. If it does not match, the client detects the fork there. Keeping only new statements would let a server replace the evidence each time, and keeping only old ones would let a dropped statement hide a fork.
+- **Why a drop is lasting for an unknown device.** Anyone can invent a `device_id` and a `seq`, so the client cannot tell which statement matters. It MUST NOT let a new statement replace an old one. An honest server cannot fill this space, unless more than 1,024 different statements arrive before the operations that add their signers.
+- **Checks before a freeze.** The client MUST NOT freeze because of a statement whose signature it has not checked. When the next operation is a `device_add`, it checks the statements of that device before it applies the operation.
+- The client MUST change these statements in the same atomic write as the verified head. They survive a restart, and so does the record of a drop.
 
 ### What the client does
 
 | Status | Cause | Behavior |
 | --- | --- | --- |
 | Current | All checks pass | Normal sync |
-| Incomplete | Withheld operations or statements, repeated bad responses, or a missing vault key | Keep syncing. Show a warning that names the device whose changes are missing. |
-| Frozen | Rollback, fork, or invalid log | Stop applying and appending for this vault. Show an error that stays visible. Fetch only to test the ways to continue below. |
+| Incomplete | Withheld operations or statements, an unknown signer, repeated bad responses, or a missing vault key | Keep syncing. Show a warning that names the device whose changes are missing. For an unknown signer, say that the server sent a statement by a device that is not in this vault, and offer the [direct comparison](#what-clients-cannot-detect). |
+| Frozen | Rollback, fork, or invalid log | Stop applying and appending for this vault. Show an error that stays visible. Fetch only to test the ways to continue below, and keep the [evidence](#checks-on-every-response) in each reply. |
 
 In the frozen state, the client MUST keep the last good state and MUST let the user read and edit locally. New edits go to the outbox. The client MUST NOT leave this state by itself, and the state MUST survive a restart.
 
@@ -496,8 +527,8 @@ The message MUST say what happened in plain words, for example: "The sync server
 
 The user has three ways to continue:
 
-- **Restore the server's log.** This is allowed only when the server's head is an ancestor of the verified head. After the user approves, the client appends the missing operations again, byte for byte. This repairs a server that was restored from a backup. A device that joined after the backup is not in the restored log, so an older member has to do it.
-- **Resume.** This is allowed only when a new fetch returns a log that extends the verified head and passes every check, including the checks against all stored statements and evidence. Other devices use it after one device restored the server's log.
+- **Restore the server's log.** This is allowed only when the server's head is an ancestor of the verified head, and when no evidence and no stored statement of a known device contradicts the client's log. A server that forked the vault could otherwise claim an old head to end the frozen state. After the user approves, the client appends the missing operations again, byte for byte. This repairs a server that was restored from a backup. A device that joined after the backup is not in the restored log, so an older member has to do it.
+- **Resume.** This is allowed only when a new fetch returns a log that extends the verified head and passes every check, including the checks against all evidence and all stored statements of known devices. Other devices use it after one device restored the server's log.
 - **Start a new log.** The user picks one device. That device creates a new vault ID, a new random vault key, and a new `genesis`, then enrolls the other devices again. The app MUST NOT merge the branches of a fork without the user's decision. This choice leaves out every device that the user does not enroll again, so it needs an [approval](#approval) before the `genesis`, and each enrollment needs its own. A device that is left out gets no notice, because nothing in its log mentions the new one. The app MUST list the members of the old log, and MUST say that each of them stops syncing until the user enrolls it again.
 
 A new log carries the complete version history. The first device appends every version that it knows, parents first, with the original `change_id`, `timestamp`, and `parents`. It MAY set the body of a replaced version to `omitted`. Another device then appends, in the same way, only the versions whose `change_id` is missing from the new log. Because replaced versions keep their IDs, an old version cannot come back as a conflict.
@@ -505,6 +536,10 @@ A new log carries the complete version history. The first device appends every v
 ### What clients cannot detect
 
 A server that shows two devices different histories, and never lets one see the other's operations or statements, cannot be caught through the server alone. This limit is called [fork consistency](https://www.usenix.org/legacy/event/osdi04/tech/full_papers/li_j/li_j.pdf), and it applies to every untrusted store. Withholding also looks the same as a device that is switched off.
+
+A client also cannot verify a statement by a device that joined only on the other branch, because its own log never holds that device's key. It shows Incomplete and cannot prove the fork. A false statement by an invented device looks the same. The warning stays in both cases, see [SY-14](#open-questions).
+
+A revoked device whose key is in the wrong hands can sign a false statement. An honest server rejects it, because the hash is not in its log. A hostile server can deliver it, and the client then freezes or stays Incomplete. The same device could do this before its revocation, and a hostile server can freeze a client without any key.
 
 The client therefore MUST provide two aids:
 
@@ -557,7 +592,7 @@ Until such a device learns of a revocation, it keeps the old member list. It acc
 The client MUST therefore do the following:
 
 - **On each device that knows of the change**, list the members that have not confirmed it. A member confirms a change when it signs a head statement or an operation that commits to a verified log containing the change. The list MUST say that a missing confirmation can mean a device that is off or a server that hides something. After a revocation, it MUST also say that the revoked device may still read what an unconfirmed device sends.
-- **On every device**, show the [last seen](#what-clients-cannot-detect) list. A device that knows of the change signs only statements that commit to it. If the server delivers such a statement without the operations, the client reaches the status Incomplete, or Frozen if its own log already has another operation at that `seq`. If the server hides the statements too, the last seen entry for that device gets old. That is the only sign on the device that missed the change.
+- **On every device**, show the [last seen](#what-clients-cannot-detect) list. A device that knows of the change signs only statements that commit to it. If the server delivers such a statement without the operations, the client reaches the status Incomplete, or Frozen if its own log already has another operation at that `seq` and has added the signer. If the server hides the statements too, the last seen entry for that device gets old. That is the only sign on the device that missed the change.
 - **On both**, offer the [direct comparison](#what-clients-cannot-detect), which does not depend on the server.
 
 A confirmation proves that the app on that device verified the change. It does not prove that a person read the notice. Whether the app should also warn after a fixed time is open as [SY-12](#open-questions).
@@ -882,9 +917,18 @@ A scripted server attacks the real client. Each scenario states the status that 
 | HS-17 | Is restored from a backup | Frozen. One client sends the operations again, and the others resume. |
 | HS-18 | Is honest and has a log of several pages, or answers late | Current |
 | HS-19 | Hides a device change, and everything after it, from one client | Current on that client, with no notice and an old "last seen" for the author. The author's device lists that client as unconfirmed. The direct comparison shows that the client is behind and names the change, or shows the fork if the client accepted other operations. |
-| HS-20 | Hides a device change but delivers a later head statement | Incomplete, with no notice until the operation arrives. Frozen, fork, if the client's log already has another operation at that `seq`. |
+| HS-20 | Hides a device change but delivers a later head statement | Incomplete, with no notice until the operation arrives. Frozen, fork, if the client's log already has another operation at that `seq` and has added the signer. |
 | HS-21 | Claims a device change in an error or an extra field, with no operation | No notice, and no change to the verified state |
 | HS-22 | Offers the old log, or claims about it, to a client that was restored from a backup file | No operation of the old log enters the new vault |
+| HS-23 | Delivers a statement about another branch by a device that the client's log revoked | Frozen, fork |
+| HS-24 | Delivers a statement by a device that the log does not contain, then the `device_add`, then a fork | Incomplete. Frozen, fork, when the log has reached the `seq` of the statement and contains the `device_add`, in either order. |
+| HS-25 | Delivers 1,024 invented statements of unknown devices, then a real one, then adds its signer | Incomplete, also after a restart and after the `device_add`. The client stores 1,024 statements at most. |
+| HS-26 | Delivers 65 statements of one device above the head, and then a fork at the `seq` of the dropped one | Incomplete at the fork. Frozen, fork, at the highest `seq` of the 65. |
+| HS-27 | Delivers a statement in the name of an unknown device with a wrong signature, and then the `device_add` | Incomplete until the `device_add`, then Current |
+| HS-28 | Delivers a statement by an unknown device with a wrong signature, the same statement with the right one, and then the `device_add` and a fork | As HS-24 |
+| HS-29 | Delivers a valid operation of another branch in a reply that claims a longer log, and then the client's own branch | The client applies the operation. Frozen, fork, at the other operation. |
+| HS-30 | Shows a fork, and then claims an old head that is an ancestor of the client's log | Frozen, fork. The app does not offer to restore the server's log. |
+| HS-31 | Claims an old head in a reply that also holds a valid new operation, or sends that operation to a frozen client. After the user resumes, it shows another operation at that `seq`. | Frozen, rollback. Incomplete after the resume. Frozen, fork, at the other operation. |
 
 ### Client suite
 
@@ -922,7 +966,7 @@ The model has at least three devices. One can be revoked, and one more can be ad
 | ID | Invariant |
 | --- | --- |
 | INV-1 | **No accepted rollback.** The verified log of a device only grows. Each earlier value is a prefix of each later value. |
-| INV-2 | **Fork detected.** If two devices have verified logs where neither is a prefix of the other, and one receives an operation or statement that commits to the other's branch, it freezes at the latest when its own log reaches that `seq`. |
+| INV-2 | **Fork detected.** Suppose that the verified logs of two devices are not prefixes of each other, and that one of the two receives an operation or a statement that commits to the other's branch. (a) It is frozen as soon as its own log has reached that `seq`, and, for a statement, has also added the signer. The order of the two does not matter. This does not cover a statement that it [had no room to keep](#statements-that-the-client-cannot-check-yet). (b) Once its own log reaches that `seq`, it never shows Current, whoever signed the statement and whether or not it had room. |
 | INV-3 | **Forks never join.** After the verified logs of two devices diverge, no operation that one of them signs from then on enters the verified log of the other. |
 | INV-4 | **Convergence.** Two devices with the same verified log, an empty outbox, and a key for every epoch have the same current versions, displayed versions, members, and epoch. |
 | INV-5 | **Order independence.** The merge gives the same result for every order of the versions in which parents come first. |
@@ -934,20 +978,21 @@ The model has at least three devices. One can be revoked, and one more can be ad
 | INV-11 | **No doubled change.** Retries, crashes, and lost replies never process one `change_id` twice. |
 | INV-12 | **One winner.** With an honest server, at most one append commits for each head, and the log never forks. |
 | INV-13 | **No false alarm.** With an honest server that never loses data, no device freezes. |
-| INV-14 | **Outbox safety.** A user's change is in the outbox or in the verified log from the moment it is saved, unless the device is revoked or lost. |
+| INV-14 | **Outbox safety.** A user's change is in the outbox or in the verified log from the moment it is saved, unless the device is revoked or lost, or the change was too large to send and the same user replaced it by editing that version again. |
 | INV-15 | **No unannounced device change.** If the verified log of a device contains a device change from after that device joined, and the device did not make the change itself, the device has stored a notice for it. |
 | INV-16 | **Approved changes only.** Each device change that a correct device signs matches one approval for exactly that change. In one verified log, each approval matches at most one device change. |
 | INV-17 | **Recovery starts apart.** No operation of an old log is in the new log, and no device is a member of the new log unless its `genesis` or a `device_add` in it says so. |
 
-INV-3 depends on the signed `prev_hash`. INV-13 needs a separate run with an honest server. INV-15 says nothing about a change that the server hides.
+A reply to a request that the client gave up on does not count as received. INV-2 needs a signer that is correct for the statements that the client drops, because only a correct device signs one history. INV-3 depends on the signed `prev_hash`. INV-13 needs a separate run with an honest server. That run MUST include statements of revoked devices. INV-15 says nothing about a change that the server hides.
 
 ### Liveness
 
-With an honest server, fair scheduling, and an end to new edits, every member that is not lost reaches the same verified log and an empty outbox. By INV-15, it then also has its notices. Nothing can be promised with a hostile server.
+With an honest server, fair scheduling, and an end to new edits, every member that is not lost reaches the same verified log, and its outbox holds only changes that are too large to send. No stored statement keeps it Incomplete. By INV-15, it then also has its notices. Nothing can be promised with a hostile server.
 
 ### What the model must show and cannot show
 
 - The model MUST include runs in which each invariant is broken on purpose, by removing one rule at a time.
+- The model MUST include the earlier rules and wording of INV-2, INV-14, and the liveness property as runs that fail, so that nobody restores them by mistake. [R-002](../empirical-research.md#r-002-does-the-sync-protocol-keep-its-promises-in-a-bounded-model) explains them.
 - The model MUST include HS-04 and HS-19 as reachable states, to document the limits of fork detection and of notices.
 - The model does not cover the code, cryptography, metadata, or the steps inside an enrollment. The [threat model](../threat-model.md#how-to-check-these-properties) assigns enrollment and key secrecy to a protocol verifier such as ProVerif or Tamarin.
 
@@ -961,7 +1006,7 @@ Only Guilherme can close these. The IDs `V`, `S`, and `P` refer to the [project 
 | SY-2 | Answered in [issue #12](https://github.com/seirei-app/seirei-pass/issues/12). The person restores a backup file with the Emergency Kit and the master password, and can then enroll to sync again. This page does that with a new log. | See [Recovery](#recovery). |
 | SY-3 | What does the user see when two devices edited one item offline (V3)? | Every version is kept, and one is displayed by a fixed rule. The screen and field-level merging are open. |
 | SY-4 | Should an edit win over a deletion that happened at the same time? | Yes, because the other choice can lose data. |
-| SY-5 | Which cryptographic library does the app use (S2)? | The Ed25519 rule works with both BLOOD options. The wrapper is different for each. |
+| SY-5 | Answered. The app uses `crypto.awslc`, and our own [`seirei.crypto`](../../crypto/README.md) binding for what that package leaves out. [Issue #16](https://github.com/seirei-app/seirei-pass/issues/16) and the [vault format](vault-format.md#decisions) record the decision. | The app needs the `crypto.awslc` row of the [platform table](#how-to-implement-the-rule-on-each-platform). Neither package has the [key check](#key-check), so the app must add it. |
 | SY-6 | Answered in [issue #12](https://github.com/seirei-app/seirei-pass/issues/12). Every enrolled device may add and revoke devices, but only after the person enters the master password again for that change. Every other device shows a notice. | See [Device changes](#device-changes). |
 | SY-7 | Is typing a 20-digit code during enrollment acceptable, and how do desktops without a camera enroll (P7)? | The code is required. The QR content is also available as text, with a second code to type. |
 | SY-8 | Are the padding sizes and the upload delay worth their cost? | Both apply as written. |
@@ -970,6 +1015,7 @@ Only Guilherme can close these. The IDs `V`, `S`, and `P` refer to the [project 
 | SY-11 | How often does the app write a backup file, how many does it keep, and does every device write them (V5)? | It says only "periodically". A longer interval loses more changes when every device is lost. |
 | SY-12 | After how long should the app warn that a device has not confirmed a device change, or that another device's last seen entry is old? | It shows both lists and has no warning that depends on time. |
 | SY-13 | Should cryptography enforce the approval, so that an unlocked app cannot sign a device change without the master password? | Only the app enforces it. A signing key that opens with the master password alone would be stronger, and it would change the vault format and the log. |
+| SY-14 | How can a person end the warning that a statement by an unknown device causes? | Nothing ends it except a `device_add` of that device or a new log, because the client cannot tell a false statement from a hidden fork. While it lasts, the device cannot enroll another one. A hostile or broken server needs only one invented statement to cause this. |
 
 Version 1 leaves out these features on purpose: log compaction, vault deletion through the API, file attachments, sharing between people, recovery through other people, and push notifications. [Notices](#notices) do not need push, because each device creates them from its own log. Until compaction exists, deleted and replaced ciphertext stays on the server. The payload hash in the header lets a later version remove old payloads without breaking the chain.
 

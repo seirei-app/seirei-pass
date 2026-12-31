@@ -14,7 +14,7 @@ function uint(size: 1 | 2 | 4 | 8, value: number): Buffer {
 	return bytes.subarray(8 - size);
 }
 
-const labelled = (label: string, ...fields: Uint8Array[]): Buffer =>
+export const labelled = (label: string, ...fields: Uint8Array[]): Buffer =>
 	Buffer.concat([Buffer.from(`seirei-pass/sync/v1/${label}`), uint(1, 0), ...fields]);
 
 export const list = (elements: Uint8Array[]): Buffer =>
@@ -81,7 +81,7 @@ export type HeaderFields = {
 	payloadHash: Uint8Array;
 };
 
-const encodeHeader = (fields: HeaderFields): Buffer =>
+export const encodeHeader = (fields: HeaderFields): Buffer =>
 	Buffer.concat([
 		uint(2, fields.version),
 		fields.vaultId,
@@ -92,6 +92,25 @@ const encodeHeader = (fields: HeaderFields): Buffer =>
 		fields.deviceId,
 		uint(4, fields.payloadLength),
 		fields.payloadHash,
+	]);
+
+export type HeadStatementFields = {
+	version: number;
+	vaultId: Uint8Array;
+	deviceId: Uint8Array;
+	seq: number;
+	headHash: Uint8Array;
+	issuedAt: number;
+};
+
+export const encodeHeadStatement = (fields: HeadStatementFields): Buffer =>
+	Buffer.concat([
+		uint(2, fields.version),
+		fields.vaultId,
+		fields.deviceId,
+		uint(8, fields.seq),
+		fields.headHash,
+		uint(8, fields.issuedAt),
 	]);
 
 /** Signs the next operation of a log. `changes` replaces header fields before the signature. */
@@ -244,14 +263,14 @@ export class Client {
 		head: Head,
 		changes: { version?: number; vaultId?: Uint8Array; deviceId?: Uint8Array; path?: Uint8Array } = {},
 	): Promise<Reply> {
-		const statement = Buffer.concat([
-			uint(2, changes.version ?? 1),
-			changes.vaultId ?? vaultId,
-			changes.deviceId ?? device.id,
-			uint(8, head.seq),
-			head.hash,
-			uint(8, Math.floor(Date.now() / 3_600_000) * 3_600_000),
-		]);
+		const statement = encodeHeadStatement({
+			version: changes.version ?? 1,
+			vaultId: changes.vaultId ?? vaultId,
+			deviceId: changes.deviceId ?? device.id,
+			seq: head.seq,
+			headHash: head.hash,
+			issuedAt: Math.floor(Date.now() / 3_600_000) * 3_600_000,
+		});
 		const signature = device.sign(labelled("head-statement", statement));
 		const path = `/v1/vaults/${base64url(vaultId)}/heads/${base64url(changes.path ?? device.id)}`;
 		return this.send("PUT", path, {

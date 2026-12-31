@@ -9,24 +9,36 @@ export type Verifier = {
 
 const directory = new URL("../../docs/specs/test-vectors/", import.meta.url);
 
-function assertFields(value: object, ...fields: string[]): void {
+export function assertFields(value: object, ...fields: string[]): void {
 	assert.deepEqual(Object.keys(value).sort(), fields.sort());
 }
 
-function decodeHex(value: unknown): Bytes {
+export function decodeHex(value: unknown): Bytes {
 	assert.ok(typeof value === "string" && /^(?:[\da-f]{2})*$/.test(value));
 	return new Uint8Array(Buffer.from(value, "hex"));
 }
 
-/** Runs every case of every file. An unknown file, operation, or field is a failure. */
-export async function runVectors(verifier: Verifier) {
-	assert.deepEqual(readdirSync(directory).sort(), ["README.md", "ed25519-verify.json"]);
-	const file = JSON.parse(readFileSync(new URL("ed25519-verify.json", directory), "utf8"));
-	assertFields(file, "schema", "format_version", "group", "cases");
-	assert.deepEqual([file.schema, file.format_version, file.group], [1, 1, "ed25519-verify"]);
+export type VectorGroup = "ed25519-verify" | "head-statement" | "operation-header";
 
+/** Reads the cases of one file. An unknown file or field is a failure. */
+export function readCases(group: VectorGroup) {
+	assert.deepEqual(readdirSync(directory).sort(), [
+		"README.md",
+		"ed25519-verify.json",
+		"head-statement.json",
+		"operation-header.json",
+	]);
+	const file = JSON.parse(readFileSync(new URL(`${group}.json`, directory), "utf8"));
+	assertFields(file, "schema", "format_version", "group", "cases");
+	assert.deepEqual([file.schema, file.format_version, file.group], [1, 1, group]);
+	assert.equal(new Set(file.cases.map(({ id }: { id: string }) => id)).size, file.cases.length);
+	return file.cases;
+}
+
+/** Runs every Ed25519 case. An unknown operation or field is a failure. */
+export async function runVectors(verifier: Verifier) {
 	const results: { id: string; expected: object; actual: object }[] = [];
-	for (const vector of file.cases) {
+	for (const vector of readCases("ed25519-verify")) {
 		assertFields(vector, "id", "comment", "section", "operation", "input", "output");
 		const { id, operation, input, output: expected } = vector;
 		switch (operation) {
@@ -50,6 +62,5 @@ export async function runVectors(verifier: Verifier) {
 				assert.fail(`Unknown operation in ${id}`);
 		}
 	}
-	assert.equal(new Set(results.map(({ id }) => id)).size, results.length);
 	return results;
 }

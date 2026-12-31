@@ -1,0 +1,451 @@
+{
+	"schema": 1,
+	"format_version": 1,
+	"group": "operation-header",
+	"cases": [
+		{
+			"id": "operation-header-001",
+			"comment": "A data operation. Each byte of seq, epoch, and payload_length is different, which shows the byte order.",
+			"section": "sync-protocol.md#operation-structure",
+			"operation": "encode",
+			"input": {
+				"structure": "OperationHeader",
+				"fields": {
+					"protocol_version": 1,
+					"vault_id": "5731b351832df4ed5b1cbcc0c7786d87",
+					"seq": "283686952306183",
+					"prev_hash": "16087698011934ac3a7646e1bf0b3525cc57ff27610e55c778e6be66026b54fa",
+					"kind": 2,
+					"epoch": 134810123,
+					"device_id": "551afec11b6f3e2e9e42a16c02f18350d5a86a2bfab80f35f27e21d4a2fb03cd",
+					"payload_length": 197121,
+					"payload_hash": "40950fd00dc0595341969a8f61dbbfaa600da6a4e0d2bc3b14981f7db2293b59"
+				}
+			},
+			"output": {
+				"bytes": "00015731b351832df4ed5b1cbcc0c7786d87000102030405060716087698011934ac3a7646e1bf0b3525cc57ff27610e55c778e6be66026b54fa0208090a0b551afec11b6f3e2e9e42a16c02f18350d5a86a2bfab80f35f27e21d4a2fb03cd0003020140950fd00dc0595341969a8f61dbbfaa600da6a4e0d2bc3b14981f7db2293b59",
+				"layout": [
+					{
+						"field": "protocol_version",
+						"offset": 0,
+						"length": 2
+					},
+					{
+						"field": "vault_id",
+						"offset": 2,
+						"length": 16
+					},
+					{
+						"field": "seq",
+						"offset": 18,
+						"length": 8
+					},
+					{
+						"field": "prev_hash",
+						"offset": 26,
+						"length": 32
+					},
+					{
+						"field": "kind",
+						"offset": 58,
+						"length": 1
+					},
+					{
+						"field": "epoch",
+						"offset": 59,
+						"length": 4
+					},
+					{
+						"field": "device_id",
+						"offset": 63,
+						"length": 32
+					},
+					{
+						"field": "payload_length",
+						"offset": 95,
+						"length": 4
+					},
+					{
+						"field": "payload_hash",
+						"offset": 99,
+						"length": 32
+					}
+				],
+				"labelled": "7365697265692d706173732f73796e632f76312f6f7065726174696f6e0000015731b351832df4ed5b1cbcc0c7786d87000102030405060716087698011934ac3a7646e1bf0b3525cc57ff27610e55c778e6be66026b54fa0208090a0b551afec11b6f3e2e9e42a16c02f18350d5a86a2bfab80f35f27e21d4a2fb03cd0003020140950fd00dc0595341969a8f61dbbfaa600da6a4e0d2bc3b14981f7db2293b59"
+			}
+		},
+		{
+			"id": "operation-header-002",
+			"comment": "A genesis: seq 1, epoch 1, and prev_hash all zero",
+			"section": "sync-protocol.md#operation-structure",
+			"operation": "encode",
+			"input": {
+				"structure": "OperationHeader",
+				"fields": {
+					"protocol_version": 1,
+					"vault_id": "abc63bd8c4a23005e175a81ebccab624",
+					"seq": "1",
+					"prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+					"kind": 1,
+					"epoch": 1,
+					"device_id": "298fd22cfdcc9f32bc8f503de070c1296c708d8ac04dc7018d32d69541ea3ccc",
+					"payload_length": 208,
+					"payload_hash": "48e39c503a1332a0b5ab08ec53815219a6a37be225d5df576e82df892037550e"
+				}
+			},
+			"output": {
+				"bytes": "0001abc63bd8c4a23005e175a81ebccab624000000000000000100000000000000000000000000000000000000000000000000000000000000000100000001298fd22cfdcc9f32bc8f503de070c1296c708d8ac04dc7018d32d69541ea3ccc000000d048e39c503a1332a0b5ab08ec53815219a6a37be225d5df576e82df892037550e",
+				"layout": [
+					{
+						"field": "protocol_version",
+						"offset": 0,
+						"length": 2
+					},
+					{
+						"field": "vault_id",
+						"offset": 2,
+						"length": 16
+					},
+					{
+						"field": "seq",
+						"offset": 18,
+						"length": 8
+					},
+					{
+						"field": "prev_hash",
+						"offset": 26,
+						"length": 32
+					},
+					{
+						"field": "kind",
+						"offset": 58,
+						"length": 1
+					},
+					{
+						"field": "epoch",
+						"offset": 59,
+						"length": 4
+					},
+					{
+						"field": "device_id",
+						"offset": 63,
+						"length": 32
+					},
+					{
+						"field": "payload_length",
+						"offset": 95,
+						"length": 4
+					},
+					{
+						"field": "payload_hash",
+						"offset": 99,
+						"length": 32
+					}
+				],
+				"labelled": "7365697265692d706173732f73796e632f76312f6f7065726174696f6e000001abc63bd8c4a23005e175a81ebccab624000000000000000100000000000000000000000000000000000000000000000000000000000000000100000001298fd22cfdcc9f32bc8f503de070c1296c708d8ac04dc7018d32d69541ea3ccc000000d048e39c503a1332a0b5ab08ec53815219a6a37be225d5df576e82df892037550e"
+			}
+		},
+		{
+			"id": "operation-header-003",
+			"comment": "The greatest seq, epoch, and payload length",
+			"section": "sync-protocol.md#operation-structure",
+			"operation": "encode",
+			"input": {
+				"structure": "OperationHeader",
+				"fields": {
+					"protocol_version": 1,
+					"vault_id": "dca0d39f7b4d744aa7c8715e26abdcf8",
+					"seq": "9007199254740991",
+					"prev_hash": "7bce360b593972a4d1a72fb35cfdce9305a0cd16a8aa3544a8c451982da15b21",
+					"kind": 4,
+					"epoch": 4294967295,
+					"device_id": "8999b926e09d9bb8533506b3baa2f386c8778f972f86b3d0803006385161e790",
+					"payload_length": 262144,
+					"payload_hash": "83243356fa20b1c1c96cd818945a41551d4729283fa95599f50490e68cf7a69d"
+				}
+			},
+			"output": {
+				"bytes": "0001dca0d39f7b4d744aa7c8715e26abdcf8001fffffffffffff7bce360b593972a4d1a72fb35cfdce9305a0cd16a8aa3544a8c451982da15b2104ffffffff8999b926e09d9bb8533506b3baa2f386c8778f972f86b3d0803006385161e7900004000083243356fa20b1c1c96cd818945a41551d4729283fa95599f50490e68cf7a69d",
+				"layout": [
+					{
+						"field": "protocol_version",
+						"offset": 0,
+						"length": 2
+					},
+					{
+						"field": "vault_id",
+						"offset": 2,
+						"length": 16
+					},
+					{
+						"field": "seq",
+						"offset": 18,
+						"length": 8
+					},
+					{
+						"field": "prev_hash",
+						"offset": 26,
+						"length": 32
+					},
+					{
+						"field": "kind",
+						"offset": 58,
+						"length": 1
+					},
+					{
+						"field": "epoch",
+						"offset": 59,
+						"length": 4
+					},
+					{
+						"field": "device_id",
+						"offset": 63,
+						"length": 32
+					},
+					{
+						"field": "payload_length",
+						"offset": 95,
+						"length": 4
+					},
+					{
+						"field": "payload_hash",
+						"offset": 99,
+						"length": 32
+					}
+				],
+				"labelled": "7365697265692d706173732f73796e632f76312f6f7065726174696f6e000001dca0d39f7b4d744aa7c8715e26abdcf8001fffffffffffff7bce360b593972a4d1a72fb35cfdce9305a0cd16a8aa3544a8c451982da15b2104ffffffff8999b926e09d9bb8533506b3baa2f386c8778f972f86b3d0803006385161e7900004000083243356fa20b1c1c96cd818945a41551d4729283fa95599f50490e68cf7a69d"
+			}
+		},
+		{
+			"id": "operation-header-004",
+			"comment": "Empty input",
+			"section": "sync-protocol.md#operation-structure",
+			"operation": "decode",
+			"input": {
+				"structure": "OperationHeader",
+				"bytes": ""
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "operation-header-005",
+			"comment": "Cut in the middle of protocol_version",
+			"section": "sync-protocol.md#operation-structure",
+			"operation": "decode",
+			"input": {
+				"structure": "OperationHeader",
+				"bytes": "00"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "operation-header-006",
+			"comment": "Cut before vault_id",
+			"section": "sync-protocol.md#operation-structure",
+			"operation": "decode",
+			"input": {
+				"structure": "OperationHeader",
+				"bytes": "0001"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "operation-header-007",
+			"comment": "Cut in the middle of vault_id",
+			"section": "sync-protocol.md#operation-structure",
+			"operation": "decode",
+			"input": {
+				"structure": "OperationHeader",
+				"bytes": "00010644ca8125666db3"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "operation-header-008",
+			"comment": "Cut before seq",
+			"section": "sync-protocol.md#operation-structure",
+			"operation": "decode",
+			"input": {
+				"structure": "OperationHeader",
+				"bytes": "00015ddcbc2b979e489e90fc3fdaeff21124"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "operation-header-009",
+			"comment": "Cut in the middle of seq",
+			"section": "sync-protocol.md#operation-structure",
+			"operation": "decode",
+			"input": {
+				"structure": "OperationHeader",
+				"bytes": "00016086006b65a9d17cc422172824febaee00000000"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "operation-header-010",
+			"comment": "Cut before prev_hash",
+			"section": "sync-protocol.md#operation-structure",
+			"operation": "decode",
+			"input": {
+				"structure": "OperationHeader",
+				"bytes": "0001408456f9a28cd06f9e0e8d2e25cffffe0000000000000001"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "operation-header-011",
+			"comment": "Cut in the middle of prev_hash",
+			"section": "sync-protocol.md#operation-structure",
+			"operation": "decode",
+			"input": {
+				"structure": "OperationHeader",
+				"bytes": "00012758560db5d9349c25ca8e7ca416c1880000000000000001997c27be2f5598287ce93005beaac65f"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "operation-header-012",
+			"comment": "Cut before kind",
+			"section": "sync-protocol.md#operation-structure",
+			"operation": "decode",
+			"input": {
+				"structure": "OperationHeader",
+				"bytes": "00018ff7ffeb16eb30eb5686e83fbbe469570000000000000001474ada769a849ebf8fc38b67bf8d5878112b42d58668b51263314c4480da362c"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "operation-header-013",
+			"comment": "Cut before epoch",
+			"section": "sync-protocol.md#operation-structure",
+			"operation": "decode",
+			"input": {
+				"structure": "OperationHeader",
+				"bytes": "0001eba739a104fa4a529d2c5c600fc7592a00000000000000017e5dee4f9d329127d522f3bca4550c57bd85ecf410e77ebe992099f635de676201"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "operation-header-014",
+			"comment": "Cut in the middle of epoch",
+			"section": "sync-protocol.md#operation-structure",
+			"operation": "decode",
+			"input": {
+				"structure": "OperationHeader",
+				"bytes": "00015bb484cc04947b67644541e2c992106b0000000000000001ffb3ec5e6457a70355ec7487ca1ee4a414100c3f3be5f6f91da2c960030608df010000"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "operation-header-015",
+			"comment": "Cut before device_id",
+			"section": "sync-protocol.md#operation-structure",
+			"operation": "decode",
+			"input": {
+				"structure": "OperationHeader",
+				"bytes": "0001e6769e98fd0652a283b902d8e97f2ba90000000000000001ed13c0e173e9f178df31744c163276195761dca6a81aa0dcdf0220f39d7803cf0100000001"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "operation-header-016",
+			"comment": "Cut in the middle of device_id",
+			"section": "sync-protocol.md#operation-structure",
+			"operation": "decode",
+			"input": {
+				"structure": "OperationHeader",
+				"bytes": "00013f38ee5eb9bfc1a7d0ba9d59411b8636000000000000000116d0e84031e278df8c65643e8873d70fc30a2c752aa9da8b48fab2ec29a8d1490100000001ace2f2e05eed20521b3e03974872ceae"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "operation-header-017",
+			"comment": "Cut before payload_length",
+			"section": "sync-protocol.md#operation-structure",
+			"operation": "decode",
+			"input": {
+				"structure": "OperationHeader",
+				"bytes": "0001701ea68c8e2b8b5e988b8b2af6e99434000000000000000100f4d037b6fa7d0cadf29f418e2cc3f7baf500a07352eb42e34c60d70cb37f500100000001a725f866cbf8d56ef96cb1f5ac0a2cb7be5d8a0e4b0fd1db01a5109eb4ee8fcb"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "operation-header-018",
+			"comment": "Cut in the middle of payload_length",
+			"section": "sync-protocol.md#operation-structure",
+			"operation": "decode",
+			"input": {
+				"structure": "OperationHeader",
+				"bytes": "000167a0e8d4ce7117378f8c7d67dfe7baf0000000000000000104e9b191780db290bac48415fe02c49af52d66a7746c7c633b40857b586d71200100000001da07f42ff752fead11c2aecd361a09908724fa671e3f715fc65d0583d964d5d50000"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "operation-header-019",
+			"comment": "Cut before payload_hash",
+			"section": "sync-protocol.md#operation-structure",
+			"operation": "decode",
+			"input": {
+				"structure": "OperationHeader",
+				"bytes": "0001cab4fa0e2ddb008413ad3bb17c0c2ab500000000000000012de5aa6b785f2cd6da889d48dd74e7ebec5ee03334972d5a976df869bad1d1490100000001f69625272327c36f7245ea0690359e53ddb7d175d701442604c4e3428f9520e400000001"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "operation-header-020",
+			"comment": "Cut in the middle of payload_hash",
+			"section": "sync-protocol.md#operation-structure",
+			"operation": "decode",
+			"input": {
+				"structure": "OperationHeader",
+				"bytes": "000164212da448d0540f5b435ea149dab32e0000000000000001e45147a0eb1eedc9b4d4abedfd34fd93399254de82747246fb51517a749cfa9b0100000001a60bb531430f019663d58ccd20d90682da632840301b71367d060d957e01ae8c00000001ee34dcfcd59a4fb008ea1d5d9f31bcdd"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "operation-header-021",
+			"comment": "One extra byte at the end",
+			"section": "sync-protocol.md#operation-structure",
+			"operation": "decode",
+			"input": {
+				"structure": "OperationHeader",
+				"bytes": "0001ff40b943a1c92e4605e9694ea1c09b270000000000000001534ca351670e124d343dd3ac1b50b36e106d142651374137f1902c37cc961085010000000159bb5e7cef8463c9c753b65ed5f386b9d12d1f3bb1bed696e81c755b0c12f588000000013f045c891c44bb69025c2a61cc49a845f8d42e45537b9c8b24d23103200c1f4100"
+			},
+			"error": "E_TRAILING"
+		},
+		{
+			"id": "operation-header-022",
+			"comment": "vault_id is all zero",
+			"section": "sync-protocol.md#operation-structure",
+			"operation": "decode",
+			"input": {
+				"structure": "OperationHeader",
+				"bytes": "000100000000000000000000000000000000000000000000000100ac85e1b56e2f91ad734440330a7d355275b6686deebe403ec4d5d01283a75c010000000102844d2166000bb8d123cc25889bafd7e8a4996a342e88dbf2339958c2dc63b5000000012930f2a294f035a6bb08b81c47b8ed6226afbdd79430980148bf7bd890fcb0bf"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "operation-header-023",
+			"comment": "seq is 2^53",
+			"section": "sync-protocol.md#operation-structure",
+			"operation": "decode",
+			"input": {
+				"structure": "OperationHeader",
+				"bytes": "0001087753a5f6f2d12b0c800b4eb4975b930020000000000000d24aaa7c3172eb792da65d584843d722f6cf2543f04de265b7a0a5f06485a66c0100000001c62a4e546ec46294a4464b6f2ebe55047652a032a82b66f3882a603ddf88408700000001762c0f69d45ce3bcfaa0ebe2095f9a2da08f12b234666df408386525842ff312"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "operation-header-024",
+			"comment": "seq is 2^64 - 1",
+			"section": "sync-protocol.md#operation-structure",
+			"operation": "decode",
+			"input": {
+				"structure": "OperationHeader",
+				"bytes": "00010bb5571d2beb8fa004c7bec57301adc7ffffffffffffffff2334acb3ee0bf99fa647b16d4eadc3a04ad7c01fd57622625d90fb7ed1ffee1a01000000011a42db37401cda6a45ff50566ed8576cb14e43eb1d28f1e6b1eece542cc88fa6000000015e63f5a6d6e85f1450b8c932a0dd468e9e9956eb94889c84a9daad3a52e1ab69"
+			},
+			"error": "E_VALUE"
+		}
+	]
+}

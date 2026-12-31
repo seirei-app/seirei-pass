@@ -27,6 +27,7 @@ An entry has one of these statuses: `Open`, `Decided`, `Inconclusive`, or `Super
 | ID | Date | Question | Status | Decision |
 | --- | --- | --- | --- | --- |
 | [R-001](#r-001-do-independent-ed25519-verifiers-agree-on-our-vectors) | 2026-12-30 | Do independent Ed25519 verifiers agree on our vectors? | Decided | Yes, with the wrapper. Merge the vectors. |
+| [R-002](#r-002-does-the-sync-protocol-keep-its-promises-in-a-bounded-model) | 2026-12-30 | Does the sync protocol keep its promises in a bounded model? | Decided | Not as first written. Six fixes, and the old rules stay as runs that must fail. |
 
 ## Entries
 
@@ -80,6 +81,68 @@ The vectors are merged as they are, and `scripts/check` runs them against the se
 #### Revisit when
 
 The app gets its own verifier, or the server runs on another platform.
+
+### R-002: Does the sync protocol keep its promises in a bounded model?
+
+- Status: Decided
+- Date: 2026-12-30
+- Author: Claude Opus 5.6, for Guilherme
+- Related: [pull request #20](https://github.com/seirei-app/seirei-pass/pull/20), [issue #21](https://github.com/seirei-app/seirei-pass/issues/21), [invariants](specs/sync-protocol.md#invariants-for-the-tla-model), [the model](../verification/tla/README.md)
+
+#### Question
+
+Do INV-1 to INV-17 and the liveness property hold for the protocol as it is written? If not, is the rule wrong, or the promise? The app and the server will both be written from this text.
+
+#### Deciding result
+
+This entry was written after the first runs, so the rule below is the one that issue #21 set for the fixes, and not one from before the evidence.
+
+- A counterexample that uses only steps that the specification allows is an error in the specification. Change the client rule if a client could have noticed. Change the promise only if no client could.
+- Accept a fix only if a run with the fix passes, and a run with the old rule or the old wording still fails.
+- A client that is not sure must show Incomplete, never Current.
+
+#### Method
+
+TLC from TLA+ tools 1.7.4 explored bounded models of the protocol with OpenJDK 21.0.13.1, on a MacBook with an Apple M4 Max. `scripts/checks/tla` repeats every run. The [model README](../verification/tla/README.md#bounds) lists the bounds.
+
+#### Evidence
+
+- Measured: with every rule on, TLC found a counterexample to the earlier text in six ways:
+
+| Finding | Judgment | Fix |
+| --- | --- | --- |
+| A client ignored a head statement of a device that its own log had revoked, and missed a fork. | Wrong rule | It checks the statements of every device that its log ever added. |
+| A client received a statement by a device that joined only on the other branch. It does not have the key. | Wrong promise | INV-2 (a) covers only signers that the client's log added. The client shows Incomplete for the others. |
+| A client ignored a statement of an unknown device, added that device later, and then forked. | Missing rule | It keeps up to 1,024 statements of unknown devices in each vault, and checks them when its log adds the signer. A drop leaves the vault Incomplete. |
+| A client had no room for a statement, and that one was the only evidence. | Wrong rule | It keeps the 63 statements with the lowest `seq` and the one with the highest, for each known device. It is Incomplete until it has compared the highest. |
+| INV-14 failed for a change that was too large to send and that the user edited again. | Wrong wording | INV-14 names this case. |
+| The liveness property failed for a change that is too large to send. | Wrong wording | The final outbox can hold such changes. |
+
+- Measured: an independent review of the first draft of these fixes found more counterexamples with modified models. A client that throws away a "bad response" also throws away proof of a fork. A copy of a statement with a wrong signature could keep out the real one. "Restore the server's log" could end the frozen state in spite of the evidence. A client forgot an operation that arrived with a freezing reply or while it was frozen. The specification now closes all four. The review also found that a property used the client's own rule, so that a wrong client passed. The property now has its own definition.
+- Measured: with the fixes, all runs with every rule pass. Each old rule and each old wording still fails.
+- Measured: an honest server causes no false alarm when clients also check statements of revoked devices. This includes a thief who signs false statements with the key of a revoked device, because the server rejects a hash that is not in its log. Without that check in the server, a client freezes.
+- Measured: with an honest server, no kept statement leaves a client Incomplete forever.
+- Inferred: a match at the highest `seq` proves every dropped statement of the same device, because a correct device signs one history and each head commits to everything before it. A device whose key someone else also uses can break this.
+
+#### Limits
+
+The model is small. It uses limits of 1 and 2 instead of 64 and 1,024, and at most 4 devices exchange statements in one run. The model covers the design and no code. False statements that a member signs and a hostile server delivers are not in it.
+
+#### Decision
+
+The [sync protocol](specs/sync-protocol.md#statements-that-the-client-cannot-check-yet) has the fixes and the exact limits. The server does not change.
+
+We rejected these alternatives:
+
+- **Drop new statements and remember only that this happened.** The client would need a later statement from the server to become Current again. An honest server sends none for a revoked device. The kept statement with the highest `seq` needs no help from the server.
+- **Let a newer statement of an unknown device replace an older one.** The client cannot check the signature, so a server could push out the real statement with an invented one.
+- **Ignore unknown devices and stay Current.** This is what the earlier text did.
+
+Whether a person can end the warning about an unknown device is open as [SY-14](specs/sync-protocol.md#open-questions).
+
+#### Revisit when
+
+The client exists and simulation tests can run the same scenarios with the real limits, or the answer to SY-14 changes a rule.
 
 ## Template
 
