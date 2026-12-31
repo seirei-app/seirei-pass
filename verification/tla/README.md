@@ -4,6 +4,8 @@ This directory holds a TLA+ model of the [sync protocol](../../docs/specs/sync-p
 
 The model covers the design, not the code in this repository. It says nothing about code that differs from it.
 
+Two smaller models check the scope, revocation, and audit rules for agents. [Their own page](agent-access.md) describes them. Everything below is about the sync protocol.
+
 - [Run the check](#run-the-check)
 - [Files](#files)
 - [What is modeled](#what-is-modeled)
@@ -36,6 +38,7 @@ Version 1.7.4 is pinned because release 1.8.0 shares its download with a rolling
 | [`Merge.tla`](Merge.tla) | The merge rules M1 to M5 and the hybrid logical clock, without state |
 | [`MergeOrder.tla`](MergeOrder.tla) | Every small version graph, merged in every order |
 | [`Sync.tla`](Sync.tla) | The devices, the two servers, the network, the adversary, and the properties |
+| [`AgentAccess.tla`](AgentAccess.tla), [`AgentAudit.tla`](AgentAudit.tla) | The models for [agent access](agent-access.md) |
 | `*.cfg` | One set of bounds each. The comment at the top says what the config is for. |
 | [`runs.txt`](runs.txt) | Every run, with the rule that it removes and the result that it must have |
 
@@ -233,7 +236,7 @@ No run uses every bound at once. Each config combines the few that matter for it
 
 ## Results
 
-All 96 runs gave the expected result on 31 December 2026, on a MacBook with an Apple M4 Max (14 cores), OpenJDK 21.0.13.1, and TLA+ tools 1.7.4. The complete check took less than four minutes.
+All 96 runs of the sync protocol gave the expected result on 31 December 2026, on a MacBook with an Apple M4 Max (14 cores), OpenJDK 21.0.13.1, and TLA+ tools 1.7.4. The complete check took less than four minutes.
 
 These runs keep every rule and explore every state within their bounds. Each used 4 workers, next to at most two others.
 
