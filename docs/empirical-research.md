@@ -36,7 +36,8 @@ An entry has one of these statuses: `Open`, `Decided`, `Inconclusive`, or `Super
 | [R-008](#r-008-does-a-power-loss-during-a-save-lose-data) | 2026-12-31 | Does a power loss during a save lose data? | Decided | Not on the simulated disk. No real power loss was tested. |
 | [R-009](#r-009-which-argon2id-does-the-vault-core-use) | 2026-12-31 | Which Argon2id does the vault core use? | Decided | The one that `crypto.awslc` links. The cost still needs the measurement in F4. |
 | [R-010](#r-010-what-does-blood-0028-not-do-for-the-vault-core) | 2026-12-31 | What does BLOOD 0.0.28 not do for the vault core? | Decided | Seven limits, each with what we did about it. |
-| [R-011](#r-011-what-makes-a-password-manager-extension-slow-and-which-limits-can-ours-keep) | 2026-12-31 | What makes a password manager extension slow, and which limits can ours keep? | Decided | Large scripts in every frame, and watching every page change. A small detector and a vault that stays in the app. Proposed, and open for Guilherme's answers to EX-1 to EX-19. |
+| [R-011](#r-011-what-makes-a-password-manager-extension-slow-and-which-limits-can-ours-keep) | 2026-12-31 | What makes a password manager extension slow, and which limits can ours keep? | Decided | Large scripts in every frame, and watching every page change. A small detector and a vault that stays in the app. Guilherme answered EX-1 to EX-19, see R-012. |
+| [R-012](#r-012-what-do-the-answers-to-ex-1-to-ex-19-need-from-browsers-and-operating-systems) | 2026-12-31 | What do the answers to EX-1 to EX-19 need from browsers and operating systems? | Decided | Host folders for each browser, copies that the app marks, and a search in memory. Arc no longer exists. EX-20 to EX-29 are open. |
 
 ## Entries
 
@@ -691,7 +692,7 @@ Security:
 
 #### Decision
 
-This is a proposal until Guilherme accepts the specification.
+This was a proposal. Guilherme answered EX-1 to EX-19 on 2026-12-31, and [R-012](#r-012-what-do-the-answers-to-ex-1-to-ex-19-need-from-browsers-and-operating-systems) records what follows. None of the three points below changed.
 
 - One small detector follows the focus. It has no `MutationObserver`, does not run in frames, and loads nothing more on pages without a login field.
 - The app keeps the vault, the matcher, and the Public Suffix List. The round trip is far below 20 ms, so the extension needs no cache.
@@ -701,7 +702,82 @@ The [specification](specs/browser-extension.md#rejected-alternatives) lists the 
 
 #### Revisit when
 
-The first version of the extension exists and the check can measure it on a quiet computer, Chrome changes the life of workers or the visibility check, or Guilherme answers EX-1, EX-2, or EX-11.
+The first version of the extension exists and the check can measure it on a quiet computer, Chrome changes the life of workers or the visibility check, or Guilherme changes EX-1, EX-2, or EX-11.
+
+### R-012: What do the answers to EX-1 to EX-19 need from browsers and operating systems?
+
+- Status: Decided
+- Date: 2026-12-31
+- Author: Claude Opus 5.6, for Guilherme
+- Related: [issue #39](https://github.com/seirei-app/seirei-pass/issues/39), [browser extension](specs/browser-extension.md#decisions), [R-011](#r-011-what-makes-a-password-manager-extension-slow-and-which-limits-can-ours-keep), EX-1 to EX-29
+
+#### Question
+
+Guilherme answered EX-1 to EX-19. Some answers differ from the recommendation in the specification. Which facts do the new rules depend on: where each browser looks for the host, how a copy is marked as secret, whether a search through the whole vault fits the limits, and what a store requires for the signing key?
+
+#### Deciding result
+
+- Name a folder for a host manifest as verified only if the maker of the browser documents it or its source code shows it. Mark every other one as unverified.
+- Keep the limit of 5 ms for the work in the app if a throwaway search through 5,000 items stays far below it. Otherwise give the search its own limit.
+- If a fact makes a decision impossible to carry out, keep the decision and ask Guilherme.
+
+#### Method
+
+- We read the pages and source files below on 2026-12-31.
+- We wrote a throwaway search in BLOOD 0.0.28, in a release build, on an Apple M4 Max with macOS 27.0 and a load average of about 7. It looks for a text in 5,000 generated titles and hosts, one after another. Each of the 1,000 texts occurs in none of them, so every run reads everything. We ran the program three times. It is not in the repository.
+- We installed no browser and tested no host manifest.
+
+#### Evidence
+
+Browsers:
+
+- Sourced, vendor: [Chrome](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) and [Microsoft](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/native-messaging) document the folders of Chrome, Chromium, and Edge on macOS and Linux.
+- Sourced, from the code at commit `79b23d8`: Brave [replaces both folders](https://github.com/brave/brave-core/blob/79b23d86a1447271eb5b05150da4c4726c82cac2/app/brave_main_delegate.cc) at its start. On macOS it uses those of Chrome. On Linux it uses the one in [its own data folder](https://github.com/brave/brave-core/blob/79b23d86a1447271eb5b05150da4c4726c82cac2/chromium_src/chrome/common/chrome_paths_linux.cc) for the current user, and Chrome's for all users.
+- Sourced, third party: another project [traced the system calls of Brave 159 on Linux](https://github.com/morunai/overtake/pull/43). It read its own folder for the user, and `/etc/chromium/native-messaging-hosts`. Inferred: Brave could not create Chrome's folder there, so the rule of Chromium stayed. That explains why sources on the internet disagree.
+- Not verified: the folders of Vivaldi and Arc come from [KeePassXC](https://github.com/keepassxreboot/keepassxc-browser/wiki/Troubleshooting-guide). We found no page of the makers.
+- Sourced, vendor: [Arc for macOS and Windows](https://arc.net/) stopped working on 2026-12-22, nine days before EX-15 named it as an example.
+- Sourced, vendor: Edge can install extensions [from the Chrome Web Store](https://support.microsoft.com/en-us/edge/add-turn-off-or-remove-extensions-in-microsoft-edge). An extension that is also in the store of Edge needs [both IDs](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/native-messaging) in the manifest of the host.
+- Sourced, vendor: if another extension already uses a shortcut, Chrome [does not register it](https://developer.chrome.com/docs/extensions/reference/api/commands) for the second one.
+
+Clipboard:
+
+- Sourced: `org.nspasteboard.ConcealedType` is a [convention between makers of Mac programs](https://nspasteboard.org/) and not a rule of the system. The header `NSPasteboard.h` of the macOS SDK says that `NSPasteboardContentsCurrentHostOnly` keeps the contents from other devices.
+- Sourced, third party: on Linux, KeePassXC, 1Password, and others use the type [`x-kde-passwordManagerHint`](https://github.com/tosunlab/hisar/pull/564) with the value `secret`. Several clipboard managers respect it.
+- Sourced: BLOOD 0.0.28 writes plain text on [macOS](https://github.com/anomalyco/blood/blob/v0.0.28/pkg/ui/mac/shell_mac.m) and [Linux](https://github.com/anomalyco/blood/blob/v0.0.28/pkg/ui/linux/wayland_linux.c), without a mark.
+- Sourced: on Wayland, `set_selection` needs the [serial number of an input event](https://wayland.app/protocols/wayland). The protocol [without this rule](https://wayland.app/protocols/ext-data-control-v1) exists in KDE's KWin and not in GNOME's Mutter, according to the list on that page. Inferred: the app may not be able to copy a code on GNOME while the person is in the browser. Nobody tested it.
+
+Search:
+
+- Measured: the throwaway search took 0.11, 0.10, and 0.10 ms at the median, and 0.19, 0.11, and 0.11 ms at p95.
+- Inferred from [R-011](#r-011-what-makes-a-password-manager-extension-slow-and-which-limits-can-ours-keep): opening 5,000 items instead would take about 70 ms for each key press.
+
+Signing key:
+
+- Sourced, vendor: with [verified uploads](https://developer.chrome.com/docs/webstore/update), the store accepts only packages with a signature of the publisher's own RSA key. The page says to keep the key out of the Google account. A lost key can be replaced through support, in up to one week. The page does not say what to do about a stolen one.
+
+Against the decisions, from R-011: all 11 password managers in Tóth's test filled a login on other hosts of the same domain, and he counts this as a weakness.
+
+#### Limits
+
+- The folders come from reading. No test shows that a browser starts our host from them. BX-32 is that test.
+- We did not look at Dia, Opera, or a browser from Snap or Flatpak, and did not check whether a browser already uses the shortcut of EX-13.
+- The search did not handle upper and lower case, accents, or the order of results, and it built no answer.
+- The limits for saves and searches are guesses. No use of the product stands behind them.
+
+#### Decision
+
+Guilherme decided EX-1 to EX-19 on 2026-12-31. The [specification](specs/browser-extension.md#decisions) lists them, and marks the ones that differ from the recommendation. For the details that they leave open:
+
+- The app writes the host manifest only for browsers that the person connects, with the folders above.
+- The app, not the extension, makes and marks each copy.
+- Titles join the index in memory, and the search shares the limit EB-23.
+- Arc stays in the text of EX-15. [EX-20](specs/browser-extension.md#open-questions) asks Guilherme what follows from its end.
+
+The numbers for saves and searches, and the other new rules, are proposals with the IDs EX-20 to EX-29.
+
+#### Revisit when
+
+Guilherme answers EX-20 to EX-29, a browser changes its folders, BX-32 fails in a browser, or the app gets its first clipboard code.
 
 ## Template
 

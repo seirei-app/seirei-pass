@@ -19,7 +19,7 @@ The [design principles](design-principles.md) say how we build it. Security and 
 ### Sync server
 
 - Sync is optional.
-- The sync server is written in TypeScript so that it runs on Cloudflare Workers, Vercel, and Docker. It is the only approved exception to BLOOD.
+- The sync server is written in TypeScript so that it runs on Cloudflare Workers, Vercel, and Docker. It is the first of two approved exceptions to BLOOD. The other one is the [browser extension](#browser-extension).
 - People can host the server themselves on popular providers.
 - The server is zero-knowledge, which here means that it never sees plaintext or keys.
 - The app and the server share a written protocol specification and byte-level test vectors. They do not share code.
@@ -62,6 +62,20 @@ The [open points](#hosting) and the [required changes to other specs](#required-
 
 The [agent access](specs/agent-access.md) and [command-line client](specs/cli.md) specifications define the design. Guilherme accepted its [defaults for version 1](specs/agent-access.md#decisions) on 2026-12-31.
 
+### Browser extension
+
+[Issue #29](https://github.com/seirei-app/seirei-pass/issues/29) and [issue #39](https://github.com/seirei-app/seirei-pass/issues/39) record these decisions. Guilherme made the ones in issue #39 on 2026-12-31.
+
+- Seirei Pass gets a browser extension that fills logins. It must be very fast, and a check enforces its performance limits.
+- **Second exception to BLOOD:** the extension and its tests are written in TypeScript, without runtime packages. The app, the native messaging host, and everything that handles vault data in the app stay in BLOOD.
+- Version 1 supports Chrome and other Chromium browsers.
+- A login fills on the whole site by default, and "exact host" is an option for each login. `http` pages can be filled after a warning that the person confirms every time.
+- Version 1 also saves new logins, generates passwords, fills and copies one-time codes, and searches the whole vault. The app confirms every save and update.
+- Version 1 has no passkeys.
+- Guilherme owns the Chrome Web Store account, and the signing key stays on Guilherme's MacBook. The [threat model](threat-model.md#browser-extension) records this as an accepted risk in T64.
+
+The [browser extension](specs/browser-extension.md) specification defines the design. It lists [all answers, EX-1 to EX-19](specs/browser-extension.md#decisions), and the [questions that they leave open](specs/browser-extension.md#open-questions).
+
 ### Repository
 
 - The repository is public. It never contains secrets, credentials, personal data, or real vault data.
@@ -94,8 +108,8 @@ To close a question, replace it with the answer and a link to where Guilherme ga
 - **P1.** What must the app do before Guilherme can stop using 1Password?
 - **P2.** Who is the first version for: one person, a family, or a team?
 - **P3.** Which operating systems come first?
-- **P4.** Does the first version need browser autofill? If it does, how does that fit with an app written entirely in BLOOD?
-- **P5.** Which item types come first: passwords, passkeys, one-time codes, notes, or files?
+- **P4.** Answered in [issue #29](https://github.com/seirei-app/seirei-pass/issues/29) and [issue #39](https://github.com/seirei-app/seirei-pass/issues/39). Autofill comes through a browser extension in TypeScript, the second exception to BLOOD. The app stays in BLOOD. See [the decision](#browser-extension) and the [specification](specs/browser-extension.md).
+- **P5.** Which item types come first: passwords, passkeys, one-time codes, notes, or files? Partly answered for the extension in [issue #39](https://github.com/seirei-app/seirei-pass/issues/39): its version 1 fills passwords and one-time codes, and has no passkeys.
 - **P6.** Must the app import data from 1Password? Which export format should it read?
 - **P7.** Partly answered. AI agents and a command-line client are in scope, see [the decision](#command-line-client-and-agents). Still open: are mobile apps or a web app out of scope?
 
@@ -128,7 +142,7 @@ To close a question, replace it with the answer and a link to where Guilherme ga
 
 - **O1.** Answered. The license is MIT. See [the repository decisions](#repository).
 - **O2.** Does the project accept outside contributions?
-- **O3.** How are releases signed, distributed, and updated?
+- **O3.** How are releases signed, distributed, and updated? Partly answered for the [browser extension](#browser-extension) in [issue #39](https://github.com/seirei-app/seirei-pass/issues/39): it comes from the Chrome Web Store, from Guilherme's account, with the signing key on Guilherme's MacBook. Still open for the app.
 
 ## Required changes to other specs
 
