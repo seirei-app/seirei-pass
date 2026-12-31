@@ -37,7 +37,8 @@ CONSTANTS
   MaxLost,          \* Bound on lost devices
   FalseSigners,     \* Unknown devices in whose name the server invents statements
   StatementCap,     \* Statements above the head that a client keeps per known signer
-  UnknownCap        \* Statements that a client keeps for all unknown signers together
+  UnknownCap,       \* Statements that a client keeps for all unknown signers together
+  FrozenReceives    \* Whether the hostile server also sends to a frozen client
 
 VARIABLES
   dev,      \* The state of each device, see NewDevice
@@ -257,7 +258,8 @@ ContradictsKept(s, o) ==
       first == IF Rule("compare-earlier-statements") THEN 1 ELSE Len(l)
   IN \E k \in KeptOps(l, s) : k.seq \in first..Len(l) /\ l[k.seq] # k
 
-\* A client checks the next operation before it applies it.
+\* A client checks the next operation before it applies it.  A frozen client applies
+\* nothing.  A reply that freezes the client and has more operations is two steps.
 Received(d, s, o) ==
   LET linked == Rule("check-prev-hash") => o.prev = Last(s.log)
       valid == PassesValidity(s.log, o)
@@ -265,7 +267,9 @@ Received(d, s, o) ==
       \* operation on the client's own head is in no valid log, so it proves nothing.
       commitments == IF o.vault # Last(s.log).vault \/ (o.prev = Last(s.log) /\ ~valid)
                      THEN {} ELSE {o, o.prev} \ {NoOp}
-  IN IF linked /\ valid /\ ~ContradictsKept(s, o)
+  IN IF s.status = "frozen"
+     THEN IF Rule("keep-unapplied-operations") THEN Frozen(s, commitments \ Range(s.log)) ELSE s
+     ELSE IF linked /\ valid /\ ~ContradictsKept(s, o)
      THEN Extended(d, s, o)
      ELSE IF Rule("freeze-on-bad-operation") THEN Frozen(s, commitments \ Range(s.log)) ELSE s
 
@@ -493,9 +497,15 @@ CommitmentsOf(d, o) ==
   IF o.vault # Last(dev[d].log).vault THEN {}
   ELSE {[from |-> NoSigner, op |-> p, signed |-> TRUE, room |-> TRUE] : p \in {o, o.prev} \ {NoOp}}
 
+\* A client that is not frozen receives.  A frozen one fetches to test the ways to
+\* continue.
+IsReceiving(d) ==
+  \/ IsSyncing(d)
+  \/ FrozenReceives /\ IsLive(d) /\ dev[d].status = "frozen" /\ d \in MembersSeen(dev[d].log)
+
 \* The next page of a reply starts with operation o.
 DeliverOperation(d, o) ==
-  /\ Server = "hostile" /\ IsSyncing(d)
+  /\ Server = "hostile" /\ IsReceiving(d)
   /\ SetAfterReceiving(d, Received(d, dev[d], o), CommitmentsOf(d, o))
   /\ UNCHANGED <<sent, server, commits, granted, backup>>
 
@@ -554,7 +564,7 @@ DeliverStatement(d, e, o, isSigned) ==
       hasRoom ==
         \/ IsKnown(s.log, e)
         \/ Cardinality({h \in Unknown(s.log, s.heard) : h.room}) < UnknownCap
-  IN /\ IsSyncing(d) /\ o.vault = Last(s.log).vault
+  IN /\ IsReceiving(d) /\ o.vault = Last(s.log).vault
      /\ SetAfterReceiving(d, ReceivedStatements(s, {Entry(e, o, isSigned)}),
           IF isRecorded THEN {}
           ELSE {[from |-> from, op |-> o, signed |-> isSigned, room |-> hasRoom]})

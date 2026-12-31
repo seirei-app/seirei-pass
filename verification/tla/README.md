@@ -86,7 +86,7 @@ The [specification](../../docs/specs/sync-protocol.md#invariants-for-the-tla-mod
 | --- | --- | --- | --- |
 | INV-1, no accepted rollback | `NoAcceptedRollback` | Both servers | `accept-only-extensions`, `inv-01` |
 | INV-2, fork detected, part (a) | `ForkDetected` | Hostile | `keep-statements-above-head`, `inv-02`. `freeze-on-bad-operation`, `inv-02-operation`. `compare-statements-with-log`, `inv-02-log`. `keep-lowest-statements`, `inv-02-lowest`. `evidence-keeps-frozen`, `inv-02-resume`. `check-revoked-signers`, `finding-signer`. `keep-unknown-signers`, `finding-late-member`. `compare-earlier-statements`, `finding-late-seq`. |
-| INV-2, part (b) | `NoCurrentOnFork` | Hostile | `use-bad-responses`, `inv-02-discard`. `warn-about-unknown-signers`, `finding-ever-member`. `keep-highest-statement`, `finding-full` and `finding-full-two`. `remember-dropped-unknown`, `finding-late-full`. `compare-signatures-of-copies`, `finding-late-copy`. |
+| INV-2, part (b) | `NoCurrentOnFork` | Hostile | `use-bad-responses`, `inv-02-discard`. `keep-unapplied-operations`, `inv-02-frozen`. `warn-about-unknown-signers`, `finding-ever-member`. `keep-highest-statement`, `finding-full` and `finding-full-two`. `remember-dropped-unknown`, `finding-late-full`. `compare-signatures-of-copies`, `finding-late-copy`. |
 | INV-3, forks never join | `ForksNeverJoin` | Both servers | `check-prev-hash`, `inv-03` |
 | INV-4, convergence | `Convergence` | Both servers | `merge-own-from-log`, `inv-04` |
 | INV-5, order independence | `OrderIndependence` | `MergeOrder` | `replace-only-parents`, `inv-05` |
@@ -143,6 +143,7 @@ Every bound is a condition on an action, so TLC explores each bounded model comp
 
 | Quantity | Bound |
 | --- | --- |
+| Messages from the hostile server to a frozen client | Only in `HostileFrozen.cfg`. In the other runs, a frozen client receives nothing until the user lets it continue. |
 | Devices | 3 founders, 1 device to enroll, 1 device to restore |
 | Edits | 3 at most in one run |
 | Approvals | 2 at most |
@@ -164,7 +165,7 @@ No run uses every bound at once. Each config combines the few that matter for it
 | The limits are 1 or 2 instead of 64 and 1,024. | The rules for a full store are the same for every limit. TLC checks only these small ones. |
 | An operation contains the previous operation instead of its hash. | The specification asks for perfect hashes. Two operations are then equal exactly when their histories are equal. |
 | `sent` never shrinks. | A message that can arrive at any later time, or never, covers loss, delay, repetition, and reordering. |
-| A page and an append hold one operation. | A client that checks a longer page passes through the same states one by one. This needs the rule that a client uses the valid operations of a bad response, and `inv-02-discard` removes it. A hostile server can stop a page anywhere. |
+| A page and an append hold one operation. | A client that checks a longer page passes through the same states one by one. This needs two rules. A client uses the valid operations of a bad response, and it keeps the operations of a reply that freezes it. `inv-02-discard` and `inv-02-frozen` remove them. A hostile server can stop a page anywhere. |
 | A crash removes only the approval and the pending reply. | VF-6 makes each durable change one atomic write. A crash between two writes is a crash between two steps. |
 | Signing, storing, and sending a data operation are one step. | The operation is a function of the log and the outbox, so a stored batch that was not sent holds no more information than the outbox. |
 | The founders share one first operation. | Their enrollment is over before the model starts. |
@@ -186,7 +187,7 @@ No run uses every bound at once. Each config combines the few that matter for it
 
 ## Results
 
-All 68 runs gave the expected result on 30 December 2026, on a MacBook with an Apple M4 Max (14 cores), OpenJDK 21.0.13.1, and TLA+ tools 1.7.4. The complete check took 105 seconds.
+All 70 runs gave the expected result on 30 December 2026, on a MacBook with an Apple M4 Max (14 cores), OpenJDK 21.0.13.1, and TLA+ tools 1.7.4. The complete check took less than two minutes.
 
 These runs keep every rule and explore every state within their bounds. Each used 4 workers, next to at most two others.
 
@@ -205,6 +206,7 @@ These runs keep every rule and explore every state within their bounds. Each use
 | `hostile-conflicts` | 697,485 | 130,814 | 19 | 12 |
 | `merge-order-deep` | 4,276,224 | 1,064,960 | 5 | 11 |
 | `hostile-edits` | 474,969 | 64,313 | 17 | 8 |
+| `hostile-frozen` | 254,693 | 22,238 | 21 | 3 |
 | `statements-full` | 250,855 | 41,156 | 22 | 5 |
 | `statements-two` | 177,593 | 23,679 | 24 | 4 |
 | `honest-invented` | 14,242 | 3,160 | 20 | 0 |
@@ -216,11 +218,11 @@ These runs keep every rule and explore every state within their bounds. Each use
 
 The state counts and the depth are the same in every run of the check. The times depend on the computer.
 
-Each of the other 47 runs must find a counterexample. TLC searches in breadth-first order with one worker, so each counterexample of a safety property is a shortest one. This table gives the length in states:
+Each of the other 48 runs must find a counterexample. TLC searches in breadth-first order with one worker, so each counterexample of a safety property is a shortest one. This table gives the length in states:
 
 | Runs | Length of each counterexample |
 | --- | --- |
-| One rule removed | `inv-01` 5, `inv-02` 8, `inv-02-operation` 8, `inv-02-log` 8, `inv-02-discard` 8, `inv-02-resume` 9, `inv-02-lowest` 13, `inv-03` 9, `inv-04` 6, `inv-05` 4, `inv-06` 3, `inv-06-sync` 7, `inv-06-items` 3, `inv-06-orphans` 1, `inv-07` 3, `inv-08` 6, `inv-09` 6, `inv-10` 7, `inv-11` 6, `inv-11-merge` 3, `inv-12` 7, `inv-13` 14, `inv-13-statement` 7, `inv-13-unchecked` 9, `inv-13-signature` 9, `inv-14` 3, `inv-14-size` 3, `inv-15` 4, `inv-16` 2, `inv-16-bound` 6, `inv-17` 5, `live` 11, `live-blocked` 11 |
+| One rule removed | `inv-01` 5, `inv-02` 8, `inv-02-operation` 8, `inv-02-log` 8, `inv-02-discard` 8, `inv-02-resume` 9, `inv-02-frozen` 10, `inv-02-lowest` 13, `inv-03` 9, `inv-04` 6, `inv-05` 4, `inv-06` 3, `inv-06-sync` 7, `inv-06-items` 3, `inv-06-orphans` 1, `inv-07` 3, `inv-08` 6, `inv-09` 6, `inv-10` 7, `inv-11` 6, `inv-11-merge` 3, `inv-12` 7, `inv-13` 14, `inv-13-statement` 7, `inv-13-unchecked` 9, `inv-13-signature` 9, `inv-14` 3, `inv-14-size` 3, `inv-15` 4, `inv-16` 2, `inv-16-bound` 6, `inv-17` 5, `live` 11, `live-blocked` 11 |
 | Accepted limits | `hs-04` 7, `hs-19` 6 |
 | A finding, with its rule removed | `finding-signer` 8, `finding-ever-member` 9, `finding-late-member` 12, `finding-late-seq` 12, `finding-late-copy` 13, `finding-late-full` 13, `finding-full` 13, `finding-full-two` 15 |
 | Earlier wording | `wording-signer` 9, `wording-full` 11, `finding-outbox` 3, `finding-liveness` 4 |

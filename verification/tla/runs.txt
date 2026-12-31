@@ -14,6 +14,7 @@ statements-late      StatementsLateMember.cfg   none  pass
 hostile-conflicts    HostileConflicts.cfg       none  pass
 merge-order-deep     MergeOrderDeep.cfg         none  pass
 hostile-edits        HostileEdits.cfg           none  pass
+hostile-frozen       HostileFrozen.cfg          none  pass
 statements-full      StatementsFull.cfg         none  pass
 statements-two       StatementsFullTwo.cfg      none  pass
 honest-invented      HonestInvented.cfg         none  pass
@@ -30,6 +31,7 @@ inv-02-operation  HostileEdits.cfg  freeze-on-bad-operation      ForkDetected
 inv-02-log      HostileEdits.cfg  compare-statements-with-log    ForkDetected
 inv-02-discard  HostileEdits.cfg  use-bad-responses              NoCurrentOnFork
 inv-02-resume   HostileEdits.cfg  evidence-keeps-frozen          ForkDetected
+inv-02-frozen   HostileFrozen.cfg  keep-unapplied-operations      NoCurrentOnFork
 inv-02-lowest   StatementsFullTwo.cfg  keep-lowest-statements    ForkDetected
 inv-03  HostileEdits.cfg      check-prev-hash                ForksNeverJoin
 inv-04  HostileConflicts.cfg  merge-own-from-log             Convergence

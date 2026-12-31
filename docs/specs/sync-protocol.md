@@ -487,9 +487,11 @@ Let `(n, h)` be the verified head when the client sent the request. The client r
 
 A **known device** is one that the client's own verified log has ever added, also if the log revoked it later. Every other device is an **unknown device**. A revoked device can hold the only proof of a fork, because the server may have hidden the revocation from it. The client MUST therefore check the statements of revoked devices like those of members.
 
-A bad response proves nothing against the log, but its signed parts are still evidence. The client MUST NOT use `head` or `has_more` from it. It MUST apply the operations that pass every check, in order, and MUST process the `head_statements`. A valid operation stays valid whatever the server claims around it. The client then tries again with backoff. Without this rule, a server could show an operation of another branch, and the client would forget it.
+Rollback, Fork, and Invalid log take priority over Bad response. A bad response proves nothing against the log, but its signed parts are still evidence. The client MUST NOT use `head` or `has_more` from it. It MUST apply the operations that pass every check, in order, and MUST process the `head_statements`. A valid operation stays valid whatever the server claims around it. The client then tries again with backoff. Without this rule, a server could show an operation of another branch, and the client would forget it.
 
-The client MUST keep the evidence: the conflicting operations, statements, and heads.
+The client MUST keep the evidence: the conflicting operations, statements, and heads. It MUST also keep the `seq` and `operation_hash` of every valid operation that it received but did not apply, because the same reply froze it or because it was already frozen. Such an operation conflicts with nothing yet, but it can be the only proof of a later fork. Only a member can sign one, so the server cannot invent them. An operation that directly follows the client's own head and breaks log validity is in no valid log. It proves nothing about another branch, and it MUST NOT block a Resume.
+
+A frozen client MUST process the `head_statements` that it receives by the same rules as any other client.
 
 ### Statements that the client cannot check yet
 
@@ -517,7 +519,7 @@ A statement and its signature take 162 bytes. The limits are therefore 10,368 by
 | --- | --- | --- |
 | Current | All checks pass | Normal sync |
 | Incomplete | Withheld operations or statements, an unknown signer, repeated bad responses, or a missing vault key | Keep syncing. Show a warning that names the device whose changes are missing. For an unknown signer, say that the server sent a statement by a device that is not in this vault, and offer the [direct comparison](#what-clients-cannot-detect). |
-| Frozen | Rollback, fork, or invalid log | Stop applying and appending for this vault. Show an error that stays visible. Fetch only to test the ways to continue below. |
+| Frozen | Rollback, fork, or invalid log | Stop applying and appending for this vault. Show an error that stays visible. Fetch only to test the ways to continue below, and keep the [evidence](#checks-on-every-response) in each reply. |
 
 In the frozen state, the client MUST keep the last good state and MUST let the user read and edit locally. New edits go to the outbox. The client MUST NOT leave this state by itself, and the state MUST survive a restart.
 
@@ -926,6 +928,7 @@ A scripted server attacks the real client. Each scenario states the status that 
 | HS-28 | Delivers a statement by an unknown device with a wrong signature, the same statement with the right one, and then the `device_add` and a fork | As HS-24 |
 | HS-29 | Delivers a valid operation of another branch in a reply that claims a longer log, and then the client's own branch | The client applies the operation. Frozen, fork, at the other operation. |
 | HS-30 | Shows a fork, and then claims an old head that is an ancestor of the client's log | Frozen, fork. The app does not offer to restore the server's log. |
+| HS-31 | Claims an old head in a reply that also holds a valid new operation, or sends that operation to a frozen client. After the user resumes, it shows another operation at that `seq`. | Frozen, rollback. Incomplete after the resume. Frozen, fork, at the other operation. |
 
 ### Client suite
 
