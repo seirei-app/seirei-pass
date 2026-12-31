@@ -875,6 +875,8 @@ On 2026-12-31, on Linux x86_64, we also ran the vectors in [`ed25519-verify.json
 
 With either provider, the app MUST reject `R = 01 00...00` itself. It MUST also check that the key is canonical, is in the prime-order subgroup, and is not the identity. Since 0.0.29, `std.crypto.ed25519_public_key_valid` exposes that key check alone.
 
+The vault core does both in [`vault/crypto.blood`](../../vault/crypto.blood). `ed25519_key_valid` is the key check, for a key that enters the log. `ed25519_verify` runs the complete rule, whatever the provider checks. The tests also run it with a provider that accepts every signature, so that they fail if one of our own checks is missing.
+
 JavaScript runtimes disagree too. With the identity as the key, `R` as the identity, and `S = 0`, WebCrypto in Node.js 26.8.1 rejects the canonical key encoding, and Deno 2.7.14 and Bun 1.4.2 accept it. Bun also accepts the two other encodings from the table.
 
 ## Key changes

@@ -248,7 +248,7 @@ The app listens on a socket that only its user can open. For each connection, it
 | --- | --- |
 | Socket for one user, and the peer's user ID | [`std.sys.Unix`](https://github.com/anomalyco/blood/blob/v0.0.29/std/sys/unix.blood) has `listen_with_mode` and `peer`, on Linux and macOS. On Windows every call fails, so Windows needs another way. |
 | Parse a host, and convert an international name | [`std.url`](https://github.com/anomalyco/blood/tree/v0.0.29/std/url) |
-| AES-256-GCM and Ed25519 | [`crypto.awslc`](https://github.com/anomalyco/blood/blob/v0.0.29/pkg/crypto/awslc/README.md). X25519 and HKDF are in our own [`crypto/`](../../crypto/README.md). The app reaches all of them through the vault core's [`Crypto`](../../vault/crypto.blood) interface, which needs [three more operations](#vault-core). |
+| AES-256-GCM and Ed25519 | [`crypto.awslc`](https://github.com/anomalyco/blood/blob/v0.0.29/pkg/crypto/awslc/README.md). X25519 and HKDF are in our own [`crypto/`](../../crypto/README.md). The app reaches all of them through the vault core's [`Crypto`](../../vault/crypto.blood) interface, which has every operation that [pairing](#pairing) and sessions need. |
 | Public Suffix List | Not found. The app needs its own copy and matcher. |
 | Code signature of another process | Not found |
 
@@ -943,7 +943,7 @@ This page changes no other specification. The changes below are needed before an
 
 The code in [`vault/`](../../vault/README.md) follows the format, so the changes above also change it. It needs these parts in addition:
 
-- **XC-1.** The [`Crypto`](../../vault/crypto.blood) interface has public keys and AES-256-GCM, but no Ed25519 signature, no Ed25519 check, and no X25519 agreement. Add all three. The providers have them.
+- **XC-1.** Done in [issue #49](https://github.com/seirei-app/seirei-pass/issues/49). The [`Crypto`](../../vault/crypto.blood) interface signs with Ed25519, checks a key and a signature by the [verification rule](sync-protocol.md#ed25519-verification-rule), and computes X25519 shared secrets.
 - **XC-2.** `Account` needs functions to add, list, use, and remove a pairing. The signing seed SHOULD stay inside: the app passes the bytes to sign and gets the signature.
 - **XC-3.** The [index](#index-of-websites) needs no new function. `items` and `with_item` are enough, also for the titles that the search needs.
 - **XC-4.** Add a function that generates a password from `std.sys.Random`, with every allowed character equally likely. The result MUST be in a type that is wiped.

@@ -28,8 +28,8 @@ The sync protocol adds its own groups here in the same format, including the edg
 Seirei Pass does not use GitHub Actions. All checks run locally with [`scripts/check`](../../../scripts/check), as the [design principles](../../design-principles.md#where-merge-checks-run) describe. That script runs these vectors:
 
 - The files of the sync protocol, against the [sync server](../../../server/README.md#checks).
-- The files of the vault format, against the [vault core](../../../vault/README.md#tests). The server never receives anything that they cover.
-- The [Wycheproof](https://github.com/C2SP/wycheproof) vectors, against the primitives in [`crypto/`](../../../crypto/README.md#tests) and AES-256-GCM in `crypto.awslc`.
+- The files of the vault format and `ed25519-verify`, against the [vault core](../../../vault/README.md#tests). The server never receives anything that the files of the vault format cover.
+- The [Wycheproof](https://github.com/C2SP/wycheproof) vectors, against the primitives in [`crypto/`](../../../crypto/README.md#tests), AES-256-GCM in `crypto.awslc`, and Ed25519 and X25519 in the vault core's `Crypto` interface.
 
 An implementation MUST add its own run of the files that apply to it. Both runs know the names of all files, and an unknown file is a failure in each.
 
@@ -185,7 +185,7 @@ Every key, ID, salt, and seed in a vector is the start of this hash:
 SHA-256("seirei-pass test vector" || 0x00 || case id || 0x00 || field name)
 ```
 
-In `ed25519-verify`, the fields are `seed` for the signing key, `nonce` for the scalar of `R` (little-endian, modulo `L`), and `message`. A case that needs a special `k` appends a 4-byte counter to the message. `ed-02-4` also uses `other seed`.
+In `ed25519-verify`, the fields are `seed` for the signing key, `nonce` for the scalar of `R` (little-endian, modulo `L`), and `message`. A case that needs a special `k` appends a 4-byte counter to the message. `ed-02-4` also uses `other seed`. RFC 8032 derives the scalar of `R` in another way, so signing the message of `ed-01-6` or `ed-01-7` with its seed gives another valid signature. A test of signing can use the exact bytes of `ed-01-1` to `ed-01-5`, whose seeds are in RFC 8032.
 
 In `operation-header` and `head-statement`, the field names are those of the structure. Only the fields that hold bytes come from the hash.
 
@@ -325,6 +325,6 @@ The Emergency Kit is a PDF, so its bytes are not part of a vector. A test MUST d
 
 The Wycheproof run covers AES-256-GCM, HMAC, HKDF, X25519, and Ed25519, from whichever library the app takes each one. Where Wycheproof accepts an Ed25519 signature that our rule rejects, our rule wins, and the test names the case. The Argon2id vector in RFC 9106 uses a secret value and associated data, which the `crypto.Crypto` service in BLOOD does not accept. [`vault/argon2_rfc`](../../../vault/argon2_rfc/package.blood) therefore runs it directly against the C library that `crypto.awslc` links, and the `kdf` group covers the service.
 
-Wycheproof does not run HMAC and Ed25519 yet. Nothing in the vault core calls HMAC directly or checks a signature.
+Wycheproof does not run HMAC yet, because nothing in the vault core calls HMAC directly.
 
 These checks do not show that the construction is secure. Question S4 of the [project goals](../../project-goals.md#security) covers that review.
