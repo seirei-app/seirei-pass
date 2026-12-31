@@ -2,7 +2,7 @@
 
 This directory holds a TLA+ model of the [sync protocol](../../docs/specs/sync-protocol.md) and the runs that check it with TLC. TLC visits every state that the model can reach within its [bounds](#bounds).
 
-The model covers the design. No code exists yet, and the model says nothing about code that differs from it.
+The model covers the design, not the code in this repository. It says nothing about code that differs from it.
 
 - [Run the check](#run-the-check)
 - [Files](#files)
@@ -84,7 +84,7 @@ The [specification](../../docs/specs/sync-protocol.md#invariants-for-the-tla-mod
 | Invariant | Property | Checked with | Removed rule, and run |
 | --- | --- | --- | --- |
 | INV-1, no accepted rollback | `NoAcceptedRollback` | Both servers | `accept-only-extensions`, `inv-01` |
-| INV-2, fork detected | `ForkDetected`, narrower than the text, see [below](#spec-sentences-that-do-not-hold-as-written) | Hostile | `keep-statements-above-head`, `inv-02` |
+| INV-2, fork detected | `ForkDetected`, narrower than the text, see [below](#spec-sentences-that-do-not-hold-as-written) | Hostile | `keep-statements-above-head`, `inv-02`. `freeze-on-bad-operation`, `inv-02-operation`. `compare-statements-with-log`, `inv-02-log`. |
 | INV-3, forks never join | `ForksNeverJoin` | Both servers | `check-prev-hash`, `inv-03` |
 | INV-4, convergence | `Convergence` | Both servers | `merge-own-from-log`, `inv-04` |
 | INV-5, order independence | `OrderIndependence` | `MergeOrder` | `replace-only-parents`, `inv-05` |
@@ -96,11 +96,13 @@ The [specification](../../docs/specs/sync-protocol.md#invariants-for-the-tla-mod
 | INV-11, no doubled change | `NoDoubledChange` | `MergeOrder`, both servers | `drop-logged-changes`, `inv-11`. `skip-known-changes`, `inv-11-merge`. |
 | INV-12, one winner | `OneWinner` | Honest | `compare-and-swap`, `inv-12` |
 | INV-13, no false alarm | `NoFalseAlarm` | Honest | `discard-late-replies`, `inv-13` |
-| INV-14, outbox safety | `OutboxSafety`, wider than the text, see [below](#spec-sentences-that-do-not-hold-as-written) | Both servers | `store-before-use`, `inv-14` |
+| INV-14, outbox safety | `OutboxSafety`, wider than the text, see [below](#spec-sentences-that-do-not-hold-as-written) | Both servers | `store-before-use`, `inv-14`. `replace-only-oversized`, `inv-14-size`. |
 | INV-15, no unannounced device change | `NoUnannouncedDeviceChange` | Both servers | `notice-in-same-write`, `inv-15` |
 | INV-16, approved changes only | `ApprovedChangesOnly` | Both servers | `require-approval`, `inv-16`. `approval-covers-one-change`, `inv-16-bound`. |
 | INV-17, recovery starts apart | `RecoveryStartsApart` | Hostile | `restore-starts-new-log`, `inv-17` |
-| Liveness | `EventuallySynced`, see [below](#spec-sentences-that-do-not-hold-as-written) | Honest | `sign-again`, `live` |
+| Liveness | `EventuallySynced`, see [below](#spec-sentences-that-do-not-hold-as-written) | Honest | `sign-again`, `live`. `send-past-oversized`, `live-blocked`. |
+
+INV-2 and INV-14 need to know what a device received and what its user saved. The actions of the server and of the user record this in the fields `heard`, `ignored`, and `saved`. No client rule reads or writes them, so a wrong client cannot hide its mistake.
 
 `ClockMovesForward` checks the hybrid logical clock for every pair of small clock values.
 
@@ -118,23 +120,24 @@ Bounds on edits and approvals end the new work. The runs use no symmetry and no 
 
 ## Spec sentences that do not hold as written
 
-TLC found four sentences that are too strong. No rule is removed in these runs. The specification is unchanged, and each `finding-*` run must keep failing until it changes.
+Three sentences are too strong, for the six reasons in this table. No rule is removed in these runs. The specification is unchanged, and each `finding-*` run must keep failing until it changes.
 
 | Sentence | Why it fails | Run |
 | --- | --- | --- |
 | INV-2, fork detected | The client checks statements "from a member". It ignores a statement about another branch if its own log revoked the signer. | `finding-signer` |
 | INV-2, fork detected | If the client also checks revoked signers, a signer that joined on the other branch is still unknown to it. | `finding-ever-member` |
+| INV-2, fork detected | A client ignores a statement whose signer is not in its log yet. The signer can become a member before the client reaches the fork. | `finding-late-member` |
 | INV-2, fork detected | A client whose space for statements is full drops new ones. The dropped one can be the only evidence. | `finding-full` |
 | INV-14, outbox safety | The [merge rules](../../docs/specs/sync-protocol.md#merge-rules) remove a version that is too large to send when the user edits the item again. | `finding-outbox` |
 | Liveness | A version that is too large to send stays in the outbox. | `finding-liveness` |
 
 The main runs check the strongest form that we found to hold:
 
-- `ForkDetected` covers operations, and statements that the specification tells the client to check and that the client had room to keep.
+- `ForkDetected` covers every operation. It covers a statement if the signer was a member in the log of the receiver when the statement arrived, and if the client had room to keep it.
 - `OutboxSafety` counts a version that was too large as kept when a later version of the same user took its place.
 - `EventuallySynced` lets an outbox hold only versions that are too large.
 
-`statements-ever` checks a possible repair, in which a client also checks statements from devices that its log revoked.
+`statements-ever` checks a possible repair for `finding-signer`, in which a client also checks statements from devices that its log revoked. The model has no repair for the other two gaps in the statement check.
 
 ## Bounds
 
@@ -180,7 +183,38 @@ No run uses every bound at once. Each config combines the few that matter for it
 
 ## Results
 
-RESULTS
+All 51 runs gave the expected result on 30 December 2026, on a MacBook with an Apple M4 Max (14 cores), OpenJDK 21.0.13.1, and TLA+ tools 1.7.4. The complete check took 63 seconds.
+
+These runs keep every rule and explore every state within their bounds. Each used 4 workers, next to at most two others.
+
+| Run | States generated | Distinct states | Depth | Seconds |
+| --- | ---: | ---: | ---: | ---: |
+| `statements-ever` | 1,362,373 | 141,702 | 22 | 27 |
+| `hostile-thief` | 935,507 | 144,948 | 23 | 19 |
+| `liveness-edits` | 109,169 | 20,244 | 26 | 17 |
+| `honest` | 635,846 | 102,294 | 31 | 15 |
+| `recovery` | 883,535 | 147,190 | 28 | 17 |
+| `hostile-conflicts` | 697,485 | 130,814 | 19 | 10 |
+| `merge-order-deep` | 4,276,224 | 1,064,960 | 5 | 9 |
+| `hostile-approvals` | 506,871 | 51,841 | 19 | 7 |
+| `hostile-edits` | 474,969 | 64,313 | 17 | 6 |
+| `hostile-key-copy` | 498,788 | 60,114 | 19 | 7 |
+| `statements-full` | 205,077 | 38,196 | 22 | 3 |
+| `liveness` | 21,509 | 3,902 | 21 | 3 |
+| `liveness-blocked` | 14,467 | 3,982 | 22 | 1 |
+| `merge-order` | 802,816 | 262,144 | 4 | 2 |
+| `honest-rotation` | 92,129 | 17,099 | 26 | 2 |
+| `honest-thief` | 40,714 | 8,745 | 26 | 1 |
+
+The state counts and the depth are the same in every run of the check. The times depend on the computer.
+
+Each of the other 35 runs must find a counterexample. TLC searches in breadth-first order with one worker, so each counterexample of a safety property is a shortest one. This table gives the length in states:
+
+| Runs | Length of each counterexample |
+| --- | --- |
+| One rule removed | `inv-01` 5, `inv-02` 8, `inv-02-operation` 8, `inv-02-log` 8, `inv-03` 9, `inv-04` 6, `inv-05` 4, `inv-06` 3, `inv-06-sync` 7, `inv-06-items` 3, `inv-06-orphans` 1, `inv-07` 3, `inv-08` 6, `inv-09` 6, `inv-10` 7, `inv-11` 6, `inv-11-merge` 3, `inv-12` 7, `inv-13` 14, `inv-14` 3, `inv-14-size` 3, `inv-15` 4, `inv-16` 2, `inv-16-bound` 6, `inv-17` 5, `live` 11, `live-blocked` 11 |
+| Accepted limits | `hs-04` 7, `hs-19` 6 |
+| Findings | `finding-signer` 8, `finding-ever-member` 9, `finding-late-member` 13, `finding-full` 11, `finding-outbox` 3, `finding-liveness` 4 |
 
 ## Change the model
 

@@ -138,6 +138,10 @@ summary_of() {
   ' "$1"
 }
 
+for name in "$@"; do
+  awk -v name="$name" '$1 == name { found = 1 } END { exit !found }' "$model/runs.txt" ||
+    fail "runs.txt has no run named $name."
+done
 find_java
 fetch_jar
 echo "TLA+ tools $tla_version, SHA-256 verified. $("$java" -version 2>&1 | head -n 1)"
@@ -165,7 +169,7 @@ wait_for_slots() {
   done
 }
 
-while read -r name config broken expected extra; do
+while read -r name config broken expected extra || [ -n "$name" ]; do
   case $name in '' | '#'*) continue ;; esac
   [ -n "$expected" ] && [ -z "$extra" ] || fail "runs.txt has a malformed line: $name"
   if [ "$#" -gt 0 ]; then

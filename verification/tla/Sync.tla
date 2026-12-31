@@ -61,9 +61,7 @@ IsPrefix(s, t) == Len(s) <= Len(t) /\ \A i \in 1..Len(s) : s[i] = t[i]
 NoOp == [seq |-> 0]
 NoId == <<0, 0>>
 
-\* `over` is a ghost: the oversized versions whose place this version took.
-NoVersion == [id |-> NoId, item |-> 0, stamp |-> <<0, 0>>, parents |-> {},
-              body |-> "none", over |-> {}]
+NoVersion == [id |-> NoId, item |-> 0, stamp |-> <<0, 0>>, parents |-> {}, body |-> "none"]
 BaseVersion == [NoVersion EXCEPT !.id = <<0, 1>>, !.item = 1, !.body = "content"]
 
 FirstVault == 0
@@ -141,9 +139,11 @@ NewDevice ==
    notices |-> {},          \* Device changes for which it stored a notice
    approval |-> NoApproval, \* Volatile
    replies |-> {},          \* Volatile: heads of the replies that it still accepts
-   edits |-> 0,             \* Ghost: number of changes that its user saved
-   heard |-> {},            \* Ghost: checked commitments that its log does not contain
-   ignored |-> {}]          \* Ghost: commitments that it received but did not check
+   \* The ghosts below record what happened to the device.  The actions of the user
+   \* and of the server write them, and no client rule reads them.
+   saved |-> {},            \* Each saved change: its id, its body, and what the user edited
+   heard |-> {},            \* Commitments that it received and had to check
+   ignored |-> {}]          \* Statements that the specification lets it ignore, with the signer
 
 IsLive(d) == dev[d].life = "live"
 IsSyncing(d) == IsLive(d) /\ dev[d].status = "ok" /\ d \in MembersSeen(dev[d].log)
@@ -180,8 +180,6 @@ Extended(d, s, o) ==
         !.log = l,
         !.view = IF IsReadable(o) THEN MergeVersion(@, o.change) ELSE @,
         !.kept = {k \in @ : k.op # o},
-        !.heard = @ \ {o},
-        !.ignored = @ \ {o},
         !.outbox = IF Rule("drop-logged-changes")
                    THEN SelectSeq(@, LAMBDA c : c.version.id # o.change.id)
                    ELSE @,
@@ -197,7 +195,6 @@ Extended(d, s, o) ==
 Frozen(s, evidence) ==
   [s EXCEPT !.status = "frozen",
             !.kept = @ \union {[from |-> 0, op |-> o] : o \in evidence},
-            !.heard = @ \union evidence,
             !.replies = {}]
 
 \* The client can compare two commitments only when they have the same seq.
@@ -213,32 +210,32 @@ Received(d, s, o) ==
                      THEN {} ELSE {o, o.prev} \ {NoOp}
   IN IF linked /\ valid /\ ~ContradictsKept(s, o)
      THEN Extended(d, s, o)
-     ELSE Frozen(s, commitments \ Range(s.log))
+     ELSE IF Rule("freeze-on-bad-operation") THEN Frozen(s, commitments \ Range(s.log)) ELSE s
 
 ----------------------------------------------------------------------------
 (* The user and the local device.  All of this works without a server. *)
 
-SavedIds(d) == {<<d, n>> : n \in 1..dev[d].edits}
-SavedChanges == UNION {SavedIds(d) : d \in Devices}
+SavedChanges == UNION {dev[d].saved : d \in Devices}
 
 \* The user of d edits item 1.  `parents` is one version that the user sees, or
 \* all of them, which resolves a conflict.  An unsent version that is too large
 \* leaves the outbox, and the new version takes over its parents.
 Edit(d, body, parents) ==
   LET s == dev[d]
-      large == {v \in Range(OutboxVersions(s)) : v.body = "oversized" /\ v.id \in parents}
+      id == <<d, Cardinality(s.saved) + 1>>
+      large == {v \in Range(OutboxVersions(s)) : v.id \in parents /\
+                 (Rule("replace-only-oversized") => v.body = "oversized")}
       version ==
-        [id |-> <<d, s.edits + 1>>, item |-> 1, body |-> body,
+        [id |-> id, item |-> 1, body |-> body,
          stamp |-> Tick(Clock(s), 0, 0, MaxEdits + 1),
          parents |-> (parents \ {v.id : v \in large})
-                       \union UNION {v.parents : v \in large},
-         over |-> {v.id : v \in large} \union UNION {v.over : v \in large}]
+                       \union UNION {v.parents : v \in large}]
       \* With this rule removed, the client encrypts a change once, when it saves it.
       entry == [version |-> version,
                 enc |-> IF Rule("encrypt-again") THEN 0 ELSE Epoch(s.log)]
   IN /\ IsLive(d) /\ Cardinality(SavedChanges) < MaxEdits
      /\ Set(d, [s EXCEPT
-          !.edits = @ + 1,
+          !.saved = @ \union {[id |-> id, body |-> body, edited |-> parents]},
           !.outbox = Append(SelectSeq(@, LAMBDA c : c.version \notin large), entry),
           !.view = IF Rule("merge-own-from-log") THEN @ ELSE MergeVersion(@, version)])
      /\ UNCHANGED <<sent, server, commits, granted, backup>>
@@ -253,7 +250,9 @@ EditSome(d) ==
 \* log and the outbox alone and becomes stale when the log grows.
 SendChange(d) ==
   LET s == dev[d]
-      ready == SelectSeq(s.outbox, LAMBDA c : c.version.body # "oversized")
+      fits == SelectSeq(s.outbox, LAMBDA c : c.version.body # "oversized")
+      ready == IF Rule("send-past-oversized") \/ fits = <<>> \/ fits[1] = s.outbox[1]
+               THEN fits ELSE <<>>
       o == [NextOp(s.log, "data", d, {}) EXCEPT
               !.change = Head(ready).version,
               !.enc = IF Rule("encrypt-again") THEN Epoch(s.log) ELSE Head(ready).enc]
@@ -364,7 +363,7 @@ Join(x, a) ==
 Lose(d) ==
   /\ IsLive(d)
   /\ Cardinality({e \in Devices \ Stolen : dev[e].life = "lost"}) < MaxLost
-  /\ Set(d, [NewDevice EXCEPT !.life = "lost", !.log = dev[d].log, !.edits = dev[d].edits])
+  /\ Set(d, [NewDevice EXCEPT !.life = "lost", !.log = dev[d].log, !.saved = dev[d].saved])
   /\ UNCHANGED <<sent, server, commits, granted, backup>>
 
 \* The app writes one backup file, at any time.  VF-8 keeps the sync state out
@@ -413,10 +412,24 @@ ForgeSome ==
 ----------------------------------------------------------------------------
 (* The hostile server *)
 
-\* The next page of a reply starts with operation o.
+\* The state of d after it received commitments and its client moved to state s.
+\* The server records them here, so a wrong client cannot hide what it received.
+\* A commitment that the log contains needs no record.
+SetAfterReceiving(d, s, checked, ignored) ==
+  LET logged == Range(s.log)
+  IN Set(d, [s EXCEPT
+       !.heard = (dev[d].heard \union checked) \ logged,
+       !.ignored = IF RecordIgnored
+                   THEN {i \in dev[d].ignored \union ignored : i.op \notin logged} ELSE {}])
+
+\* The next page of a reply starts with operation o.  An operation commits to its
+\* own hash and to its prev_hash.  INV-2 is about one log, so an operation of
+\* another vault says nothing about it.
 DeliverOperation(d, o) ==
   /\ Server = "hostile" /\ IsSyncing(d)
-  /\ Set(d, Received(d, dev[d], o))
+  /\ SetAfterReceiving(d, Received(d, dev[d], o),
+                       IF o.vault = Last(dev[d].log).vault THEN {o, o.prev} \ {NoOp} ELSE {},
+                       {})
   /\ UNCHANGED <<sent, server, commits, granted, backup>>
 
 \* The server claims a head with a lower seq than the verified head.
@@ -435,21 +448,28 @@ Statements(e) ==
 \* Who signed a kept statement matters only when the limit can be reached.
 Signer(e) == IF StatementCap < 64 THEN e ELSE 0
 
+\* The client's own check of a statement by e for the head o.
+ReceivedStatement(s, e, o) ==
+  LET signers == IF StatementSigners = "member" THEN MembersSeen(s.log) ELSE Added(s.log)
+      full == Cardinality({k \in s.kept : k.from = Signer(e)}) >= StatementCap
+  IN IF e \notin signers THEN s
+     ELSE IF o.seq <= Len(s.log)
+     THEN IF Rule("compare-statements-with-log") THEN Frozen(s, {o}) ELSE s
+     ELSE IF full \/ ~Rule("keep-statements-above-head") THEN s
+     ELSE [s EXCEPT !.kept = @ \union {[from |-> Signer(e), op |-> o]}]
+
+\* `inScope` says whether the specification tells the client to check the
+\* statement, and whether the client has room for it.  It counts every commitment
+\* above the head, so it never claims room that the client does not have.
 DeliverStatement(d, e, o) ==
   LET s == dev[d]
-      checked == e \in (IF StatementSigners = "member"
-                        THEN MembersSeen(s.log) ELSE Added(s.log))
-      above == o.seq > Len(s.log)
-      full == Cardinality({k \in s.kept : k.from = Signer(e)}) >= StatementCap
+      above == {p \in s.heard : p.seq > Len(s.log)}
+      inScope == /\ e \in (IF StatementSigners = "member" THEN Members(s.log) ELSE Added(s.log))
+                 /\ o.seq <= Len(s.log) \/ o \in above \/ Cardinality(above) < StatementCap
   IN /\ Server = "hostile" /\ IsSyncing(d)
      /\ o.vault = Last(s.log).vault /\ o \notin Range(s.log)
-     /\ Set(d, IF checked /\ ~above THEN Frozen(s, {o})
-               ELSE IF checked /\ ~full
-               THEN [s EXCEPT
-                       !.heard = @ \union {o},
-                       !.kept = IF Rule("keep-statements-above-head")
-                                THEN @ \union {[from |-> Signer(e), op |-> o]} ELSE @]
-               ELSE [s EXCEPT !.ignored = IF RecordIgnored THEN @ \union {o} ELSE @])
+     /\ SetAfterReceiving(d, ReceivedStatement(s, e, o),
+                          IF inScope THEN {o} ELSE {}, IF inScope THEN {} ELSE {[from |-> e, op |-> o]})
      /\ UNCHANGED <<sent, server, commits, granted, backup>>
 
 \* The user lets a frozen client continue.  A new fetch extends its log, and
@@ -594,7 +614,6 @@ TypeOK ==
           /\ s.approval = NoApproval \/ s.approval \in granted
           /\ s.notices \subseteq Range(s.log)
           /\ Rule("discard-late-replies") => Cardinality(s.replies) <= 1
-          /\ KeptOps(s) \subseteq s.heard
 
 \* INV-1
 NoAcceptedRollback ==
@@ -606,6 +625,7 @@ MissedFork(d, e, o) ==
   LET l == dev[d].log
       m == dev[e].log
   IN /\ dev[d].status # "frozen"
+     /\ o.vault = l[1].vault
      /\ o.seq <= Len(l) /\ l[o.seq] # o
      /\ o.seq <= Len(m) /\ m[o.seq] = o
 
@@ -618,7 +638,13 @@ ForkDetected ==
 \* INV-2 as the specification states it, for everything that a device receives.
 ForkDetectedLiteral ==
   \A d \in LiveDevices, e \in JoinedDevices :
-    \A o \in dev[d].heard \union dev[d].ignored : ~MissedFork(d, e, o)
+    \A o \in dev[d].heard \union {i.op : i \in dev[d].ignored} : ~MissedFork(d, e, o)
+
+\* The part of it that fails when a client ignores a statement whose signer
+\* becomes a member of its own log later.
+ForkDetectedForLateMember ==
+  \A d \in LiveDevices : \A i \in dev[d].ignored :
+    i.from \in Members(dev[d].log) => ~MissedFork(d, i.from, i.op)
 
 \* INV-3.  o.prev commits to the log that the author had verified when it signed
 \* o.  Logs only grow, so if the logs of the author and of d had diverged by
@@ -687,20 +713,18 @@ OneWinner ==
 \* INV-13, for an honest server
 NoFalseAlarm == \A d \in Devices : dev[d].status # "frozen"
 
-LoggedIds(s) == {o.change.id : o \in Range(s.log)}
-OutboxIds(s) == {v.id : v \in Range(OutboxVersions(s))}
+StoredIds(s) == {v.id : v \in Range(OutboxVersions(s))} \union {o.change.id : o \in Range(s.log)}
 
-\* INV-14, also for a revoked device.  A version that was too large to send
-\* counts as kept when a later version of the same user took its place.
+\* INV-14, also for a revoked device.  A version that was too large to send may
+\* leave the outbox when the same user edits exactly that version again.
 OutboxSafety ==
-  \A d \in LiveDevices :
-    LET s == dev[d]
-        own == Range(OutboxVersions(s)) \union {o.change : o \in Range(s.log)}
-    IN SavedIds(d) \subseteq {v.id : v \in own} \union UNION {v.over : v \in own}
+  \A d \in LiveDevices : \A c \in dev[d].saved :
+    \/ c.id \in StoredIds(dev[d])
+    \/ c.body = "oversized" /\ \E later \in dev[d].saved : c.id \in later.edited
 
 \* INV-14 as the specification states it.
 OutboxSafetyLiteral ==
-  \A d \in LiveDevices : SavedIds(d) \subseteq OutboxIds(dev[d]) \union LoggedIds(dev[d])
+  \A d \in LiveDevices : \A c \in dev[d].saved : c.id \in StoredIds(dev[d])
 
 \* INV-15
 NoUnannouncedDeviceChange ==

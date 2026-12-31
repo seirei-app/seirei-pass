@@ -13,6 +13,7 @@ hostile-edits        HostileEdits.cfg          none  pass
 hostile-key-copy     HostileKeyCopy.cfg        none  pass
 statements-full      StatementsFull.cfg        none  pass
 liveness             Liveness.cfg              none  pass
+liveness-blocked     LivenessBlocked.cfg       none  pass
 merge-order          MergeOrder.cfg            none  pass
 honest-rotation      HonestRotation.cfg        none  pass
 honest-thief         HonestThief.cfg           none  pass
@@ -20,6 +21,8 @@ honest-thief         HonestThief.cfg           none  pass
 # One rule is off, and the invariant that needs it fails.
 inv-01  HostileEdits.cfg      accept-only-extensions         NoAcceptedRollback
 inv-02  HostileEdits.cfg      keep-statements-above-head     ForkDetected
+inv-02-operation  HostileEdits.cfg  freeze-on-bad-operation      ForkDetected
+inv-02-log      HostileEdits.cfg  compare-statements-with-log    ForkDetected
 inv-03  HostileEdits.cfg      check-prev-hash                ForksNeverJoin
 inv-04  HostileConflicts.cfg  merge-own-from-log             Convergence
 inv-05  MergeOrder.cfg        replace-only-parents           OrderIndependence
@@ -36,11 +39,13 @@ inv-11-merge    MergeOrder.cfg    skip-known-changes             NoDoubledChange
 inv-12  Honest.cfg            compare-and-swap               OneWinner
 inv-13  Honest.cfg            discard-late-replies           NoFalseAlarm
 inv-14  HostileEdits.cfg      store-before-use               OutboxSafety
+inv-14-size     HostileEdits.cfg  replace-only-oversized         OutboxSafety
 inv-15  HostileApprovals.cfg  notice-in-same-write           NoUnannouncedDeviceChange
 inv-16  HostileApprovals.cfg  require-approval               ApprovedChangesOnly
 inv-16-bound    HostileApprovals.cfg  approval-covers-one-change  ApprovedChangesOnly
 inv-17  Recovery.cfg          restore-starts-new-log         RecoveryStartsApart
 live    Liveness.cfg          sign-again                     EventuallySynced
+live-blocked    LivenessBlocked.cfg  send-past-oversized         EventuallySynced
 
 # Every rule is on, and a client reaches a state that the specification accepts.
 hs-04   HostileEdits.cfg      none  NoHiddenFork
@@ -49,6 +54,7 @@ hs-19   HostileThief.cfg      none  NoHiddenDeviceChange
 # Every rule is on, and a sentence of the specification is too strong.
 finding-signer       StatementsMember.cfg      none  ForkDetectedLiteral
 finding-ever-member  StatementsEverMember.cfg  none  ForkDetectedLiteral
+finding-late-member  StatementsLateMember.cfg none  ForkDetectedForLateMember
 finding-full         StatementsFull.cfg        none  ForkDetectedLiteral
 finding-outbox       OversizedChange.cfg       none  OutboxSafetyLiteral
 finding-liveness     OversizedChange.cfg       none  EventuallySyncedLiteral
