@@ -14,7 +14,7 @@ Two specifications will define the exact bytes and messages: `docs/specs/vault-f
 
 ## Scope
 
-This model covers one person who uses the desktop app on one or more devices, with or without the sync server, who can give chosen items to [agents](specs/agent-access.md), and who can fill logins with the [Chrome extension](specs/browser-extension.md). Sharing a vault between people, mobile apps, and a web app are not covered. Each of them adds new adversaries, so update this model before you design one.
+This model covers one person who uses the desktop app on one or more devices, with or without the sync server, who can give chosen items to [agents](specs/agent-access.md), and who can fill and save logins with the [browser extension](specs/browser-extension.md) in Chrome and other Chromium browsers. Sharing a vault between people, mobile apps, and a web app are not covered. Each of them adds new adversaries, so update this model before you design one.
 
 ## Assets
 
@@ -33,7 +33,8 @@ This model covers one person who uses the desktop app on one or more devices, wi
 | Agent token | The secret seed of one agent | The attacker can read every item in that agent's scope, in every copy of its bundles that they get. |
 | Agent bundles | Sealed copies of the items in one agent's scope | Nothing readable without that agent's token |
 | Audit logs | The list of what each agent could read, and the agent's own records of what it used | The attacker learns which items an agent used and when, but no secret value. If the attacker changes the logs, the person changes the wrong passwords after a leak. |
-| Extension pairing keys | The two signing keys that a browser profile and the app use to recognize each other | The attacker can ask the unlocked app for logins, one site at a time, until the person removes the pairing. |
+| Extension pairing keys | The two signing keys that a browser profile and the app use to recognize each other | The attacker can ask the unlocked app for logins, one at a time, and for the titles and websites of all items, until the person removes the pairing. They can also ask the app to save false logins, which the person has to confirm. |
+| Extension signing key | The key that signs each upload to the Chrome Web Store. It is on Guilherme's MacBook. | Together with the store account, the attacker can publish an update to everyone who uses the extension. |
 
 Item titles and URLs count as plaintext, not as metadata. A list of the sites that a person uses is sensitive.
 
@@ -67,7 +68,7 @@ flowchart LR
         agent["Agent and its child processes"]
     end
 
-    subgraph browser["Chrome: trusted for the origin of a page"]
+    subgraph browser["Chromium browser: trusted for the origin of a page"]
         ext["Extension worker, menu, and popup"]
         page["Web page and content script"]
     end
@@ -104,8 +105,10 @@ flowchart LR
     server -->|"sealed bundles"| cli
     cli -->|"secrets in scope"| agent
     cli -->|"signed use records"| server
-    core <-->|"one login for one origin, through the native messaging host"| ext
+    core -->|"one login for one site, or titles and websites from a search"| ext
+    ext -->|"a login to save, after a confirmation in the app"| core
     ext -->|"the field values that the person chose"| page
+    page -->|"a username and a password to save, when the person asks"| ext
     blood -.->|"compiles"| app
     dev -.->|"checks"| app
     npm -.->|"runs inside"| server
@@ -121,8 +124,9 @@ The boundaries have these consequences:
 - **App to clipboard.** A secret that crosses this boundary is out of the app's control.
 - **App to agent.** Only items in the agent's scope cross this boundary, sealed to the agent's key. A vault key never does.
 - **`seirei` to agent.** A secret that crosses this boundary is out of the product's control, like one on the clipboard.
-- **App to extension.** Only matches and the login that the person chose cross this boundary. A key of the vault never does. The app believes the browser about the origin of a page, and believes the page about nothing.
-- **Extension to page.** A value that crosses this boundary is out of the product's control. The page can read it at once, before the person submits the form.
+- **App to extension.** Only matches, search results with titles and websites, and the login that the person chose cross this boundary. A key of the vault never does. The app believes the browser about the origin of a page, and believes the page about nothing.
+- **Extension to app.** A login to save can cross this boundary (decided). The app treats it as hostile input, and changes nothing before the person confirms that change in the app.
+- **Extension to page.** A value that crosses this boundary is out of the product's control. The page can read it at once, before the person submits the form. On an `http` page, everyone on the network path can read it too.
 - **App to operating system.** The app cannot defend itself against the system that runs it.
 
 ## Adversaries
@@ -131,7 +135,7 @@ The boundaries have these consequences:
 | --- | --- | --- | --- |
 | A1 | Malicious or compromised sync server or hosting provider | Reads, drops, delays, reorders, replays, and changes anything it stores. Serves an old state. Shows different histories to different devices. Records everything forever. The project's own hosted server counts as A1. | Yes |
 | A2 | Malicious self-host operator | Everything that A1 can do. Often knows the people who use the server, so metadata reveals more. | Yes, treated as A1 |
-| A3 | Network attacker | Reads, blocks, and changes traffic. May hold a certificate that the device trusts. | Yes |
+| A3 | Network attacker | Reads, blocks, and changes traffic. May hold a certificate that the device trusts. Controls the whole content of every `http` page. | Yes, except for a login that the person fills on an `http` page after the warning |
 | A4 | Thief with a locked device | Copies the disk and guesses passwords offline without limit. | Yes |
 | A5 | Person at an unlocked device | Uses the app as its owner would. | Only to shorten the exposure |
 | A6 | Other local users and their processes | Read shared files and shared system state. Cannot read the owner's private files or memory. | Yes |
@@ -141,8 +145,8 @@ The boundaries have these consequences:
 | A10 | Someone with access to the backup folder or the Emergency Kit | Reads, copies, deletes, or replaces backup files. Reads the kit. | Yes, unless they have a backup file, the Secret Key, and the master password |
 | A11 | Holder of a stolen agent token | Reads every bundle of that agent that they can get. Signs false use records. May cooperate with A1 or A9. | Yes, for items outside the scope and for versions written after the revocation |
 | A12 | Malicious or manipulated agent | Everything that A11 can do, with a valid token. May follow instructions from hostile text that it reads. | Only for items outside its scope. What it does with items in scope is [out of reach](#agents). |
-| A13 | Malicious web page, or a malicious script or frame in an honest page | Runs any script in its own origin. Changes, covers, and moves everything in its document. Moves the focus and invites clicks. Cannot read other origins or the extension's own pages. | Yes, except for logins of its own origin that the person chooses to fill |
-| A14 | Compromised extension, through a bad update or a stolen publisher account | Everything that the extension may do on every `https` page, with a valid pairing | Only to limit how much it gets, and how fast |
+| A13 | Malicious web page, or a malicious script or frame in an honest page | Runs any script in its own origin. Changes, covers, and moves everything in its document. Moves the focus and invites clicks. Cannot read other origins or the extension's own pages. | Yes, except for logins of its own site that the person chooses to fill |
+| A14 | Compromised extension, through a bad update or a stolen publisher account | Everything that the extension may do on every `https` and `http` page, with a valid pairing | Only to limit how much it gets, and how fast |
 
 Unaudited cryptography is not an adversary, but it can defeat every defense against one. [Cryptographic implementation risk](#cryptographic-implementation-risk) covers it.
 
@@ -164,8 +168,9 @@ These goals assume that the cryptography is sound and that the device is not com
 - **G11. Agent scope.** An agent, or a thief with its token, cannot read an item outside the agent's scope, even with every file, every message, and the server's help.
 - **G12. Agent revocation.** No version that enters the log after an agent's revocation becomes readable for the agent. A local store and a forked log are exceptions, see T39.
 - **G13. Known exposure.** A person can see which items an agent was allowed to read, without trusting the agent. A forked log can hide a part of it, as in T6, and only the publishing device knows what a local store held.
-- **G14. Origin binding.** A web page never receives a login for another site, and never receives one at all without an action by the person in the extension's or the app's own interface. The origin comes from the browser. A compromised browser or extension (A14) can break this.
-- **G15. No vault in the browser.** The extension never holds the master password, the Secret Key, a key of the vault, or a list of all items, and it writes no login to disk.
+- **G14. Site binding.** A web page never receives a login for another site, and never receives one at all without an action by the person in the extension's or the app's own interface. A site is a registrable domain, so all hosts under it count as one, unless the person set the login to "exact host". On `http`, the page receives a login only after a warning that the person confirms each time. The origin comes from the browser. A compromised browser or extension (A14) can break this.
+- **G15. No vault in the browser.** The extension never holds the master password, the Secret Key, or a key of the vault, and it writes no login, title, or website to disk. It receives a password or a code only for one login that the person picked, saves, or generates. A compromised extension (A14) can collect the titles and websites of all items, see T62.
+- **G16. No silent write.** Nothing from the browser changes the vault before the person confirms that one change in the app's own window. This holds against a compromised extension too.
 
 ## Non-goals
 
@@ -180,8 +185,9 @@ Seirei Pass does not try to provide these properties:
 - **N7.** Recovery of a forgotten master password, or of a vault without a backup file or an enrolled device.
 - **N8.** Control over what an agent does with a secret in its scope, whether the agent is hostile, broken, or the victim of a prompt injection.
 - **N9.** A complete record of what an agent used. Only the agent's own client can write it.
-- **N10.** Protection of a login from the page that the person fills it into, including a script that an attacker put into that page.
+- **N10.** Protection of a login from the page that the person fills it into, including a script that an attacker put into that page. With the default "same site", this includes every host of the site.
 - **N11.** Hiding from a web page that the extension is installed, or that the person has a login for its site.
+- **N12.** Protection of a login from the network after the person confirmed to fill it on an `http` page.
 
 ## Threats, mitigations, and residual risks
 
@@ -239,7 +245,7 @@ The built-in address only saves typing. It adds no trust (decided):
 | T14 | Someone uses an unlocked device. | Auto-lock closes the vault after inactivity and when the system sleeps or locks. Adding or revoking a device requires the master password again (decided). | Until the lock, the attacker sees everything that the owner can see, and what they copy stays exposed. If they also know the master password, they can enroll a device, which keeps access until the person revokes it. |
 | T15 | Another local user reads vault files or leftover data. | Files are readable only by their owner, and they hold only ciphertext. | The operating system enforces this rule. An administrator can bypass it. |
 | T16 | Secrets stay in memory, swap, hibernation files, or crash dumps. | Memory hygiene: hold secrets for as short a time as possible, erase them after use and on lock, and keep them out of logs and errors. | Erasure is best effort. See [the BLOOD limits](#cryptographic-implementation-risk). |
-| T17 | Another process reads a copied password. | The app clears the clipboard after a short delay, only if the clipboard still holds the value that the app put there. | Any process that can read the clipboard can read it first. Clipboard history and clipboard sync can keep a copy that the app cannot remove. |
+| T17 | Another process reads a copied password. | The app marks a copy that the browser extension asked for as secret, where the operating system has a way to do so (decided for one-time codes). The app clears the clipboard after a short delay, only if the clipboard still holds the value that the app put there. | Any process that can read the clipboard can read it first. Clipboard history and clipboard sync can keep a copy that the app cannot remove. The mark is a convention, and a program can ignore it. |
 | T18 | An attacker enrolls their own device. | An enrolled device approves the new one through a QR code. The approval must cover the new device's public keys, so that the server cannot replace them. The person must enter the master password for each approval, and every other enrolled device shows a notice (both decided). | A person can be tricked into approving an attacker's code, and then enters the password themselves. Only the app enforces the password, so malware that can use the device key can approve a device without it. The server can hide the notice. |
 | T19 | A revoked or stolen device keeps reading or writing. | Revocation removes the device from the signed device list and rotates the vault keys. It requires the master password, and every other enrolled device shows a notice (both decided). | The device keeps everything it had. Rotating only the vault keys is not enough, because the device may also have the account key and the item keys. See TM1. The server can delay the news of a revocation. Until another device learns of it, that device uses the old keys and accepts the revoked device's operations. Devices that know of the revocation list those that have not confirmed it. |
 | T20 | Someone replaces the local vault file with an older copy. | AEAD and signatures reject altered data. | The old copy is valid, so the app cannot detect this from the file alone. Sync can reveal it if the server is honest. |
@@ -286,26 +292,33 @@ The [agent access](specs/agent-access.md) specification defines tokens, scopes, 
 
 ### Browser extension
 
-The [browser extension](specs/browser-extension.md) specification defines the extension, its link to the app, and its performance limits. Its open questions have the prefix `EX`.
+The [browser extension](specs/browser-extension.md) specification defines the extension, its link to the app, and its performance limits. Guilherme answered EX-1 to EX-19 on 2026-12-31, and the specification lists the [decisions](specs/browser-extension.md#decisions) and the questions that are still open. "Decided" in this table means these answers.
+
+These answers accept more risk than the specification had recommended: filling on the whole site (T48, T54), filling on `http` (T60), saving from the browser (T61), searching the whole vault (T62), copying one-time codes (T63), higher limits (T50), and the signing key on a computer for daily work (T64).
 
 | ID | Threat | Mitigation | Residual risk |
 | --- | --- | --- | --- |
-| T46 | A malicious page asks for the login of another site, or copies the look of that site. | The browser reports the page's origin, and the app compares it with the saved website. The extension offers nothing on `http`. The menu shows the host that the login belongs to. | A person can copy a password by hand into a false page. A wrong saved website makes a wrong match. |
+| T46 | A malicious page asks for the login of another site, or copies the look of that site. | The browser reports the page's origin, and the app compares its site with the saved website. The menu shows the host that the login belongs to, and also the page's host if the two differ. The extension never fills a search result on another site (proposed as EX-24). | A person can copy a password into a false page, also with the copy buttons of the search. A wrong saved website makes a wrong match. |
 | T47 | A malicious page hides, covers, or moves the inline menu, so that a click on something else fills a login ([clickjacking](https://marektoth.com/blog/dom-based-extension-clickjacking/)). | The menu is a page of the extension in the browser's top layer. It accepts a click only after Chrome has reported it [fully visible](https://web.dev/articles/intersectionobserver-v2), and only if it has not moved. Frames have no menu, because the page around a frame can move all of it. | A page can still ask the person to click on a visible menu. A flaw in Chrome's visibility check defeats this. |
-| T48 | An attacker runs a script in an honest site, or controls another host of the same site, and waits for a login. | Nothing is filled without an action by the person. A login for another host of the same site needs a second confirmation. | A script on the exact host reads what the person fills there, including a one-time code. See N10. |
-| T49 | An embedded frame from another origin asks for a login. | The app compares the frame's own origin, never the origin of the page around it. A person can fill a frame only from the popup, which no page can cover, after a confirmation that names the frame and the page around it. | The person can confirm by mistake. |
-| T50 | An attacker publishes a malicious update of the extension, as [happened to Cyberhaven](https://techcrunch.com/2024/12/27/cyberhaven-says-it-was-hacked-to-publish-a-malicious-update-to-its-chrome-extension/) in 2024. | The extension holds no vault and no key of it. The app releases one login for each request, limits the rate of logins and of sites, and has no request for all items. Uploads need [a signing key](https://developer.chrome.com/docs/webstore/update) that the publisher account does not hold. No code comes from the network. | **The update can name any origin, so it can collect logins, titles, and usernames up to the limits while the app is unlocked, and it can read every `https` page and everything that the person types there.** Chrome installs updates without asking. |
+| T48 | An attacker runs a script in an honest site, or controls another host of the same site, such as a forgotten blog or a subdomain that points to an abandoned service, and waits for a login. | Nothing is filled without an action by the person. The menu shows both hosts if they differ, and the shortcut then opens the menu instead of filling (proposed as EX-23). A person can set a login to "exact host" (decided). | **One choice in the menu gives the login of the whole site to any host of it, without a second question** (decided in EX-2). The weakest host of a site therefore decides how safe the login is. A one-time code goes the same way (EX-8), so the attacker can get both factors at once. A person can overlook the second host in the menu. See N10. |
+| T49 | An embedded frame from another origin asks for a login. | The app compares the frame's own origin, never the origin of the page around it. A person can fill a frame only from the popup, which no page can cover, after a confirmation each time that names the frame and the page around it (decided). | The person can confirm by mistake. |
+| T50 | An attacker publishes a malicious update of the extension, as [happened to Cyberhaven](https://techcrunch.com/2024/12/27/cyberhaven-says-it-was-hacked-to-publish-a-malicious-update-to-its-chrome-extension/) in 2024. | The extension holds no vault and no key of it. The app releases one login for each request, and limits logins and sites to 20 in a minute and 120 in a day each (decided). A person can require a confirmation in the app for a login. The app confirms every write. Uploads need [a signing key](https://developer.chrome.com/docs/webstore/update) that the publisher account does not hold. No code comes from the network. | **The update can name any origin, so it can collect up to 120 logins in a day while the app is unlocked, and it can read every page and everything that the person types there.** With the search, it can pick the most valuable logins first, see T62. It can claim a confirmation in the menu or the popup, but not one in the app. Browsers install updates without asking. T64 says how an attacker could get the key. |
 | T51 | A program registers a false native messaging host, to collect data or to offer false logins. | The app signs each session with a key that the extension stored at pairing. The person compares a code at pairing, and confirms it on both sides. Without a valid signature, the extension sends no website and no login. | Such a program can still show a false "locked" state, and open a copy of the app's window when the person clicks to unlock. It has the user's privileges, so it can also attack the browser or the app directly. See A7. |
-| T52 | Another extension, another program, or another local user connects to the app and asks for logins. | Chrome starts the host only for the extension's ID. The socket belongs to the user, and the app checks who is on the other side. The app answers only a paired key, and only while it is unlocked. | A program of the same user that steals the pairing key is as strong as A14. See A7. |
-| T53 | A web page takes over the process that draws it, and speaks to the extension as the content script. | The worker takes the origin from Chrome, not from the message, and treats every message as hostile. The app gives a content script no list of titles or usernames. Only the menu shows them. | Such a page gets the login of its own site after the person chooses it. It can lie about the pages around a frame, but not about its own origin. It can also move the menu under the pointer and hide that, and so get a login of its own origin with a click that was meant for something else. How well Chrome separates sites is outside this model. |
-| T54 | The app's copy of the [Public Suffix List](https://publicsuffix.org/) is old or wrong, so that two owners look like one site. | The app matches the exact host first. For other hosts, the list decides what the menu may offer after a second confirmation. Only a login that the person set to "same site" needs no confirmation there. | A new shared hosting domain is missing until the app updates. |
+| T52 | Another extension, another program, or another local user connects to the app and asks for logins. | Pairing needs the master password in the app and a comparison of codes (decided). The browser starts the host only for the extension's ID. The socket belongs to the user, and the app checks who is on the other side. The app answers only a paired key, and only while it is unlocked. | A program of the same user that steals the pairing key is as strong as A14. See A7. |
+| T53 | A web page takes over the process that draws it, and speaks to the extension as the content script. | The worker takes the origin from Chrome, not from the message, and treats every message as hostile. The app gives a content script no list of titles or usernames. Only the menu shows them. | Such a page gets the login of its own site after the person chooses it. It can lie about the pages around a frame, but not about its own origin. It can also move the menu under the pointer and hide that, and so get a login of its own site with a click that was meant for something else. How well Chrome separates sites is outside this model. |
+| T54 | The app's copy of the [Public Suffix List](https://publicsuffix.org/) is old or wrong, so that two owners look like one site. | The list is part of the app, and each release should contain the current one. The menu shows both hosts if they differ, and the shortcut then opens the menu instead of filling (proposed as EX-23). A login with "exact host" does not use the list. | "Same site" is the default (decided in EX-2), so **the page of one owner gets the login of the other after one choice.** A new shared hosting domain is missing until the app updates. |
+| T60 | The person fills a login on an `http` page. A network attacker reads it, or changes the page to send it elsewhere. The attacker can also send the person to an `http` copy of a site that has `https`. | Each fill needs a confirmation with a clear warning, which cannot be switched off (decided). The warning says so if the login was saved for `https`. The shortcut never fills there at once. | **The warning is the only defense.** A person who often fills on `http` learns to ignore it. Whether a login for `https` may be filled on `http` at all is open as EX-22. |
+| T61 | A page or a compromised extension writes a false login into the vault, or replaces a good password, to lock the person out, to make them use the attacker's account, or to give them a password that the attacker knows. | The app confirms every save and every update, and limits how many it asks for (decided). The website comes from the browser. An update changes only the password and keeps the old one (proposed as EX-27). The app generates passwords itself. | A person can confirm without reading. The window shows the host and the username, and a wrong password is easy to miss. A compromised extension sees every password that it carries to the page, also a generated one. A login that is saved into a vault in the scope of an agent reaches that agent too. |
+| T62 | A compromised extension uses the search to list the whole vault. | A result contains the title and the websites, never a username or a secret. Each secret is released separately, under the limits of T50 (both decided). The number of searches is limited (proposed as EX-24). | **The attacker learns which accounts the person has, while the app is unlocked.** This is sensitive by itself, helps with phishing, and shows which logins to ask for first. The limit on searches only slows this down. |
+| T63 | Another program reads a one-time code from the clipboard. The app copies it each time a person picks a login that has one (decided in EX-8). | The app makes the copy itself, marks it as secret where the operating system has a way to do so, and clears it like other copies (decided). The extension has no access to the clipboard. | The same as in T17. The code is valid for a short time only, but a program that also has the password can use it in that time. The copy happens without a separate request, and it replaces what was on the clipboard. |
+| T64 | Someone takes over Guilherme's MacBook, for example through a bad npm package or malware, and signs a malicious update with the key on it. | Verified uploads need the key and the account. The key is not in the repository. A passphrase for the key and a hardware security key for the account are proposed as EX-28. | **Accepted risk** (decided by Guilherme in EX-18, against the recommendation of a separate device). The key, the store account, and the merge checks with their npm packages are on one computer, so one compromise is enough to reach everyone who uses the extension. T50 says what such an update can do. |
 
 ### Supply chain
 
 | ID | Threat | Mitigation | Residual risk |
 | --- | --- | --- | --- |
 | T22 | A malicious npm package runs in the server. | The server never has plaintext or keys (decided), so a bad package is no stronger than A1. Keep dependencies few, pinned by a lockfile, and reviewed. | The package can read metadata, delete data, and steal the server's credentials. |
-| T23 | A malicious npm package runs in development or in the local check command. | Keep release secrets and deployment credentials out of the environment that runs the checks. | A developer's computer is exposed when a package runs there. |
+| T23 | A malicious npm package runs in development or in the local check command. | Keep release secrets and deployment credentials out of the environment that runs the checks. | A developer's computer is exposed when a package runs there. The signing key of the extension is on such a computer, see T64. |
 | T24 | The BLOOD compiler, standard library, or a library is compromised. | Pin exact versions and verify checksums. B2 and B8 are open. | This attacker defeats every goal on this page, because the toolchain produces the app. A checksum proves that a file did not change. It does not prove that the file is honest. |
 | T25 | A GitHub Action or workflow is compromised. | Does not apply. The project does not use GitHub Actions. | GitHub still hosts the code and the pull requests, and it remains trusted. |
 | T26 | An attacker publishes a fake or altered release. | Signed releases. How to sign and distribute them is open as O3. | Until O3 is answered, a person cannot verify a download. |
@@ -354,8 +367,11 @@ The [design principles](design-principles.md#verify-beyond-example-tests-where-f
 | The server's records and backup files do not let an attacker test a password guess without the Secret Key. | ProVerif or Tamarin | G1, G5 |
 | An agent never reads an item outside its scope, or a version that enters the log after its revocation. No agent of a stolen device outlives it. | [TLA+](../verification/tla/agent-access.md) for the rules, ProVerif or Tamarin for the keys, and tests that try every key on every sealed box | G11, G12 |
 | A use record under a checkpoint cannot disappear unnoticed, and `seirei` records each use before it releases a secret. | TLA+ for the rules, and simulation tests with crashes | G13 |
-| A page never gets a login for another site, and no hidden, covered, or moved menu accepts a click. | Generated origins against the app's matcher, and hostile pages in a real Chrome | G14 |
+| A page never gets a login for another site, and no hidden, covered, or moved menu accepts a click. | Generated origins against the app's matcher, and hostile pages in each supported browser | G14 |
+| No `http` page gets a login without a confirmation for that fill. | Generated origins, and tests in a real browser | G14 |
 | The extension writes no login, title, username, or website to disk. | Tests that search the browser profile for planted values | G15 |
+| A search result contains only the title and the websites. | Generated items with planted values in every other field | G15 |
+| No message from the browser changes the vault without a confirmation in the app. | Generated messages against the app, and simulation tests with crashes for the save | G16 |
 | Both sides produce and accept the same bytes, including Ed25519 edge cases. | Shared test vectors | G2 |
 | Changed ciphertext, AAD, or signatures are always rejected, and malformed input never crashes the app. | Property tests with generated input | G2, G9 |
 | A crash during a save or sync leaves a valid vault. | Simulation tests with disk and network faults | G8, G9 |
@@ -384,7 +400,7 @@ Only Guilherme can close these questions. They use the prefix `TM` so that they 
 - **TM7.** Which Ed25519 validation rule does the protocol require?
 - **TM8.** How do devices compare log heads without trusting the server, and what does the app do after it detects a fork? The sync protocol proposes answers. Guilherme decided in [issue #25](https://github.com/seirei-app/seirei-pass/issues/25) that a [new log](specs/sync-protocol.md#starting-a-new-log) ends the frozen state. How does the app treat an honest device whose own files came from an old copy, which can look like a fork? A device restored from a backup file starts a new log and does not have this problem.
 - **TM9.** Which metadata may the server see, and should the app pad sizes?
-- **TM10.** What are the Argon2id parameters, the auto-lock delay, and the clipboard delay? Each value needs a [research log](empirical-research.md) entry.
+- **TM10.** What are the Argon2id parameters, the auto-lock delay, and the clipboard delay? Each value needs a [research log](empirical-research.md) entry. The clipboard delay also applies to the one-time codes of T63.
 - **TM11.** Is it acceptable that the app cannot detect an old copy of the local vault file (T20)?
 - **TM12.** Which tool models the cryptographic protocol, ProVerif or Tamarin? B3 also asks whether models may use a language other than BLOOD.
 
