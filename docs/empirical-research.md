@@ -36,6 +36,7 @@ An entry has one of these statuses: `Open`, `Decided`, `Inconclusive`, or `Super
 | [R-008](#r-008-does-a-power-loss-during-a-save-lose-data) | 2026-12-31 | Does a power loss during a save lose data? | Decided | Not on the simulated disk. No real power loss was tested. |
 | [R-009](#r-009-which-argon2id-does-the-vault-core-use) | 2026-12-31 | Which Argon2id does the vault core use? | Decided | The one that `crypto.awslc` links. The cost still needs the measurement in F4. |
 | [R-010](#r-010-what-does-blood-0028-not-do-for-the-vault-core) | 2026-12-31 | What does BLOOD 0.0.28 not do for the vault core? | Decided | Seven limits, each with what we did about it. |
+| [R-011](#r-011-what-makes-a-password-manager-extension-slow-and-which-limits-can-ours-keep) | 2026-12-31 | What makes a password manager extension slow, and which limits can ours keep? | Decided | Large scripts in every frame, and watching every page change. A small detector and a vault that stays in the app. Proposed, and open for Guilherme's answers to EX-1 to EX-19. |
 
 ## Entries
 
@@ -580,6 +581,127 @@ BLOOD 0.0.28 is enough for the vault core on macOS.
 #### Revisit when
 
 The project moves to another BLOOD release, or supports another operating system.
+
+### R-011: What makes a password manager extension slow, and which limits can ours keep?
+
+- Status: Decided
+- Date: 2026-12-31
+- Author: Claude Opus 5.6, for Guilherme
+- Related: [issue #29](https://github.com/seirei-app/seirei-pass/issues/29), [browser extension](specs/browser-extension.md), EX-1 to EX-19
+
+#### Question
+
+Guilherme wants a Chrome extension that is very fast, because slowness is one of the biggest complaints about 1Password's. What costs the time in such an extension, what do the other products do, and which numbers can we promise and check?
+
+#### Deciding result
+
+We wrote this entry after the runs, so these rules are the ones that we applied and not ones from before the evidence. The second rule changed the design: a detector in every frame was the first idea.
+
+- Avoid a technique if a vendor or a measurement shows that it costs time on pages without a login field.
+- Set a limit only if a throwaway program with the same structure stays below it. Otherwise change the design or the limit.
+- If the native messaging path takes more than 20 ms at the median, the menu needs a cache in the extension.
+
+#### Method
+
+- We read the public pages, issues, and pull requests below on 2026-12-31.
+- We downloaded the packages of 1Password 8.12.51.2, Bitwarden 2026.11.3, and Proton Pass 1.46.0 from the Chrome Web Store, read their manifests, and compressed their files with `gzip -9`.
+- We loaded 1Password and Proton Pass into Chrome for Testing 153.0.8010.12, headless, with a new profile, no account, and no internet. A script listed the extension scripts in each frame, and measured page loads from traces.
+- An independent review then attacked the first draft of the specification and tested it in the same browser. A second reviewer, who had written none of it, checked the fixes. The findings of both are now rules, limits, or scenarios.
+- We wrote throwaway programs with the structure of the specification: a detector of 547 bytes after compression, a worker, a menu in an extension frame, a host in BLOOD 0.0.28, and a stand-in app in Node 26.8.1. The host and the app talk over a Unix socket. Nothing is encrypted, and the app answers with 5 fixed matches.
+- The computer has an Apple M4 Max and macOS 27.0. **It was not quiet.** Other checks ran on it, with load averages between 24 and 613. The programs are not in the repository, because the extension does not exist yet.
+
+#### Evidence
+
+Why extensions feel slow:
+
+- Sourced: DebugBear measured 5,000 extensions. 86% add [less than 50 ms of CPU time](https://www.debugbear.com/blog/chrome-extensions-website-performance) to a simple page, and 1.7% add more than 500 ms. It names less code on each page, no `document_start`, and loading on demand as the main remedies. In a small test from 2018, LastPass added [139 ms](https://www.debugbear.com/blog/measuring-the-performance-impact-of-chrome-extensions). In 2021, Norton's password manager added [about 1 second](https://www.debugbear.com/blog/chrome-extension-performance-2021) on one page. The reports have no such number for 1Password, Bitwarden, or Proton Pass.
+- Sourced: DebugBear also found that LastPass and Norton Password Manager [stop the back/forward cache](https://www.debugbear.com/blog/chrome-extensions-website-performance).
+- Sourced, vendor: Bitwarden wrote that processing a page change is ["fairly taxing"](https://github.com/bitwarden/clients/pull/10816), and moved the work of its `MutationObserver` to later. The [report](https://github.com/bitwarden/clients/issues/8699) behind it measured 220 to 250 ms in Firefox for an update of a page that took 40 to 50 ms without the extension. In 2023 Bitwarden [took back](https://github.com/bitwarden/clients/pull/5147) its search through shadow trees, because it was slow on pages with many inputs. More fixes followed in [January](https://github.com/bitwarden/clients/pull/17832) and [May 2026](https://github.com/bitwarden/clients/pull/20622).
+- Claim by users, not confirmed: Bitwarden makes typing slow in [HackMD](https://github.com/bitwarden/clients/issues/17441), and filling takes 2 to 6 seconds in Firefox since [version 2026.11.0](https://github.com/bitwarden/clients/issues/25885). Both issues are open.
+- Sourced, vendor: Proton Pass lists fixes for [content script performance, frame injection, and "injection bottlenecks" on one site](https://github.com/ProtonMail/WebClients/blob/main/applications/pass-extension/CHANGELOG.md).
+- Sourced, vendor: 1Password [ran the Prism.js library on pages by mistake](https://www.1password.community/developers-69/1password-chrome-extension-is-incorrectly-manipulating-code-blocks-23713) after a change that was meant to make its package smaller. It broke the colors of code on websites. We found no measurement by others of 1Password's speed, so Guilherme's experience is the evidence that it feels slow.
+- Sourced: Chrome stops a worker [after 30 seconds without an event](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle). A native messaging port [keeps it alive](https://developer.chrome.com/blog/longer-esw-lifetimes). `sendNativeMessage` [starts a new process](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) for each message. Chrome's documentation gives no time for a start.
+
+What the products put into pages:
+
+- Measured, from the packages:
+
+| | 1Password | Bitwarden | Proton Pass |
+| --- | --- | --- | --- |
+| Scripts in every `https` frame, from the manifest | 39.4 KB at `document_start` | 0.4 KB at `document_start` | 28.8 KB at `document_end` |
+| More in the top frame only | None | 2.6 KB | 8.9 KB for passkeys |
+| Largest script that is loaded on demand | 141.7 KB | 387.6 KB | 162.3 KB |
+| Worker | 814 KB | 1,038 KB | 365 KB |
+| Permissions at installation | 15 | 16 | 8 |
+
+  The sizes are after compression. The worker's size is its first file only.
+- Measured: on a page with 20 empty frames, 1Password and Proton Pass loaded their large script in all 21 documents, although none has an input. Bitwarden is not in this test, because its background page used all of the CPU in our offline profile. That says something about our setup and nothing about the product.
+- Measured: the content scripts of 1Password and Bitwarden contain `MutationObserver` and `requestIdleCallback`, and so does `client.js` of Proton Pass.
+- Measured, main-thread CPU time and JavaScript heap for one page load. Medians of 4 rounds, with the range. In each round, every browser loaded the page once.
+
+| Extension | Login form | 20 empty frames | Page that adds 1,500 inputs in 0.5 s | Heap added to the login page |
+| --- | --- | --- | --- | --- |
+| None | 15.0 ms (14.7 to 17.8) | 255 ms (244 to 255) | 45.5 ms (41.1 to 45.7) | |
+| Our detector in every frame | 18.5 ms (14.2 to 20.7) | 300 ms (289 to 317) | 44.7 ms (42.4 to 45.9) | 282 KB |
+| Our detector in the top document only | Same program | 259 ms (240 to 266) | Same program | Same program |
+| 1Password | 48.6 ms (47.3 to 48.8) | 811 ms (753 to 1,044) | 81.2 ms (80.0 to 89.7) | 1,700 KB |
+| Proton Pass | 72.2 ms (71.3 to 74.0) | 748 ms (715 to 754) | 119 ms (116 to 135) | 2,164 KB |
+
+  The column for 20 frames is the sum over all 21 documents and their processes. The load average was between 77 and 613 during these runs. The ranges without an extension stay narrow in spite of that, so CPU time is a usable statistic for the check.
+- Measured, against our first design: a detector of 547 bytes in every frame costs about 2 ms for each frame. The size of the script is not the reason. Each frame needs its own isolated world. The specification now puts nothing into frames until the person opens the popup.
+- Measured: when the focus enters a frame, the top window gets a `blur` event with the frame as `document.activeElement`. `document.hasFocus()` then finds the right frame. This worked with a first click into the frame, a click after another field, the Tab key, and a cross-origin frame inside another one.
+
+How they connect to the desktop app:
+
+- Sourced: 1Password [sends account information and encryption keys](https://support.1password.com/1password-browser-connection-security/) over the connection, so that the app and the extension share vaults and the lock state. The app checks the browser's code signature on macOS and Windows.
+- Sourced: Bitwarden's browser starts [a small proxy](https://contributing.bitwarden.com/getting-started/clients/browser/biometric) that comes with its desktop app, mainly for the unlock with biometrics. Its `nativeMessaging` permission is optional.
+- Measured: Proton Pass also asks for `nativeMessaging` only when needed, and its worker names one host. We did not look at what it sends.
+- Inferred: all three keep vault data in the extension. This makes them independent of the app, and it is why their workers are large.
+
+Our own programs:
+
+- Measured: the BLOOD host has 354 KB. From its start to its first answer it needed 3.6, 4.1, and 4.7 ms (medians of three sets of 40 starts, p95 11 to 29 ms). The same program in Node needed 39, 43, and 66 ms. Both were driven directly, without Chrome.
+- Measured: the round trip from the content script through the worker, the host, and the stand-in app and back took 0.4, 0.7, and 0.2 ms at the median, and 1.2, 4.1, and 0.4 ms at p95 (three sets of 1,000). Messages between content script and worker alone took 0.1 to 0.3 ms.
+- Measured: after we stopped the worker, its first reply took 55, 63, and 36 ms at the median, and 123, 100, and 40 ms at p95 (sets of 20, 20, and 15). With a new connection to the host and the app, it was 69, 61, and 39 ms, and 124, 77, and 79 ms. The third set ran when the computer was less busy.
+- Measured: from the focus to a painted menu with 5 matches it took 25.7, 14.9, and 24.9 ms at the median, and 55, 28, and 53 ms at p95 (three sets of 60). After a stop of the worker, with the extension's process gone, it was 26 ms at the median and 33 ms at the most (8 runs).
+- Measured, against our first plan for the app: with the [vault core](../vault/README.md) in a release build, opening 301 saved items one after another took 3.8 to 5.1 ms (10 runs), with the files in the system's cache. That is 13 to 17 microseconds for each. Reading 5,000 items for each match would take about 70 ms. The specification now keeps the websites in an index while the app is unlocked.
+- Not explained: the menu after a stop was faster than the first reply after a stop, although it contains one. In most menu runs, the extension's process was still alive after the worker had stopped, but not in the 8 runs above. The limits use the slower test.
+- Measured: `isVisible` of Chrome's `IntersectionObserver` becomes false for an overlay, also a transparent one with `pointer-events: none`, and for opacity and scaling of the menu's element. It stays true for a `clip-path`, where only the ratio drops, and there is no report when the element moves. An element in the top layer stays fully visible when the page fades `html` or `body`. A screenshot confirmed this.
+- Measured: a modal dialog blocks clicks on a menu outside it, and not on one inside it. When a person clicks a field or enters it with the Tab key, Chrome sends a trusted `click` or `keyup` after the `focusin`. When a page calls `focus()` and `click()`, the `click` is not trusted.
+- Measured, against our first design: an independent review moved a frame with a login form under the pointer from the page around it. The menu inside reported full visibility and an unchanged place. Frames therefore get no menu.
+- Measured, against our second design: a script that the worker adds after the `focusin` misses short clicks. The second reviewer saw this when the worker was stopped, and sometimes when it was running. With `click` and `keyup` listeners in the detector itself, the worker got the report in 15 of 15 runs, all with a stopped worker: 5 clicks without a pause between press and release, 5 clicks on the label, and 5 short presses of Tab.
+- Measured, by the second reviewer: a page sent one window through 31 pages with a login field in 12.6 seconds, and each one caused a report. A limit that counts such pages would let a web page switch off filling.
+- Measured: a frame that never finishes loading blocks the result of `executeScript` with `allFrames`. With `injectImmediately` and a message from each frame, the login frame still reported, with the right `sender.origin`. A sandboxed frame reported the text `"null"`.
+- Measured: `trackVisibility` does not occur in the page scripts or menu scripts of the three products.
+
+Security:
+
+- Sourced: Tóth tested 11 password managers. In the default configuration, all could be tricked [into filling data](https://marektoth.com/blog/dom-based-extension-clickjacking/) with hidden menus, and all filled a login on other hosts of the same domain. His page from January 2026 lists Bitwarden (2025.8.2) and Proton Pass (1.31.6) as fixed and 1Password as vulnerable. We did not test this, and it may have changed.
+- Sourced: 1Password fills [anywhere on a website by default](https://support.1password.com/autofill-behavior/), and Bitwarden matches the [base domain](https://bitwarden.com/help/uri-match-detection/). Bitwarden [warns](https://bitwarden.com/help/auto-fill-browser/) before it fills into a frame of another origin, or on `http` if the login was saved for `https`.
+- Sourced: attackers published a [malicious update](https://techcrunch.com/2024/12/27/cyberhaven-says-it-was-hacked-to-publish-a-malicious-update-to-its-chrome-extension/) of Cyberhaven's extension in December 2024.
+- Measured: the Public Suffix List has 356 KB, and 96 KB after compression.
+
+#### Limits
+
+- The other products ran without an account. With one, they may load more or less. We measured one version of each product, on small pages that we wrote and that came over `http`. On `https`, 1Password also loads its passkey scripts.
+- The computer was busy, so every elapsed time is too high by an unknown amount, and the ranges are wide. CPU times suffer less, but they are not free of it.
+- Our programs do less than the real ones will. They have no handshake, no encryption, no vault, and no origin rules.
+- The changes after the second review did not get a third one.
+- The visibility tests ran in one version of Chrome, on macOS and headless.
+
+#### Decision
+
+This is a proposal until Guilherme accepts the specification.
+
+- One small detector follows the focus. It has no `MutationObserver`, does not run in frames, and loads nothing more on pages without a login field.
+- The app keeps the vault, the matcher, and the Public Suffix List. The round trip is far below 20 ms, so the extension needs no cache.
+- The [budgets](specs/browser-extension.md#performance-budgets) are limits for the merge check. They leave room above our measurements.
+
+The [specification](specs/browser-extension.md#rejected-alternatives) lists the rejected alternatives.
+
+#### Revisit when
+
+The first version of the extension exists and the check can measure it on a quiet computer, Chrome changes the life of workers or the visibility check, or Guilherme answers EX-1, EX-2, or EX-11.
 
 ## Template
 

@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# PLACEHOLDER for the performance budgets of the Chrome extension. It measures nothing.
+# docs/specs/browser-extension.md#performance-budgets says what must replace it.
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+spec=docs/specs/browser-extension.md
+budgets=23
+
+fail() {
+  echo "$1" >&2
+  exit 1
+}
+
+# Extension code without a measurement must never pass.
+# This finds the usual ways to write an extension, with or without a framework. It cannot find all.
+words='manifest_?version|content_?scripts?\b|defineContentScript|defineManifest|connectNative|web_accessible_resources|chrome\.(runtime|scripting|action)|browser\.(runtime|scripting|action)'
+code=$({
+  git ls-files | grep -iE '(^|/)[^/]*extension[^/]*(/|$)' || true
+  git grep -lIiE "$words" -- . ':(exclude,glob)docs/**/*.md' || true
+} | sort -u | grep -vxE 'docs/specs/browser-extension\.md|scripts/checks/extension-budget' || true)
+[ -z "$code" ] || fail "Extension code is tracked, but nothing measures it. Replace the placeholder scripts/checks/extension-budget with the check that $spec specifies:
+$code"
+
+# The specification holds the only copy of the limits. The real check reads them from there too.
+rows=$(grep -E '^\| EB-[0-9]+ \|' "$spec") || fail "$spec has no budget rows."
+bad=$(grep -vE '^\| EB-[0-9]+ \| [^|]+ \| [^|]+ \| [0-9][0-9,.]* (B|KiB|ms|count) \|$' <<< "$rows" || true)
+[ -z "$bad" ] || fail "These budget rows do not end in a number and a unit:
+$bad"
+ids=$(cut -d' ' -f2 <<< "$rows")
+expected=$(for i in $(seq 1 "$budgets"); do echo "EB-$i"; done)
+[ "$ids" = "$expected" ] || fail "$spec must have the rows EB-1 to EB-$budgets, each once and in order."
+
+echo "NOT MEASURED. The extension does not exist yet, so none of these $(wc -l <<< "$rows" | tr -d ' ') budgets was checked:"
+awk -F'|' '{ printf "- not measured:%s(%s, %s)%s\n", $2, substr($3, 2, length($3) - 2), substr($4, 2, length($4) - 2), "at most" $5 }' <<< "$rows" |
+  sed -E 's/\)at most/): at most/; s/ $//'
