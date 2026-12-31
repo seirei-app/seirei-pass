@@ -4,7 +4,7 @@ Seirei Pass holds people's passwords. A bug here can expose every account a pers
 
 They are based on the engineering philosophy of Lauren Tan ([@poteto](https://x.com/poteto)). The wording and the application to this project are ours. [Sources](#sources) lists the public material we read.
 
-The project has no code yet. Its only automated checks are the ones in [`scripts/check`](../scripts/check). Everything else below describes how to work once the code exists. [Project goals](project-goals.md) lists what is still undecided.
+The only code so far is the [crypto binding](../crypto/README.md) and the start of the [sync server](../server/README.md). The project's automated checks are the ones in [`scripts/check`](../scripts/check). Everything else below describes how to work once the app exists. [Project goals](project-goals.md) lists what is still undecided.
 
 ## Security and correctness come before speed
 

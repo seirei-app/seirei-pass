@@ -1,0 +1,41 @@
+{
+	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+	"files": { "includes": ["**", "!node_modules", "!**/*.md"] },
+	"formatter": { "indentStyle": "tab", "lineWidth": 110 },
+	"linter": {
+		"rules": {
+			"preset": "recommended",
+			"suspicious": { "noExplicitAny": "error" },
+			"style": { "noNonNullAssertion": "error" },
+			"nursery": { "noFloatingPromises": "error" },
+			// It contradicts noPropertyAccessFromIndexSignature in tsconfig.base.json.
+			"complexity": { "useLiteralKeys": "off" }
+		}
+	},
+	"overrides": [
+		{
+			"includes": ["src/core/**"],
+			"linter": { "rules": { "suspicious": { "noConsole": "error" } } }
+		},
+		{
+			"includes": ["conformance/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["**/src/**"],
+										"message": "The conformance suite must not share code with the server."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		}
+	]
+}

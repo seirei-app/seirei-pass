@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Checks the sync server: types, lint, tests, and the conformance suite.
+set -euo pipefail
+
+cd "$(dirname "$0")/../../server"
+
+# engine-strict in .npmrc makes npm ci fail on a Node version that package.json rules out.
+echo "Node $(node --version)"
+npm ci --ignore-scripts --no-audit --no-fund
+npm run typecheck
+npm run lint
+npm test
+
+report=$(mktemp)
+trap 'rm -f "$report"' EXIT
+npm run conformance | tee "$report"
+echo "Conformance groups that ran, against Node with SQLite only:"
+sed -n 's/^ *✔ Conformance: \([^(]*\) (.*/- \1/p' "$report"
+echo "Not run: Crashes at each step of an append, and every other adapter."
