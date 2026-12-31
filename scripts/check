@@ -161,6 +161,7 @@ run "BLOOD $blood_version" blood_toolchain
 run "BLOOD build and tests (placeholder)" blood_build_placeholder
 run "Crypto vectors" scripts/checks/crypto-vectors
 run "Sync server" scripts/checks/server
+run "TLA+ model of the sync protocol" scripts/checks/tla
 
 echo "scripts/check at $commit on $host"
 echo

@@ -1,0 +1,203 @@
+#!/usr/bin/env bash
+# Runs every TLC run in verification/tla/runs.txt and compares it with its expected result.
+# Usage: scripts/checks/tla [run-name...]
+set -euo pipefail
+
+tla_version=1.7.4
+tla_sha256=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+tla_url=https://github.com/tlaplus/tlaplus/releases/download/v$tla_version/tla2tools.jar
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+model=$root/verification/tla
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/seirei-pass
+jar=$cache/tla2tools-$tla_version.jar
+
+work=$(mktemp -d)
+download=
+# shellcheck disable=SC2329 # The trap calls it.
+cleanup() {
+  # Background jobs ignore Ctrl-C, so stop every TLC process that is still running.
+  cat "$work"/*/pid 2> /dev/null | xargs kill 2> /dev/null || true
+  rm -rf "$work"
+  [ -z "$download" ] || rm -f "$download"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+fail() {
+  echo "$1" >&2
+  exit 1
+}
+
+sha256_of() {
+  if command -v sha256sum > /dev/null; then
+    sha256sum < "$1" | cut -d' ' -f1
+  else
+    shasum -a 256 < "$1" | cut -d' ' -f1
+  fi
+}
+
+find_java() {
+  local candidate version
+  # macOS has a /usr/bin/java that only prints an error, so run each candidate.
+  for candidate in \
+    ${JAVA_HOME:+"$JAVA_HOME/bin/java"} \
+    java \
+    /opt/homebrew/opt/openjdk/bin/java \
+    /opt/homebrew/opt/openjdk@21/bin/java; do
+    version=$("$candidate" -version 2>&1) || continue
+    version=$(sed -n 's/.*version "\([0-9]*\).*/\1/p' <<< "$version" | head -n 1)
+    if [ "${version:-0}" -ge 11 ]; then
+      java=$candidate
+      return
+    fi
+  done
+  fail "The TLA+ check needs Java 11 or later, and none was found. Install one, for example with: brew install openjdk@21. Then put java on PATH or set JAVA_HOME."
+}
+
+fetch_jar() {
+  if [ -f "$jar" ] && [ "$(sha256_of "$jar")" = "$tla_sha256" ]; then
+    return
+  fi
+  mkdir -p "$cache"
+  download=$(mktemp "$jar.XXXXXX")
+  curl -fsSL --retry 5 --retry-all-errors -o "$download" "$tla_url"
+  [ "$(sha256_of "$download")" = "$tla_sha256" ] || fail "The SHA-256 of $tla_url is wrong."
+  mv -f "$download" "$jar"
+  download=
+}
+
+# Writes the config for one run. A violation run checks only its expected property.
+write_config() {
+  local config=$1 broken=$2 expected=$3 output=$4 section=INVARIANT
+  [ "$(grep -c '^ *Broken = "none"$' "$config")" = 1 ] || fail "$config must set Broken = \"none\" once."
+  [ "$(grep -c '^\\\* PROPERTIES$' "$config")" = 1 ] || fail "$config must have one PROPERTIES line."
+  if [ "$expected" = pass ]; then
+    [ "$broken" = none ] || fail "A run with the broken rule $broken cannot expect pass."
+    cp "$config" "$output"
+    return
+  fi
+  if awk -v name="$expected" '
+    /^(INVARIANT|PROPERT)/ { section = $1 }
+    section ~ /^PROPERT/ && $NF == name { found = 1 }
+    END { exit !found }' "$config"; then
+    section=PROPERTY
+  fi
+  sed -e '/^\\\* PROPERTIES$/,$d' -e "s/^\( *Broken = \)\"none\"\$/\1\"$broken\"/" "$config" > "$output"
+  echo "$section $expected" >> "$output"
+}
+
+# Runs TLC once. Writes "ok" or the reason for the failure to $dir/result.
+run_tlc() {
+  local name=$1 config=$2 broken=$3 expected=$4 workers=$5
+  local dir=$work/$name module heap=2g pid status=0 result
+  [ "$expected" != pass ] || heap=4g
+  mkdir "$dir"
+  cp "$model"/*.tla "$dir"
+  write_config "$model/$config" "$broken" "$expected" "$dir/run.cfg"
+  module=$(sed -n '1s/^\\\* MODULE //p' "$model/$config")
+  [ -n "$module" ] || fail "$config must start with: \\* MODULE <name>"
+  # Bounded models stop on purpose, so -deadlock turns deadlock reports off.
+  cd "$dir"
+  # TLC unpacks its standard modules into java.io.tmpdir. Parallel runs that share it corrupt them.
+  "$java" -XX:+UseParallelGC "-Xmx$heap" "-Djava.io.tmpdir=$dir" -cp "$jar" tlc2.TLC \
+    -workers "$workers" -deadlock -metadir "$dir/states" -config run.cfg "$module.tla" \
+    > "$dir/log" 2>&1 &
+  pid=$!
+  echo "$pid" > "$dir/pid"
+  wait "$pid" || status=$?
+  rm "$dir/pid"
+
+  result="TLC exited with $status and did not report the expected result: $expected"
+  if [ "$expected" = pass ]; then
+    if [ "$status" -eq 0 ] && grep -q '^Model checking completed. No error has been found.$' "$dir/log"; then
+      result=ok
+    fi
+  elif [ "$status" -eq 12 ] || [ "$status" -eq 13 ] &&
+    grep -qE "^Error: (Invariant|Action property) $expected is violated" "$dir/log"; then
+    result=ok
+  elif [ "$status" -eq 13 ] && grep -q '^Error: Temporal properties were violated.$' "$dir/log"; then
+    # The config of this run lists only one property, so this is the expected one.
+    result=ok
+  fi
+  echo "$result" > "$dir/result"
+}
+
+# Prints states, depth and time, or the length of the counterexample of a violation run.
+summary_of() {
+  awk '
+    /^[0-9,]+ states generated/ { generated = $1; distinct = $4 }
+    /^The depth of the complete state graph search is/ { depth = $NF; sub(/\.$/, "", depth) }
+    /is violated by the initial state/ { trace = 1 }
+    /^State [0-9]+:/ { trace = $2; sub(/:.*/, "", trace) }
+    /^Finished in/ { time = $3; if ($4 != "at") time = time " " $4 }
+    END {
+      if (trace) printf "violated as expected, counterexample of %s state%s, %s", trace, (trace == 1 ? "" : "s"), time
+      else printf "%s states generated, %s distinct, depth %s, %s", generated, distinct, depth, time
+    }
+  ' "$1"
+}
+
+for name in "$@"; do
+  awk -v name="$name" '$1 == name { found = 1 } END { exit !found }' "$model/runs.txt" ||
+    fail "runs.txt has no run named $name."
+done
+find_java
+fetch_jar
+echo "TLA+ tools $tla_version, SHA-256 verified. $("$java" -version 2>&1 | head -n 1)"
+
+cores=$(getconf _NPROCESSORS_ONLN)
+# Passing runs explore every state, so they get four workers. Violation runs need one,
+# which also makes TLC report a shortest counterexample.
+slots=$((cores > 5 ? cores - 2 : 4))
+
+names=()
+running=0
+# Bash 3.2 on macOS has no "wait -n", so a run counts as finished once its result exists.
+wait_for_slots() {
+  local needed=$1 name workers
+  while :; do
+    running=0
+    for name in ${names[@]+"${names[@]}"}; do
+      [ -f "$work/$name/done" ] || {
+        workers=$(cat "$work/$name.workers")
+        running=$((running + workers))
+      }
+    done
+    [ $((running + needed)) -gt "$slots" ] || return 0
+    sleep 0.2
+  done
+}
+
+while read -r name config broken expected extra || [ -n "$name" ]; do
+  case $name in '' | '#'*) continue ;; esac
+  [ -n "$expected" ] && [ -z "$extra" ] || fail "runs.txt has a malformed line: $name"
+  if [ "$#" -gt 0 ]; then
+    case " $* " in *" $name "*) ;; *) continue ;; esac
+  fi
+  [ ! -e "$work/$name.workers" ] || fail "runs.txt names $name twice."
+  workers=1
+  [ "$expected" != pass ] || workers=4
+  wait_for_slots "$workers"
+  echo "$workers" > "$work/$name.workers"
+  (
+    trap 'mkdir -p "$work/$name"; touch "$work/$name/done"' EXIT
+    run_tlc "$name" "$config" "$broken" "$expected" "$workers"
+  ) < /dev/null &
+  names+=("$name")
+done < "$model/runs.txt"
+[ "${#names[@]}" -gt 0 ] || fail "No TLC run was selected."
+wait
+
+failed=0
+for name in "${names[@]}"; do
+  result=$(cat "$work/$name/result" 2> /dev/null || echo "The run did not start.")
+  if [ "$result" = ok ]; then
+    echo "ok   $name: $(summary_of "$work/$name/log")"
+  else
+    echo "FAIL $name: $result"
+    tail -n 60 "$work/$name/log" 2> /dev/null || true
+    failed=1
+  fi
+done
+exit "$failed"
