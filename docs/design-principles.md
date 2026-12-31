@@ -118,7 +118,7 @@ Run the same commands on `main` and on the branch, each in its own temporary wor
 
 ### Proof for each change type
 
-The changed files decide the change type. The table in `scripts/checks/pr-verification` maps each path to one, and the check fails for a path that is not in the table. A pull request can have more than one type, and then needs the proof of each.
+The changed files decide the change type. The table in `scripts/checks/pr-verification` maps each path to one, and the check fails for a path that is not in the table. A pull request can have more than one type. It then shows the result of each one under a heading with the name of the type, such as `#### Sync server`.
 
 | Change type | Proof |
 | --- | --- |
@@ -128,7 +128,7 @@ The changed files decide the change type. The table in `scripts/checks/pr-verifi
 | Extension | Control Chrome for Testing through the DevTools Protocol, as the [specification](specs/browser-extension.md#measurement) requires, and give its version. The first pull request with extension code replaces the placeholder `scripts/checks/extension-budget` with the real measurement. The official results for EB-1 to EB-23 come from Guilherme's MacBook, the reference machine. |
 | Desktop UI | Attach screenshots from before and after the change, on macOS and on Linux. For an animation or a flow with several steps, add a short video without sound. |
 | Repository tooling | Run the changed script, check, or model. Show it accept a good input and reject a bad one. This type covers `scripts/`, `.github/`, the models in `verification/`, and the settings of the tools. It is code, so it is never "Docs only". |
-| Docs only | `scripts/check` and the usual review are enough. Only documentation can have this type. |
+| Docs only | `scripts/check` and the usual review are enough. Only documentation can have this type. A Markdown file that a shell can run is a script. |
 
 ### Where to capture
 

@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Tests scripts/check with stubs for the slow checks.
+# scripts/checks/repository-tooling runs it.
+set -euo pipefail
+
+# shellcheck source=scripts/tests/support
+source "$(dirname "$0")/support"
+
+new_repository check
+seen=$work/seen
+cat > "$work/bin/blood" << END
+#!/usr/bin/env bash
+env > "$seen/blood"
+echo "blood $(sed -n 's/^blood_version=//p' "$root/scripts/check")"
+END
+chmod +x "$work/bin/blood"
+stubs="crypto-vectors vault server tla extension-budget repository-tooling"
+for name in $stubs; do
+  printf '#!/usr/bin/env bash\nenv > "%s/%s"\n' "$seen" "$name" > "$repo/scripts/checks/$name"
+done
+commit_all "Replace the slow checks"
+main=$head
+
+check() {
+  rm -rf "$seen" "$FAKE_GH/calls" "$FAKE_GH/environment"
+  mkdir "$seen"
+  try env GH_ENTERPRISE_TOKEN=dummy-three GITHUB_ENTERPRISE_TOKEN=dummy-four github_token=dummy-five \
+    "$@" "$repo/scripts/check" ${pr_arguments[@]+"${pr_arguments[@]}"}
+}
+
+# Every stub must have run, and none may have a token.
+expect_no_token() {
+  local reason='' name
+  for name in $stubs blood; do
+    if [ ! -f "$seen/$name" ]; then
+      reason="$name did not run"
+    elif grep -qiE '^(GH|GITHUB)_(ENTERPRISE_)?TOKEN=|dummy-' "$seen/$name"; then
+      reason="$name got a token"
+    fi
+  done
+  report "$1" "$reason"
+}
+
+expect_gh_token() {
+  local tokens
+  tokens=$(grep -E '^(GH|GITHUB)_(ENTERPRISE_)?TOKEN=|dummy-' "$FAKE_GH/environment" || true)
+  if [ "$tokens" = "$2" ]; then report "$1" ""; else report "$1" "gh got \"$tokens\", expected \"$2\""; fi
+}
+
+pr_arguments=()
+check GH_TOKEN=dummy-one GITHUB_TOKEN=dummy-two
+expect "scripts/check passes without a pull request" 0 "- pass: Proof files" "- pass: Tests of the repository checks" \
+  "scripts/check at $main on "
+case $output in *"ull request"* | *dummy-*) reason="the output names a pull request" ;; *) reason= ;; esac
+[ ! -e "$FAKE_GH/calls" ] || reason="gh ran"
+report "scripts/check without a pull request never calls gh" "$reason"
+expect_no_token "scripts/check without a pull request gives no check a token"
+
+pr_arguments=(--pr 7)
+start "Repository tooling" scripts/example
+verify
+check GH_TOKEN=dummy-one GITHUB_TOKEN=dummy-two
+expect "scripts/check passes with a valid pull request" 0 "- pass: Pull request verification" \
+  "scripts/check at $head on " " for pull request #7"
+expect_no_token "scripts/check with a pull request gives no other check a token"
+expect_gh_token "scripts/check gives gh GH_TOKEN first" "GH_TOKEN=dummy-one"
+check GITHUB_TOKEN=dummy-two
+expect_no_token "scripts/check gives no other check GITHUB_TOKEN"
+expect_gh_token "scripts/check gives gh GITHUB_TOKEN if there is no GH_TOKEN" "GH_TOKEN=dummy-two"
+check SHELLOPTS=xtrace GH_TOKEN=dummy-one
+case $output in *dummy-one*) reason="the output has the token" ;; *) reason= ;; esac
+report "scripts/check prints no token if Bash traces every command" "$reason"
+check SHELLOPTS=allexport GH_TOKEN=dummy-one
+expect_no_token "scripts/check gives no other check a token if the shell exports every variable"
+check
+expect "scripts/check passes if gh uses its stored login" 0 "- pass: Pull request verification"
+expect_gh_token "scripts/check gives gh no token if there is none" ""
+
+sed '/^## Verification/,$d' "$body" > "$body.new" && mv "$body.new" "$body"
+verify
+check GH_TOKEN=dummy-one
+expect "scripts/check fails if the pull request has no Verification" 1 "- FAIL: Pull request verification" \
+  "- pass: Clean tree" 'no "## Verification" section'
+
+add_file shot.png
+check GH_TOKEN=dummy-one
+expect "scripts/check fails if a capture is committed" 1 "- FAIL: Proof files"
+
+while IFS= read -r arguments; do
+  # shellcheck disable=SC2206 # The words are separate arguments.
+  pr_arguments=($arguments)
+  check GH_TOKEN=dummy-one
+  expect "scripts/check explains its usage for \"$arguments\"" 2 "Usage: scripts/check [--pr <number>]"
+  reason=
+  [ -z "$(ls "$seen")" ] || reason="a check ran"
+  report "scripts/check runs no check for \"$arguments\"" "$reason"
+done << 'END'
+--pr
+--pr abc
+--pr 0
+--pr 7 8
+7
+--help
+END
+
+finish

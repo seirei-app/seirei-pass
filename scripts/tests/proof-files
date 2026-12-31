@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Tests scripts/checks/proof-files.
+# scripts/checks/repository-tooling runs it.
+set -euo pipefail
+
+# shellcheck source=scripts/tests/support
+source "$(dirname "$0")/support"
+
+new_repository proof
+proof_files=$repo/scripts/checks/proof-files
+
+try "$proof_files"
+expect "proof-files accepts a clean history" 0 "No commit up to HEAD has proof media"
+
+for path in a.png a.jpg a.jpeg a.gif a.webp a.avif a.heic a.bmp a.tif a.tiff a.mp4 a.m4v a.mov a.webm \
+  a.mkv a.avi a.pdf a.svg a.ppm a.PGM a.heif docs/Shot.PNG typescript logs/Typescript run.typescript run.cast run.ttyrec run.HAR \
+  proof/a.txt docs/proofs/a.txt .proof/a.txt Proof-Output/deep/a.txt "with space.png"; do
+  restart
+  add_file "$path"
+  try "$proof_files"
+  expect "proof-files rejects $path" 1 "- $path (" "added in ${head:0:12}"
+done
+
+for path in proof.md docs/proof-of-work/a.txt typescript.md src/a.ts png; do
+  restart
+  add_file "$path"
+  try "$proof_files"
+  expect "proof-files accepts $path" 0
+done
+
+restart
+add_file shot.png
+added=$head
+git -C "$repo" rm -q shot.png
+commit_all "Delete the capture"
+try "$proof_files"
+expect "proof-files rejects a capture that a later commit deleted" 1 "- shot.png (media, added in ${added:0:12})"
+
+restart
+git -C "$repo" checkout -q -b side
+add_file side.png
+git -C "$repo" rm -q side.png
+commit_all "Delete the capture"
+git -C "$repo" checkout -q -
+add_file other.txt
+git -C "$repo" merge -q --no-edit side
+try "$proof_files"
+expect "proof-files rejects a capture on a merged branch" 1 "- side.png ("
+
+restart
+printf '\211PNG\r\n\032\n\000\000\000\rIHDR' > "$repo/notes.txt"
+commit_all "Add renamed media"
+try "$proof_files"
+expect "proof-files rejects renamed media" 1 "- notes.txt (binary"
+
+echo '*.txt diff' > "$repo/.gitattributes"
+commit_all "Call it text"
+try "$proof_files"
+expect "proof-files ignores an attribute that hides renamed media" 1 "- notes.txt (binary"
+
+mkdir -p "$repo/.git/info"
+echo '*.txt diff' > "$repo/.git/info/attributes"
+try "$proof_files"
+expect "proof-files ignores the attributes of the clone" 1 "- notes.txt (binary"
+rm "$repo/.git/info/attributes"
+
+mkdir -p "$XDG_CONFIG_HOME/git"
+echo '*.txt diff' > "$XDG_CONFIG_HOME/git/attributes"
+printf '[color]\n\tui = always\n[diff]\n\trenames = copies\n\tnoprefix = true\n' > "$XDG_CONFIG_HOME/git/config"
+git -C "$repo" rm -q .gitattributes
+commit_all "Delete the attributes"
+try "$proof_files"
+expect "proof-files ignores the user's git settings" 1 "- notes.txt (binary"
+rm -r "$XDG_CONFIG_HOME/git"
+
+restart
+add_file run.log "Script started on 2026-12-31 21:38:04+00:00 [COMMAND=\"true\"]"
+try "$proof_files"
+expect "proof-files rejects a recording with another name" 1 "- run.log (recorded output"
+restart
+add_file notes.md "The header is: Script started on 2026-12-31"
+try "$proof_files"
+expect "proof-files accepts text about a recording" 0
+
+restart
+sed "s|^product_files='\$|&\\
+icons/app.png|" "$proof_files" > "$work/with-product-file"
+cat "$work/with-product-file" > "$proof_files"
+add_file icons/app.png
+try "$proof_files"
+expect "proof-files accepts a path in product_files" 0
+add_file icons/app.png.png
+try "$proof_files"
+expect "proof-files rejects a path that only resembles one in product_files" 1 "- icons/app.png.png ("
+
+restart
+add_file second.txt
+git clone -q --depth 1 "file://$repo" "$work/shallow"
+try "$work/shallow/scripts/checks/proof-files"
+expect "proof-files fails in a shallow clone" 1 "Run: git fetch --unshallow"
+
+tree=$(git -C "$repo" rev-parse "$main^{tree}")
+rm -f "$repo/.git/objects/${tree:0:2}/${tree:2}"
+try "$proof_files"
+expect "proof-files fails if git cannot read a tree" 1 "the check is incomplete"
+rm -f "$repo/.git/objects/${main:0:2}/${main:2}"
+try "$proof_files"
+expect "proof-files fails if git cannot read a commit" 1 "the check is incomplete"
+
+finish

@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+# Tests which types, fields and parts scripts/checks/pr-verification needs.
+# scripts/checks/repository-tooling runs it.
+set -euo pipefail
+
+# shellcheck source=scripts/tests/support
+source "$(dirname "$0")/support"
+
+new_repository pr
+
+while IFS='|' read -r type path; do
+  start "$type" "$path"
+  accepts "a complete pull request: $type" "Pull request: #7" "Head commit: $head" "Merge base: $main" \
+    "Change type: $type" "A reviewer must judge"
+done << 'END'
+Crypto or vault format|vault/account.blood
+Sync server|server/src/a.ts
+CLI|cli/main.blood
+Extension|extension/a.ts
+Desktop UI|desktop/main.blood
+Repository tooling|scripts/example
+END
+
+# The proof of a code change must stay required, so each path is declared as documentation here.
+while IFS='|' read -r path needed; do
+  start "Docs only" "$path"
+  rejects "$path as documentation" "The change type is \"Docs only\", but these files are not documentation:
+    $path" "The change type \"$needed\" is missing. These files need it:
+    $path"
+done << 'END'
+.github/workflow.md|Repository tooling
+.github/a.yml|Repository tooling
+scripts/README.md|Repository tooling
+verification/tla/A.tla|Repository tooling
+.gitleaks.toml|Repository tooling
+.gitignore|Repository tooling
+.gitattributes|Repository tooling
+.editorconfig|Repository tooling
+crypto/a.blood|Crypto or vault format
+vault/smoke/main.blood|Crypto or vault format
+docs/specs/test-vectors/a.json|Crypto or vault format
+package.lock|Crypto or vault format
+workspace.blood|Crypto or vault format
+server/.gitignore|Sync server
+cli/a.blood|CLI
+extension/a.ts|Extension
+desktop/a.blood|Desktop UI
+END
+
+docs_only() {
+  start "Docs only" "$@"
+  sed -e '/^### Commands/,$d' -e '/^- Spec IDs:/d' "$body" > "$body.new"
+  mv "$body.new" "$body"
+}
+docs_only docs/a.md README.md LICENSE verification/tla/README.md vault/README.md docs/specs/test-vectors/README.md
+accepts "documentation with only the change type, commits and machine" "Change type: Docs only"
+edit "- Machine:" "- Machine:"
+rejects "documentation without a machine" 'The line "- Machine:" has no value'
+docs_only docs/a.md
+edit "- Head commit:" "- Head commit: $main"
+rejects "documentation with an old head commit" "Head commit is $main, but"
+
+start "Docs only" docs/runner.md
+chmod +x "$repo/docs/runner.md"
+commit_all "Make it a script"
+write_body
+rejects "an executable Markdown file as documentation" "    docs/runner.md"
+
+start "Repository tooling" other/a.txt docs/b.json
+rejects "a path that no change type covers" "No change type covers these files" "    other/a.txt" "    docs/b.json"
+
+restart
+git -C "$repo" mv scripts/fetch-wycheproof fetch-wycheproof.md
+commit_all "Rename code to documentation"
+fill_in "Docs only"
+write_body
+rejects "a rename from code to documentation as documentation" "    scripts/fetch-wycheproof"
+
+start "Repository tooling" scripts/a server/a.ts
+rejects "a missing change type" 'The change type "Sync server" is missing. These files need it:
+    server/a.ts'
+edit "- Change type:" "- Change type: sync SERVER ,  repository tooling"
+rejects "one result for two change types" 'The heading "#### Sync server" is missing' 'The heading "#### Repository tooling" is missing'
+after="#### Repository tooling
+
+$after
+
+#### sync server
+
+All tests pass."
+write_body
+edit "- Change type:" "- Change type: sync SERVER ,  repository tooling"
+rejects "a claim as the result of one of two change types" '"#### Sync server" only says that tests pass'
+edit "All tests pass." "$fence
+HTTP/1.1 409 Conflict
+$fence"
+accepts "two change types in any case" "Change type: Repository tooling, Sync server"
+
+tooling
+edit "- Change type:" "- Change type: Repository tooling, CLI"
+rejects "an extra change type without its proof" "The heading \"#### CLI\" is missing"
+after="#### Repository tooling
+
+$after
+
+#### CLI
+
+$fence
+allowed: exit code 0
+outside: exit code 3
+revoked: exit code 4
+$fence"
+write_body
+edit "- Change type:" "- Change type: Repository tooling, CLI"
+accepts "an extra change type with its proof" "Change type: CLI, Repository tooling"
+edit "- Change type:" "- Change type: Repository tooling, Magic"
+rejects "an unknown change type" '"Magic" is not a change type' "    Crypto or vault format"
+edit "- Change type:" "- Change type: Repository tooling, Docs only"
+rejects "documentation with another type" '"Docs only" cannot be combined'
+
+tooling
+sed '/^## Verification/,$d' "$body" > "$body.new" && mv "$body.new" "$body"
+rejects "a description without Verification" 'no "## Verification" section'
+: > "$body"
+rejects "an empty description" 'no "## Verification" section'
+
+tooling
+cp "$template" "$body"
+rejects "the unedited template" "still has HTML comments" 'The line "- Change type:" has no value' \
+  'The line "- Spec IDs:" has no value' 'The line "- Base commit:" has no value' \
+  'The line "- Head commit:" has no value' 'The line "- Machine:" has no value' \
+  '"### Commands" needs' '"### Before (main)" needs' '"### After (branch)" needs' \
+  '"### Captures" is empty' '"### Not checked" is empty'
+
+tooling
+edit "- Machine:" "- Machine: arch-vm <!-- which one? -->"
+rejects "a comment that is left in Verification" "still has HTML comments"
+
+for field in "Change type" "Spec IDs" "Base commit" "Head commit" Machine; do
+  tooling
+  edit "- $field:" ""
+  rejects "a missing field: $field" "The line \"- $field: <value>\" is missing"
+done
+for value in "" TODO "todo: later" TBD N/A - "?" ... None None. "None:" "None: TBD" "\`\`"; do
+  tooling
+  edit "- Machine:" "- Machine: $value"
+  rejects "a field with the value \"$value\"" 'The line "- Machine:" has no value'
+done
+tooling
+edit "- Machine:" "- Machine: a
+- Machine: b"
+rejects "a repeated field" 'The line "- Machine:" is there 2 times'
+
+for heading in "### Commands" "### Before (main)" "### After (branch)" "### Captures" "### Not checked"; do
+  tooling
+  edit "$heading" ""
+  rejects "a missing part: $heading" "The heading \"$heading\" is missing"
+  tooling
+  printf '\n%s\n\nMore.\n' "$heading" >> "$body"
+  rejects "a repeated part: $heading" "The heading \"$heading\" is there 2 times"
+done
+
+for placeholder in TODO ... "<TBD>" "# todo" N/A; do
+  tooling
+  commands="$fence
+$placeholder
+$fence"
+  before=$commands
+  after=$commands
+  write_body
+  rejects "code blocks with only \"$placeholder\"" '"### Commands" needs the exact commands' \
+    '"### Before (main)" needs the output' '"### After (branch)" needs the output'
+done
+
+tooling
+commands="Run the script."
+write_body
+rejects "commands without a code block" '"### Commands" needs the exact commands'
+commands="$fence
+
+$fence"
+write_body
+rejects "an empty code block" '"### Commands" needs the exact commands'
+
+tooling
+after="It now refuses the file."
+write_body
+rejects "a result without output" '"### After (branch)" needs the output'
+tooling
+before="It accepted the file."
+write_body
+rejects "a main result without output" '"### Before (main)" needs the output' 'write "Not on main:"'
+before="Not on main:
+the script does not exist there."
+write_body
+accepts "a behavior that main does not have"
+for reason in "" " TODO" " N/A"; do
+  before="Not on main:$reason"
+  write_body
+  rejects "\"Not on main:$reason\" without a reason" '"### Before (main)" needs the output'
+done
+
+tooling
+for note in None TODO; do
+  captures=$note
+  write_body
+  rejects "captures with only \"$note\"" '"### Captures" is empty'
+done
+tooling
+edit "macOS, because" "None."
+rejects "an unexplained \"None.\" under Not checked" '"### Not checked" is empty'
+
+finish

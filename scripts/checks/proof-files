@@ -5,7 +5,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 # File names can hold any bytes, and tr and awk on macOS reject some of them in UTF-8.
-export LC_ALL=C
+export LC_ALL=C GIT_NO_REPLACE_OBJECTS=1
 
 # Files that the product needs, such as icons. One exact path on each line.
 product_files='
@@ -19,19 +19,30 @@ fail() {
 shallow=$(git rev-parse --is-shallow-repository)
 [ "$shallow" = false ] || fail "The clone is shallow. Run: git fetch --unshallow"
 
-# An attribute such as "*.txt diff" makes git report a binary file as text. In an empty directory
-# and without an index, git finds no .gitattributes file.
-git_directory=$(git rev-parse --absolute-git-dir)
+# An attribute such as "*.txt diff" makes git report a binary file as text. An empty repository that
+# only borrows the commits has no attributes and no settings.
+objects=$(git rev-parse --path-format=absolute --git-path objects)
 empty=$(mktemp -d)
 trap 'rm -rf "$empty"' EXIT
+git init -q --bare --template= "$empty"
 
+# Prints each commit and the files that it changed, with the given options of git diff-tree.
+history_files() {
+  git rev-list HEAD |
+    GIT_DIR=$empty GIT_OBJECT_DIRECTORY=$objects GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_ATTR_NOSYSTEM=1 \
+      git -c core.attributesFile=/dev/null diff-tree --stdin -r -m --root --numstat --no-renames -z "$@" |
+    tr '\000\001-\010\012-\037\177' '\n?'
+}
+
+tab=$(printf '\t')
 # With -z, git prints a commit hash and then the files of that commit. The newest commit is first,
 # so the last commit that is seen for a path is the one that added it.
 found=$(
-  git rev-list HEAD |
-    GIT_INDEX_FILE=$empty/index git -C "$empty" --git-dir="$git_directory" --work-tree=. \
-      -c core.attributesFile=/dev/null diff-tree --stdin -r -m --root --numstat --no-renames -z |
-    tr '\000\001-\010\012-\037\177' '\n?' |
+  {
+    history_files &&
+      # The first line that the command "script" writes gives away a recording with any name.
+      history_files --text -G'^Script started on ' | sed "s/^[0-9][0-9]*$tab/recording$tab/"
+  } |
     product_files=$product_files awk '
       BEGIN {
         FS = "\t"
@@ -44,8 +55,8 @@ found=$(
         sub(/^[^\t]*\t[^\t]*\t/, "", path)
         if (path in product) next
         name = tolower(path)
-        if (name ~ /\.(png|jpe?g|gif|webp|avif|heic|bmp|tiff?|mp4|m4v|mov|webm|mkv|avi|pdf)$/) reason = "media"
-        else if (name ~ /(^|\/)typescript$|\.(typescript|cast|ttyrec|har)$/) reason = "recorded output"
+        if (name ~ /\.(a?png|jpe?g|jfif|gif|webp|avif|hei[cf]|bmp|tiff?|svgz?|p[bgpn]m|mp4|m4v|mov|webm|mkv|avi|pdf)$/) reason = "media"
+        else if (name ~ /(^|\/)typescript$|\.(typescript|cast|ttyrec|har)$/ || $1 == "recording") reason = "recorded output"
         else if (name ~ /(^|\/)(proofs?|\.proof|proof-output)\//) reason = "in a directory for proof"
         else if ($1 == "-") reason = "binary"
         else next

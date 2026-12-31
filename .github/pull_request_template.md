@@ -29,7 +29,8 @@ machine. It can delete the rest of this section.
 Change type: one or more of these, with commas between them:
 Crypto or vault format, Sync server, CLI, Extension, Desktop UI, Repository tooling, Docs only
 Spec IDs: the rules in docs/specs that this change covers, such as VF-3.
-Base commit: the full hash that "git merge-base origin/main HEAD" prints.
+Base commit: the full hash that "git merge-base origin/main HEAD" prints. If the base branch of the
+pull request is not main, use that branch in the command and in "Before".
 Head commit: the full hash of the last commit. Run the proof again after each push.
 Machine: the computer, its operating system, and its processor.
 -->
@@ -42,16 +43,17 @@ Machine: the computer, its operating system, and its processor.
 
 ### Commands
 
-<!-- The exact commands, in a code block, so that a reviewer can repeat them. -->
+<!-- The exact commands, between two lines with ```, so that a reviewer can repeat them. -->
 
 ### Before (main)
 
-<!-- What the commands printed at the base commit, in a code block.
+<!-- What the commands printed at the base commit, between two lines with ```.
 If the behavior does not exist there, write "Not on main:" and what is missing. -->
 
 ### After (branch)
 
-<!-- What the commands printed at the head commit, in a code block. -->
+<!-- What the commands printed at the head commit, between two lines with ```. With more than one
+change type, put the result of each one under a heading such as "#### Sync server". -->
 
 ### Captures
 

@@ -18,6 +18,8 @@ fi
 for name in $(git rev-parse --local-env-vars); do unset "$name"; done
 unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML
 
+# Tracing, such as with "bash -x", would print the token.
+set +x
 # Only the check of the pull request gets the token. Without one, gh uses its stored login.
 github_token=${GH_TOKEN:-${GITHUB_TOKEN:-}}
 export -n github_token
