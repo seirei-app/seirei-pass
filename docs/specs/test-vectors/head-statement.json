@@ -1,0 +1,364 @@
+{
+	"schema": 1,
+	"format_version": 1,
+	"group": "head-statement",
+	"cases": [
+		{
+			"id": "head-statement-001",
+			"comment": "A statement whose issued_at is a full hour. Each byte of seq is different, which shows the byte order.",
+			"section": "sync-protocol.md#head-statements",
+			"operation": "encode",
+			"input": {
+				"structure": "HeadStatement",
+				"fields": {
+					"protocol_version": 1,
+					"vault_id": "028c6fa12929a6566473df2d85f8e244",
+					"device_id": "635ef42c0849cf359885db3b4a79760695535eae1227cc472661b9396f476d06",
+					"seq": "283686952306183",
+					"head_hash": "0a0c2f871b96cdb0bfedd3c67f0e93736f8af76b4201e6b4269ae97cd9844cb2",
+					"issued_at": "1798675200000"
+				}
+			},
+			"output": {
+				"bytes": "0001028c6fa12929a6566473df2d85f8e244635ef42c0849cf359885db3b4a79760695535eae1227cc472661b9396f476d0600010203040506070a0c2f871b96cdb0bfedd3c67f0e93736f8af76b4201e6b4269ae97cd9844cb2000001a2c9657800",
+				"layout": [
+					{
+						"field": "protocol_version",
+						"offset": 0,
+						"length": 2
+					},
+					{
+						"field": "vault_id",
+						"offset": 2,
+						"length": 16
+					},
+					{
+						"field": "device_id",
+						"offset": 18,
+						"length": 32
+					},
+					{
+						"field": "seq",
+						"offset": 50,
+						"length": 8
+					},
+					{
+						"field": "head_hash",
+						"offset": 58,
+						"length": 32
+					},
+					{
+						"field": "issued_at",
+						"offset": 90,
+						"length": 8
+					}
+				],
+				"labelled": "7365697265692d706173732f73796e632f76312f686561642d73746174656d656e74000001028c6fa12929a6566473df2d85f8e244635ef42c0849cf359885db3b4a79760695535eae1227cc472661b9396f476d0600010203040506070a0c2f871b96cdb0bfedd3c67f0e93736f8af76b4201e6b4269ae97cd9844cb2000001a2c9657800"
+			}
+		},
+		{
+			"id": "head-statement-002",
+			"comment": "A statement about the genesis, with issued_at 1. A decoder does not check that it is a full hour.",
+			"section": "sync-protocol.md#head-statements",
+			"operation": "encode",
+			"input": {
+				"structure": "HeadStatement",
+				"fields": {
+					"protocol_version": 1,
+					"vault_id": "b45b94831d034f52cbd99fefa708a212",
+					"device_id": "e06f6e6575a6aa56d68bdf3ef1379db142ca1e59e6ebd07daa9f2c23a7a51c94",
+					"seq": "1",
+					"head_hash": "9779913f06c0acc433fd5295bade97ad670520b0ce442dfe2433a4c42fc094dd",
+					"issued_at": "1"
+				}
+			},
+			"output": {
+				"bytes": "0001b45b94831d034f52cbd99fefa708a212e06f6e6575a6aa56d68bdf3ef1379db142ca1e59e6ebd07daa9f2c23a7a51c9400000000000000019779913f06c0acc433fd5295bade97ad670520b0ce442dfe2433a4c42fc094dd0000000000000001",
+				"layout": [
+					{
+						"field": "protocol_version",
+						"offset": 0,
+						"length": 2
+					},
+					{
+						"field": "vault_id",
+						"offset": 2,
+						"length": 16
+					},
+					{
+						"field": "device_id",
+						"offset": 18,
+						"length": 32
+					},
+					{
+						"field": "seq",
+						"offset": 50,
+						"length": 8
+					},
+					{
+						"field": "head_hash",
+						"offset": 58,
+						"length": 32
+					},
+					{
+						"field": "issued_at",
+						"offset": 90,
+						"length": 8
+					}
+				],
+				"labelled": "7365697265692d706173732f73796e632f76312f686561642d73746174656d656e74000001b45b94831d034f52cbd99fefa708a212e06f6e6575a6aa56d68bdf3ef1379db142ca1e59e6ebd07daa9f2c23a7a51c9400000000000000019779913f06c0acc433fd5295bade97ad670520b0ce442dfe2433a4c42fc094dd0000000000000001"
+			}
+		},
+		{
+			"id": "head-statement-003",
+			"comment": "The greatest seq and issued_at",
+			"section": "sync-protocol.md#head-statements",
+			"operation": "encode",
+			"input": {
+				"structure": "HeadStatement",
+				"fields": {
+					"protocol_version": 1,
+					"vault_id": "9d68737f7518710d19c480f128b80aea",
+					"device_id": "5571adb98e4ca8f122546863290beb77cfaf257328b38a76f344854045e0568b",
+					"seq": "9007199254740991",
+					"head_hash": "56273b991771a481ea6db668579444083c1c9f26b8a53fa1d159523e57e4efb9",
+					"issued_at": "9007199254740991"
+				}
+			},
+			"output": {
+				"bytes": "00019d68737f7518710d19c480f128b80aea5571adb98e4ca8f122546863290beb77cfaf257328b38a76f344854045e0568b001fffffffffffff56273b991771a481ea6db668579444083c1c9f26b8a53fa1d159523e57e4efb9001fffffffffffff",
+				"layout": [
+					{
+						"field": "protocol_version",
+						"offset": 0,
+						"length": 2
+					},
+					{
+						"field": "vault_id",
+						"offset": 2,
+						"length": 16
+					},
+					{
+						"field": "device_id",
+						"offset": 18,
+						"length": 32
+					},
+					{
+						"field": "seq",
+						"offset": 50,
+						"length": 8
+					},
+					{
+						"field": "head_hash",
+						"offset": 58,
+						"length": 32
+					},
+					{
+						"field": "issued_at",
+						"offset": 90,
+						"length": 8
+					}
+				],
+				"labelled": "7365697265692d706173732f73796e632f76312f686561642d73746174656d656e740000019d68737f7518710d19c480f128b80aea5571adb98e4ca8f122546863290beb77cfaf257328b38a76f344854045e0568b001fffffffffffff56273b991771a481ea6db668579444083c1c9f26b8a53fa1d159523e57e4efb9001fffffffffffff"
+			}
+		},
+		{
+			"id": "head-statement-004",
+			"comment": "Empty input",
+			"section": "sync-protocol.md#head-statements",
+			"operation": "decode",
+			"input": {
+				"structure": "HeadStatement",
+				"bytes": ""
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-statement-005",
+			"comment": "Cut in the middle of protocol_version",
+			"section": "sync-protocol.md#head-statements",
+			"operation": "decode",
+			"input": {
+				"structure": "HeadStatement",
+				"bytes": "00"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-statement-006",
+			"comment": "Cut before vault_id",
+			"section": "sync-protocol.md#head-statements",
+			"operation": "decode",
+			"input": {
+				"structure": "HeadStatement",
+				"bytes": "0001"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-statement-007",
+			"comment": "Cut in the middle of vault_id",
+			"section": "sync-protocol.md#head-statements",
+			"operation": "decode",
+			"input": {
+				"structure": "HeadStatement",
+				"bytes": "0001dde3ac6768622425"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-statement-008",
+			"comment": "Cut before device_id",
+			"section": "sync-protocol.md#head-statements",
+			"operation": "decode",
+			"input": {
+				"structure": "HeadStatement",
+				"bytes": "000168936755ce68ae83ddbdf0c5178843a0"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-statement-009",
+			"comment": "Cut in the middle of device_id",
+			"section": "sync-protocol.md#head-statements",
+			"operation": "decode",
+			"input": {
+				"structure": "HeadStatement",
+				"bytes": "00016df45aea04dbdc0e2e728e6d9975ab78afd46ddbd3910ec47c39eb09c086bafe"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-statement-010",
+			"comment": "Cut before seq",
+			"section": "sync-protocol.md#head-statements",
+			"operation": "decode",
+			"input": {
+				"structure": "HeadStatement",
+				"bytes": "0001ec3c7a04799ea4fa0ca50600d94046c92c01115fb69a40e4b1b238dc4f043a01a3b7610f0e5e4e2db9a215e3476e0abb"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-statement-011",
+			"comment": "Cut in the middle of seq",
+			"section": "sync-protocol.md#head-statements",
+			"operation": "decode",
+			"input": {
+				"structure": "HeadStatement",
+				"bytes": "0001d9b4159ed7150feb1cd4ce932e2c5ecb4dc6e7ab80d363f646f0e402b26fd45ebb90b0606710125d0be2a45282a2111000000000"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-statement-012",
+			"comment": "Cut before head_hash",
+			"section": "sync-protocol.md#head-statements",
+			"operation": "decode",
+			"input": {
+				"structure": "HeadStatement",
+				"bytes": "00015f6f3183cc150814b19c71517e81bbd172ef4098ed5cf5100de35cb9e10e714e83a530d755b9e7fe95529cbb60f885c60000000000000001"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-statement-013",
+			"comment": "Cut in the middle of head_hash",
+			"section": "sync-protocol.md#head-statements",
+			"operation": "decode",
+			"input": {
+				"structure": "HeadStatement",
+				"bytes": "00011aca827b08c1f8d2b683fcbde8b82f628139e92466424735f9b13d0062ea2c452b1cbe02587068d6d0a340643a27eedb00000000000000014183c52b28bcd8fbd2e92a9a60b83f00"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-statement-014",
+			"comment": "Cut before issued_at",
+			"section": "sync-protocol.md#head-statements",
+			"operation": "decode",
+			"input": {
+				"structure": "HeadStatement",
+				"bytes": "00018263a6a8c4d76e3b3b145e2cd41fcdd7b1ab11453bad373517b16a86c356b525488faa840788ed3f547943e28baa05870000000000000001f6ef69b49f88d4e1e37bab2ab330d947faef0b6548197d4946cfd139601241e3"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-statement-015",
+			"comment": "Cut in the middle of issued_at",
+			"section": "sync-protocol.md#head-statements",
+			"operation": "decode",
+			"input": {
+				"structure": "HeadStatement",
+				"bytes": "0001f611c5bed126b17457e51cd781fcd6e8e47fbbbaa4f2bb0ab0ce440938b93e6e14ecb4c849dc7178f546a277ce856ff10000000000000001de06e9fe79a089fd9669040ee064b9cf538138558292c3c366bab20e1000ceb800000000"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "head-statement-016",
+			"comment": "One extra byte at the end",
+			"section": "sync-protocol.md#head-statements",
+			"operation": "decode",
+			"input": {
+				"structure": "HeadStatement",
+				"bytes": "0001e1a8081faa69dd357fb0078cb791eda17090250379a11d0ccc42f9f51c490c50d029bb851188fd131cb2cf853d9dc53300000000000000019748992841d6c5705c441c420a6ffc648572da8ed3d14be4b177f70ed9781d9e000000000000000100"
+			},
+			"error": "E_TRAILING"
+		},
+		{
+			"id": "head-statement-017",
+			"comment": "vault_id is all zero",
+			"section": "sync-protocol.md#head-statements",
+			"operation": "decode",
+			"input": {
+				"structure": "HeadStatement",
+				"bytes": "000100000000000000000000000000000000a8aec882ccfac2e35e6ccba335a138d1e4b1ab5126a2a838d8018b37e24747de0000000000000001016e327f62b8d46501e8f6a7b3f685c8d3457ab2f8f8ae3410766f0938f022e50000000000000001"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "head-statement-018",
+			"comment": "seq is 2^53",
+			"section": "sync-protocol.md#head-statements",
+			"operation": "decode",
+			"input": {
+				"structure": "HeadStatement",
+				"bytes": "00017a153433cdccbe418135e4ac9a8f1fd0f8d31785ede9144e414bd40fa2bde6225ee4c19a927451b7942ca751231345e40020000000000000e557ab404f8a36c8bf29fa655edda52f97c29fd9d9b4405d97b1ef86df4efea50000000000000001"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "head-statement-019",
+			"comment": "seq is 2^64 - 1",
+			"section": "sync-protocol.md#head-statements",
+			"operation": "decode",
+			"input": {
+				"structure": "HeadStatement",
+				"bytes": "00011a73ff6c28a10c80f32fa06e93f986ab68a1b3f4f356c47d161b450f2417428b73cbd017bb109ef8817c419e7c16a0daffffffffffffffff59c9be2b479885eb56a164ae516c83bf7aa85c020f55b6ddcd85597f182fc6080000000000000001"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "head-statement-020",
+			"comment": "issued_at is 2^53",
+			"section": "sync-protocol.md#head-statements",
+			"operation": "decode",
+			"input": {
+				"structure": "HeadStatement",
+				"bytes": "0001b64e2bbdc92de072389b138871f46e93e471eebb135bd04a1c498a76fd222b63bc330102e11ca04b4e206dfb63f6b0ec0000000000000001058730f39c29ccb200345d30cc757d37813cb40ed7cd96fbf83ffba9d193a8cd0020000000000000"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "head-statement-021",
+			"comment": "issued_at is 2^64 - 1",
+			"section": "sync-protocol.md#head-statements",
+			"operation": "decode",
+			"input": {
+				"structure": "HeadStatement",
+				"bytes": "0001dbb03ac4397baafef10db1a257c778661176e1ec068eb4c90f024ac81789e905c4f3ecaa5e7cd9e7c0a726cee56d5d57000000000000000113710bbb6bd4c8caa3a0c68b4cfaeb41c8f730b92ba53c75c08e99e9cbbdfeeeffffffffffffffff"
+			},
+			"error": "E_VALUE"
+		}
+	]
+}

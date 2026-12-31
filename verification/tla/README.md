@@ -8,7 +8,7 @@ The model covers the design, not the code in this repository. It says nothing ab
 - [Files](#files)
 - [What is modeled](#what-is-modeled)
 - [Which property checks which invariant](#which-property-checks-which-invariant)
-- [Spec sentences that do not hold as written](#spec-sentences-that-do-not-hold-as-written)
+- [What the model changed in the specification](#what-the-model-changed-in-the-specification)
 - [Bounds](#bounds)
 - [Abstractions](#abstractions)
 - [What is not covered](#what-is-not-covered)
@@ -41,13 +41,14 @@ Version 1.7.4 is pinned because release 1.8.0 shares its download with a rolling
 ## What is modeled
 
 - **Honest devices** edit, sign, send, fetch, verify, merge, crash, and freeze by the rules of the specification.
-- **A hostile server** offers any device any operation that was ever sent, claims any older head, and delivers any statement that a device could have signed. This covers dropping, reordering, replaying, rolling back, forking, and withholding revocations. The model does not filter these offers. Only the client's checks do.
-- **An honest server** commits an operation with an atomic compare-and-swap on the head. Requests and replies can be late, repeated, or lost.
+- **A hostile server** offers any device any operation that was ever sent, claims any older head, and delivers any statement that a device could have signed. It can also invent a statement in the name of a device that the client does not know. This covers dropping, reordering, replaying, rolling back, forking, and withholding revocations. The model does not filter these offers. Only the client's checks do.
+- **An honest server** commits an operation with an atomic compare-and-swap on the head. Requests and replies can be late, repeated, or lost. Each reply carries every statement that the server accepted for a head up to that reply, also from revoked devices. The specification lets the server send fewer.
+- **A client** keeps the statements that it cannot check yet, with one limit for each known device and one limit for all unknown devices together.
 - **An adversary with a member's signing key** works with the hostile server. The adversary signs data operations or device changes on top of any operation.
 - **Device changes** need an approval that covers one exact change. Another member that verifies the change stores a notice in the same write.
 - **Recovery** starts after every device is lost. A new device opens a backup file and starts a new log.
 
-This is the life of one device. `Incomplete` has no field of its own in the model. It means that the device keeps a statement that its log has not reached.
+This is the life of one device. `Incomplete` has no field of its own in the model. It means that the device keeps a statement that it cannot check yet, or that it ever dropped one of an unknown device. The operator `ShowsCurrent` decides this.
 
 ```mermaid
 stateDiagram-v2
@@ -63,8 +64,8 @@ stateDiagram-v2
         Approved --> Signed: SignAgain, no new prompt
         Signed --> Current: the head moved and the change differs, or Cancel before it is sent
         Approved --> Current: Cancel or Crash, the approval is gone
-        Current --> Incomplete: a statement above the verified head
-        Incomplete --> Current: the log reaches it and the hashes match
+        Current --> Incomplete: a statement above the verified head, or by an unknown device
+        Incomplete --> Current: every kept statement was checked, and none of an unknown device was ever dropped
     }
 
     Live --> Frozen: rollback, fork, or invalid log
@@ -84,7 +85,8 @@ The [specification](../../docs/specs/sync-protocol.md#invariants-for-the-tla-mod
 | Invariant | Property | Checked with | Removed rule, and run |
 | --- | --- | --- | --- |
 | INV-1, no accepted rollback | `NoAcceptedRollback` | Both servers | `accept-only-extensions`, `inv-01` |
-| INV-2, fork detected | `ForkDetected`, narrower than the text, see [below](#spec-sentences-that-do-not-hold-as-written) | Hostile | `keep-statements-above-head`, `inv-02`. `freeze-on-bad-operation`, `inv-02-operation`. `compare-statements-with-log`, `inv-02-log`. |
+| INV-2, fork detected, part (a) | `ForkDetected` | Hostile | `keep-statements-above-head`, `inv-02`. `freeze-on-bad-operation`, `inv-02-operation`. `compare-statements-with-log`, `inv-02-log`. `check-revoked-signers`, `finding-signer`. `keep-unknown-signers`, `finding-late-member`. |
+| INV-2, part (b) | `NoCurrentOnFork` | Hostile | `warn-about-unknown-signers`, `finding-ever-member`. `keep-highest-statement`, `finding-full` and `finding-full-two`. `remember-dropped-unknown`, `finding-late-full`. |
 | INV-3, forks never join | `ForksNeverJoin` | Both servers | `check-prev-hash`, `inv-03` |
 | INV-4, convergence | `Convergence` | Both servers | `merge-own-from-log`, `inv-04` |
 | INV-5, order independence | `OrderIndependence` | `MergeOrder` | `replace-only-parents`, `inv-05` |
@@ -95,14 +97,16 @@ The [specification](../../docs/specs/sync-protocol.md#invariants-for-the-tla-mod
 | INV-10, new data uses the new key | `NewDataUsesNewKey` | Both servers | `encrypt-again`, `inv-10` |
 | INV-11, no doubled change | `NoDoubledChange` | `MergeOrder`, both servers | `drop-logged-changes`, `inv-11`. `skip-known-changes`, `inv-11-merge`. |
 | INV-12, one winner | `OneWinner` | Honest | `compare-and-swap`, `inv-12` |
-| INV-13, no false alarm | `NoFalseAlarm` | Honest | `discard-late-replies`, `inv-13` |
-| INV-14, outbox safety | `OutboxSafety`, wider than the text, see [below](#spec-sentences-that-do-not-hold-as-written) | Both servers | `store-before-use`, `inv-14`. `replace-only-oversized`, `inv-14-size`. |
+| INV-13, no false alarm | `NoFalseAlarm` | Honest | `discard-late-replies`, `inv-13`. `server-checks-statements`, `inv-13-statement`. |
+| INV-14, outbox safety | `OutboxSafety` | Both servers | `store-before-use`, `inv-14`. `replace-only-oversized`, `inv-14-size`. |
 | INV-15, no unannounced device change | `NoUnannouncedDeviceChange` | Both servers | `notice-in-same-write`, `inv-15` |
 | INV-16, approved changes only | `ApprovedChangesOnly` | Both servers | `require-approval`, `inv-16`. `approval-covers-one-change`, `inv-16-bound`. |
 | INV-17, recovery starts apart | `RecoveryStartsApart` | Hostile | `restore-starts-new-log`, `inv-17` |
-| Liveness | `EventuallySynced`, see [below](#spec-sentences-that-do-not-hold-as-written) | Honest | `sign-again`, `live`. `send-past-oversized`, `live-blocked`. |
+| Liveness | `EventuallySynced` | Honest | `sign-again`, `live`. `send-past-oversized`, `live-blocked`. |
 
-INV-2 and INV-14 need to know what a device received and what its user saved. The actions of the server and of the user record this in the fields `heard`, `ignored`, and `saved`. No client rule reads or writes them, so a wrong client cannot hide its mistake.
+INV-2 and INV-14 need to know what a device received and what its user saved. The actions of the server and of the user record this in the fields `heard` and `saved`. No client rule reads or writes them, so a wrong client cannot hide its mistake. Each entry of `heard` also says whether the specification makes the client keep it.
+
+INV-13 now depends on statements of revoked devices too. In `honest`, a client receives the statements of a device after its own log revoked that device. In `honest-thief`, someone with the key of a revoked device also signs statements about operations that lost the race for their place in the log. The server rejects those, because the hash is not in its log. `inv-13-statement` removes that check, and a client then freezes.
 
 `ClockMovesForward` checks the hybrid logical clock for every pair of small clock values.
 
@@ -118,26 +122,20 @@ The specification promises progress only with an honest server, fair scheduling,
 
 Bounds on edits and approvals end the new work. The runs use no symmetry and no state constraint, because both can hide a liveness error. The property covers devices that joined. It does not cover an enrollment that stopped before the new device joined.
 
-## Spec sentences that do not hold as written
+## What the model changed in the specification
 
-Three sentences are too strong, for the six reasons in this table. No rule is removed in these runs. The specification is unchanged, and each `finding-*` run must keep failing until it changes.
+The first version of the model found six ways in which INV-2, INV-14, and the liveness property did not hold as written. [R-002](../../docs/empirical-research.md#r-002-does-the-sync-protocol-keep-its-promises-in-a-bounded-model) records them. The specification now has these fixes, and the main runs check its text without exceptions of their own.
 
-| Sentence | Why it fails | Run |
-| --- | --- | --- |
-| INV-2, fork detected | The client checks statements "from a member". It ignores a statement about another branch if its own log revoked the signer. | `finding-signer` |
-| INV-2, fork detected | If the client also checks revoked signers, a signer that joined on the other branch is still unknown to it. | `finding-ever-member` |
-| INV-2, fork detected | A client ignores a statement whose signer is not in its log yet. The signer can become a member before the client reaches the fork. | `finding-late-member` |
-| INV-2, fork detected | A client whose space for statements is full drops new ones. The dropped one can be the only evidence. | `finding-full` |
-| INV-14, outbox safety | The [merge rules](../../docs/specs/sync-protocol.md#merge-rules) remove a version that is too large to send when the user edits the item again. | `finding-outbox` |
-| Liveness | A version that is too large to send stays in the outbox. | `finding-liveness` |
+Each run in this table must fail. A run either removes the new rule or checks the earlier wording with every rule on. If someone undoes a fix, the passing run in the last column fails as well.
 
-The main runs check the strongest form that we found to hold:
-
-- `ForkDetected` covers every operation. It covers a statement if the signer was a member in the log of the receiver when the statement arrived, and if the client had room to keep it.
-- `OutboxSafety` counts a version that was too large as kept when a later version of the same user took its place.
-- `EventuallySynced` lets an outbox hold only versions that are too large.
-
-`statements-ever` checks a possible repair for `finding-signer`, in which a client also checks statements from devices that its log revoked. The model has no repair for the other two gaps in the statement check.
+| Finding | Fix | Runs that must fail | Passing run |
+| --- | --- | --- | --- |
+| A client ignored a statement of a device that its log revoked. | It checks the statements of every device that its log ever added. | `finding-signer` | `statements-revoked`. No false alarm: `honest`, `honest-thief`. |
+| A client cannot verify a signer that joined only on the other branch. | INV-2 (a) covers only signers that the client's log added. By INV-2 (b), the client shows Incomplete and never Current. | `finding-ever-member`. Earlier wording: `wording-signer`. | `statements-revoked` |
+| A client ignored a statement whose signer it added later. | It keeps the statement, and checks it when its log adds the signer. If it has no room, it stays Incomplete. | `finding-late-member`, `finding-late-full` | `statements-late`, `statements-unknown` |
+| A client without room dropped the only evidence. | It always keeps the statement with the highest `seq`, and it is Incomplete until it has compared that one. | `finding-full`, `finding-full-two`. Earlier wording: `wording-full`. | `statements-full`, `statements-two` |
+| INV-14 did not allow for a change that is too large and that the user edits again. | INV-14 names this case. | Earlier wording: `finding-outbox` | `hostile-conflicts` |
+| The liveness property promised an empty outbox. | The outbox can hold changes that are too large. | Earlier wording: `finding-liveness` | `liveness-edits`, `liveness-blocked` |
 
 ## Bounds
 
@@ -152,7 +150,8 @@ Every bound is a condition on an action, so TLC explores each bounded model comp
 | Key rotations that revoke nobody | 1 |
 | Items | 1 in `Sync`, 2 in `MergeOrder` |
 | Versions in one graph | 3 with missing and foreign parents, 4 without them |
-| Statements that a client keeps per device | 64, which these runs never reach, or 1 in `StatementsFull.cfg` |
+| Statements that a client keeps for each known device | 64, which these runs never reach, 1 in `StatementsFull.cfg`, or 2 in `StatementsFullTwo.cfg` |
+| Statements that a client keeps for all unknown devices together | 64, which these runs never reach, or 1 in `StatementsUnknownFull.cfg`. The specification says 1,024. |
 
 No run uses every bound at once. Each config combines the few that matter for its scenario. An error that needs more devices, edits, or approvals than these is not found.
 
@@ -160,6 +159,9 @@ No run uses every bound at once. Each config combines the few that matter for it
 
 | Abstraction | Why it is acceptable |
 | --- | --- |
+| A client is Incomplete as soon as it keeps a statement. | The specification lets it show progress until the fetch ends. It never lets it show Current. |
+| The server invents only statements with a wrong signature, and only for a device that can still join. | An invented device that never joins has the same effect as this one before it joins. |
+| The limits are 1 or 2 instead of 64 and 1,024. | The rules for a full store are the same for every limit. TLC checks only these small ones. |
 | An operation contains the previous operation instead of its hash. | The specification asks for perfect hashes. Two operations are then equal exactly when their histories are equal. |
 | `sent` never shrinks. | A message that can arrive at any later time, or never, covers loss, delay, repetition, and reordering. |
 | A page and an append hold one operation. | A client that checks a longer page passes through the same states one by one. A hostile server can stop a page anywhere. |
@@ -177,7 +179,8 @@ No run uses every bound at once. Each config combines the few that matter for it
 - An approval that covers several vaults.
 - "Start a new log" after a fork. The model has the other new log, the one after a restore.
 - A server that loses data and gets it back from a client (HS-17). The model has only the rollback, the freeze, and the resume.
-- False head statements by an adversary, and change sets by an adversary that do decrypt.
+- False statements that a member or the holder of its key signs and a hostile server delivers. They can freeze a client or keep it Incomplete. INV-2 (b) needs a correct signer for the statements that a client drops.
+- Change sets by an adversary that do decrypt.
 - M6, `omitted` bodies, sessions, size limits other than a version that is too large, the last seen list, the direct comparison, and dismissing a notice.
 - Cryptography, metadata, and the steps inside an enrollment. The [threat model](../../docs/threat-model.md#how-to-check-these-properties) assigns these to other methods.
 

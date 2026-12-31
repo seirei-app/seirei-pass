@@ -53,7 +53,7 @@ Two groups of the conformance suite cover less than the protocol asks for:
 
 The protocol leaves these points open. The server does the following:
 
-- **Encoding.** Header and head statement are their fields in table order, 131 and 98 bytes. The lists in `epoch_change` are in ascending order of device ID.
+- **Encoding.** The lists in `epoch_change` are in ascending order of device ID.
 - **Success.** Challenges and sessions return `201`. Create and append return `{ "head": { "seq", "hash" } }`. A repeated create returns the head of the `genesis`, and a repeated append returns the current head.
 - **`400` or `422`.** Bytes that do not decode as a header, signature, or head statement are `malformed_request`. A decoded operation that breaks a rule is `invalid_operation`, including a batch that is not chained or has two `device_add` operations.
 - **`400`.** This also covers an unknown route or method, an empty batch, a content type other than `application/json`, a missing `after`, an unknown query parameter, and a head statement with another version or vault ID.

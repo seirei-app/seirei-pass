@@ -1,22 +1,25 @@
 # name  config  broken-rule-or-none  expected
 
 # Every rule is on.  The longest runs come first, so that the check ends sooner.
-statements-ever      StatementsEverMember.cfg  none  pass
-hostile-thief        HostileThief.cfg          none  pass
-liveness-edits       LivenessEdits.cfg         none  pass
-honest               Honest.cfg                none  pass
-recovery             Recovery.cfg              none  pass
-hostile-conflicts    HostileConflicts.cfg      none  pass
-merge-order-deep     MergeOrderDeep.cfg        none  pass
-hostile-approvals    HostileApprovals.cfg      none  pass
-hostile-edits        HostileEdits.cfg          none  pass
-hostile-key-copy     HostileKeyCopy.cfg        none  pass
-statements-full      StatementsFull.cfg        none  pass
-liveness             Liveness.cfg              none  pass
-liveness-blocked     LivenessBlocked.cfg       none  pass
-merge-order          MergeOrder.cfg            none  pass
-honest-rotation      HonestRotation.cfg        none  pass
-honest-thief         HonestThief.cfg           none  pass
+statements-unknown   StatementsUnknownFull.cfg  none  pass
+honest               Honest.cfg                 none  pass
+statements-revoked   StatementsRevoked.cfg      none  pass
+hostile-thief        HostileThief.cfg           none  pass
+hostile-approvals    HostileApprovals.cfg       none  pass
+liveness-edits       LivenessEdits.cfg          none  pass
+recovery             Recovery.cfg               none  pass
+hostile-key-copy     HostileKeyCopy.cfg         none  pass
+statements-late      StatementsLateMember.cfg   none  pass
+hostile-conflicts    HostileConflicts.cfg       none  pass
+merge-order-deep     MergeOrderDeep.cfg         none  pass
+hostile-edits        HostileEdits.cfg           none  pass
+statements-full      StatementsFull.cfg         none  pass
+statements-two       StatementsFullTwo.cfg      none  pass
+liveness             Liveness.cfg               none  pass
+honest-rotation      HonestRotation.cfg         none  pass
+merge-order          MergeOrder.cfg             none  pass
+honest-thief         HonestThief.cfg            none  pass
+liveness-blocked     LivenessBlocked.cfg        none  pass
 
 # One rule is off, and the invariant that needs it fails.
 inv-01  HostileEdits.cfg      accept-only-extensions         NoAcceptedRollback
@@ -44,6 +47,7 @@ inv-15  HostileApprovals.cfg  notice-in-same-write           NoUnannouncedDevice
 inv-16  HostileApprovals.cfg  require-approval               ApprovedChangesOnly
 inv-16-bound    HostileApprovals.cfg  approval-covers-one-change  ApprovedChangesOnly
 inv-17  Recovery.cfg          restore-starts-new-log         RecoveryStartsApart
+inv-13-statement  HonestThief.cfg  server-checks-statements  NoFalseAlarm
 live    Liveness.cfg          sign-again                     EventuallySynced
 live-blocked    LivenessBlocked.cfg  send-past-oversized         EventuallySynced
 
@@ -51,10 +55,16 @@ live-blocked    LivenessBlocked.cfg  send-past-oversized         EventuallySynce
 hs-04   HostileEdits.cfg      none  NoHiddenFork
 hs-19   HostileThief.cfg      none  NoHiddenDeviceChange
 
-# Every rule is on, and a sentence of the specification is too strong.
-finding-signer       StatementsMember.cfg      none  ForkDetectedLiteral
-finding-ever-member  StatementsEverMember.cfg  none  ForkDetectedLiteral
-finding-late-member  StatementsLateMember.cfg none  ForkDetectedForLateMember
-finding-full         StatementsFull.cfg        none  ForkDetectedLiteral
-finding-outbox       OversizedChange.cfg       none  OutboxSafetyLiteral
-finding-liveness     OversizedChange.cfg       none  EventuallySyncedLiteral
+# One rule from the six findings of the model is off, and the finding comes back.
+finding-signer       StatementsRevoked.cfg     check-revoked-signers       ForkDetected
+finding-ever-member  StatementsRevoked.cfg     warn-about-unknown-signers  NoCurrentOnFork
+finding-late-member  StatementsLateMember.cfg  keep-unknown-signers        ForkDetected
+finding-late-full    StatementsUnknownFull.cfg remember-dropped-unknown    NoCurrentOnFork
+finding-full         StatementsFull.cfg        keep-highest-statement      NoCurrentOnFork
+finding-full-two     StatementsFullTwo.cfg     keep-highest-statement      NoCurrentOnFork
+
+# Every rule is on, and an earlier wording of the specification is too strong.
+wording-signer       StatementsRevoked.cfg     none  ForkDetectedOldWording
+wording-full         StatementsFull.cfg        none  ForkDetectedOldWording
+finding-outbox       OversizedChange.cfg       none  OutboxSafetyOldWording
+finding-liveness     OversizedChange.cfg       none  EventuallySyncedOldWording
