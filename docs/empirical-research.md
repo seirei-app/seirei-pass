@@ -37,7 +37,8 @@ An entry has one of these statuses: `Open`, `Decided`, `Inconclusive`, or `Super
 | [R-009](#r-009-which-argon2id-does-the-vault-core-use) | 2026-12-31 | Which Argon2id does the vault core use? | Decided | The one that `crypto.awslc` links. The cost still needs the measurement in F4. |
 | [R-010](#r-010-what-does-blood-0028-not-do-for-the-vault-core) | 2026-12-31 | What does BLOOD 0.0.28 not do for the vault core? | Decided | Seven limits, each with what we did about it. |
 | [R-011](#r-011-what-makes-a-password-manager-extension-slow-and-which-limits-can-ours-keep) | 2026-12-31 | What makes a password manager extension slow, and which limits can ours keep? | Decided | Large scripts in every frame, and watching every page change. A small detector and a vault that stays in the app. Guilherme answered EX-1 to EX-19, see R-012. |
-| [R-012](#r-012-what-do-the-answers-to-ex-1-to-ex-19-need-from-browsers-and-operating-systems) | 2026-12-31 | What do the answers to EX-1 to EX-19 need from browsers and operating systems? | Decided | Host folders for each browser, copies that the app marks, and a search in memory. Arc no longer exists. EX-20 to EX-29 are open. |
+| [R-012](#r-012-what-do-the-answers-to-ex-1-to-ex-19-need-from-browsers-and-operating-systems) | 2026-12-31 | What do the answers to EX-1 to EX-19 need from browsers and operating systems? | Decided | Host folders for each browser, copies that the app marks, and a search in memory. Arc no longer exists. Guilherme answered EX-20 to EX-29, see R-013. |
+| [R-013](#r-013-can-one-submit-listener-notice-a-login) | 2026-12-31 | Can one submit listener notice a login? | Decided | Yes, for a form that the person sends. It misses pages without a form, and a stopped worker can lose the report. |
 
 ## Entries
 
@@ -771,13 +772,84 @@ Guilherme decided EX-1 to EX-19 on 2026-12-31. The [specification](specs/browser
 - The app writes the host manifest only for browsers that the person connects, with the folders above.
 - The app, not the extension, makes and marks each copy.
 - Titles join the index in memory, and the search shares the limit EB-23.
-- Arc stays in the text of EX-15. [EX-20](specs/browser-extension.md#open-questions) asks Guilherme what follows from its end.
+- Arc stays in the text of EX-15. [EX-20](specs/browser-extension.md#decisions) dropped it later.
 
-The numbers for saves and searches, and the other new rules, are proposals with the IDs EX-20 to EX-29.
+The numbers for saves and searches, and the other new rules, were proposals with the IDs EX-20 to EX-29. Guilherme answered them later on the same day, see [R-013](#r-013-can-one-submit-listener-notice-a-login) and the [decisions](specs/browser-extension.md#decisions).
 
 #### Revisit when
 
-Guilherme answers EX-20 to EX-29, a browser changes its folders, BX-32 fails in a browser, or the app gets its first clipboard code.
+A browser changes its folders, BX-32 fails in a browser, or the app gets its first clipboard code.
+
+### R-013: Can one submit listener notice a login?
+
+- Status: Decided
+- Date: 2026-12-31
+- Author: Claude Opus 5.6, for Guilherme
+- Related: [issue #41](https://github.com/seirei-app/seirei-pass/issues/41), [submit listener](specs/browser-extension.md#submit-listener), [R-011](#r-011-what-makes-a-password-manager-extension-slow-and-which-limits-can-ours-keep), EX-20 to EX-29
+
+#### Question
+
+EX-26 says that the extension offers to save a login after the person sent a login form. The performance design allows no observer and no timer. Does a single `submit` listener in the detector see the logins, can a page trigger it by itself, does the report survive the navigation, and does it fit the limits?
+
+#### Deciding result
+
+EX-26 was decided before the test, so the test decides the rules and not whether the feature exists.
+
+- Use the listener alone if it sees a click on the button and the Enter key, and if the detector stays below 2,048 bytes.
+- If a page can cause a trusted event without the person, require something else in addition.
+- If a report gets lost, write down when. Do not add a timer, an observer, or an open port for it.
+
+#### Method
+
+- We wrote a throwaway extension with the detector of the specification and a `submit` listener, a worker that forwards each report to a local server, and five small pages. The programs are not in the repository.
+- A script drove Chrome for Testing 153.0.8010.12, headless, with a new profile, over the DevTools protocol. Clicks and keys were input events of the browser. DevTools was not attached to the worker. The pages came over `http` from the same computer.
+- To stop the worker, the script closed its target, and checked that it was gone before it sent the form.
+- The computer has an Apple M4 Max and macOS 27.0. The load average was about 5.
+- The first run had an error: the button was outside the window, so the clicks missed it. We corrected the script and discarded that run.
+
+#### Evidence
+
+- Measured, one run for each case:
+
+| What happens | `submit` event at the document | `isTrusted` | `userActivation.isActive` |
+| --- | --- | --- | --- |
+| The person clicks the button, or presses Enter in the password field | Yes | True | True |
+| The page calls `requestSubmit()` or `button.click()`, and the person did nothing | Yes | **True** | False |
+| The page calls `requestSubmit()` after the person clicked somewhere else | Yes | True | True |
+| The page sends an event of its own | Yes | False | False |
+| The page calls `form.submit()` | No | | |
+| The page cancels the event and removes the form, like a single-page app | Yes | True | True |
+| The form is in an open shadow tree | No | | |
+| The page has no `form` element | No | | |
+
+- Measured: with a running worker, 20 of 20 reports arrived although the page navigated. None arrived twice, and each had the origin of the page that sent it.
+- Measured, against a simple design: with a stopped worker, the report depends on the website. In two sets of 12 for each case, 24 of 24 arrived without a navigation, 24 of 24 when the server answered after 300 ms, and 24 of 24 after 1,000 ms. When the server answered at once, **0 of 24** arrived, and 0 of 20 in an earlier set. We did not measure times between 0 and 300 ms.
+- Measured: the listener ran for 0.2 ms at the median and 0.6 ms at the most on a login form, and for 0.6 ms and 1.5 ms on a form with 500 inputs (40 runs each, elapsed time with the clock of the page).
+- Measured: the throwaway detector has 675 bytes after `gzip -9`, and 508 bytes without the listener.
+- Sourced, vendor: Google requires [2-Step Verification](https://developer.chrome.com/docs/webstore/program-policies/two-step-verification) for every account that publishes in the Chrome Web Store. This matters for EX-28.
+- Sourced, vendor, read again for EX-20: Arc for macOS and Windows [stopped working on 2026-12-22](https://arc.net/).
+
+#### Limits
+
+- One version of Chrome, headless, on one fast computer. No real website was tested, so we do not know how many logins the listener misses.
+- The time inside the listener is not the whole task. The [check](specs/browser-extension.md#runs-and-statistics) must measure the task.
+- A worker that Chrome stops by itself may behave differently from one that a script stops.
+- No app, no pairing, and no encryption took part.
+- Nobody tested whether a window of the app can open without taking the focus, or what happens on GNOME.
+
+#### Decision
+
+Guilherme decided EX-20 to EX-29 and the configurable limits on 2026-12-31. The [specification](specs/browser-extension.md#decisions) lists them. From this test follow these rules:
+
+- One `submit` listener in the detector. It needs a trusted event and a recent action by the person.
+- A click anywhere on the page is enough for the second condition, so the limits of EX-25 and the confirmation in the app remain necessary.
+- The specification names the logins that the listener misses, and the report that a stopped worker can lose. **Save this login** covers the first kind. Nothing in the browser brings back a lost report.
+
+We rejected an observer, a timer, the permission `webRequest`, and a script in the page's own world. The [specification](specs/browser-extension.md#rejected-alternatives) gives the reasons.
+
+#### Revisit when
+
+The real extension can be measured, people report that offers are missing on websites that they use, Chrome changes how it starts workers, or Guilherme answers EX-30, EX-31, or EX-32.
 
 ## Template
 
