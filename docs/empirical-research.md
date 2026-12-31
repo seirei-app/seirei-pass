@@ -39,6 +39,7 @@ An entry has one of these statuses: `Open`, `Decided`, `Inconclusive`, or `Super
 | [R-011](#r-011-what-makes-a-password-manager-extension-slow-and-which-limits-can-ours-keep) | 2026-12-31 | What makes a password manager extension slow, and which limits can ours keep? | Decided | Large scripts in every frame, and watching every page change. A small detector and a vault that stays in the app. Guilherme answered EX-1 to EX-19, see R-012. |
 | [R-012](#r-012-what-do-the-answers-to-ex-1-to-ex-19-need-from-browsers-and-operating-systems) | 2026-12-31 | What do the answers to EX-1 to EX-19 need from browsers and operating systems? | Decided | Host folders for each browser, copies that the app marks, and a search in memory. Arc no longer exists. Guilherme answered EX-20 to EX-29, see R-013. |
 | [R-013](#r-013-can-one-submit-listener-notice-a-login) | 2026-12-31 | Can one submit listener notice a login? | Decided | Yes, for a form that the person sends. It misses pages without a form, and a stopped worker can lose the report. |
+| [R-014](#r-014-does-blood-0029-change-what-the-vault-core-relies-on) | 2026-12-31 | Does BLOOD 0.0.29 change what the vault core relies on? | Decided | No change for the vault format. The seven limits of R-010 remain. `crypto.awslc` now checks Ed25519 keys. |
 
 ## Entries
 
@@ -320,7 +321,7 @@ Agents and processes:
 
 - Sourced: the NCSC says that prompt injection ["may never be totally mitigated"](https://www.ncsc.gov.uk/blog-post/prompt-injection-is-not-sql-injection), and OWASP says that ["no reliable prevention mechanism exists today"](https://genai.owasp.org/llm2026/llm012026-prompt-injection/). Both recommend few privileges.
 - Sourced: `/proc/<pid>/environ` holds [the initial environment](https://man7.org/linux/man-pages/man5/proc_pid_environ.5.html) of a process, also after the process changes it. Child processes [inherit variables](https://systemd.io/CREDENTIALS/).
-- Sourced: BLOOD 0.0.28 can replace a child's environment and the current process. It has a credential store only for macOS. We found no way to turn off core dumps. The [client's page](specs/cli.md#what-blood-0028-provides) links the source.
+- Sourced: BLOOD 0.0.28 can replace a child's environment and the current process. It has a credential store only for macOS. We found no way to turn off core dumps. The [client's page](specs/cli.md#what-blood-provides) links the source.
 
 The models:
 
@@ -852,6 +853,52 @@ Guilherme answered EX-30 to EX-32 later on the same day, see the [decisions](spe
 #### Revisit when
 
 The real extension can be measured, people report that offers are missing on websites that they use, or Chrome changes how it starts workers.
+
+### R-014: Does BLOOD 0.0.29 change what the vault core relies on?
+
+- Status: Decided
+- Date: 2026-12-31
+- Author: Claude Opus 5.6, for Guilherme
+- Related: [issue #46](https://github.com/seirei-app/seirei-pass/issues/46), [R-010](#r-010-what-does-blood-0028-not-do-for-the-vault-core), [signature validation](specs/vault-format.md#signature-validation)
+
+#### Question
+
+[R-010](#r-010-what-does-blood-0028-not-do-for-the-vault-core) asks for another look when the project moves to another BLOOD release. Do the results of the cryptography and the vault format stay the same, and do the seven limits remain?
+
+#### Deciding result
+
+[Issue #46](https://github.com/seirei-app/seirei-pass/issues/46) set the condition: the same observable results on both versions. A vault that one version writes must also open with the other.
+
+#### Method
+
+On Linux x86_64 with btrfs, we ran the checks for [`crypto/`](../scripts/checks/crypto-vectors) and [`vault/`](../scripts/checks/vault) at commit `3f60821` with BLOOD 0.0.28, and on the upgrade branch with 0.0.29.
+
+A throwaway program, built with each version, did two more things. It opened the account that the release build of [`vault/smoke`](../vault/smoke/main.blood) leaves on the disk, in all four combinations of writer and reader. It also ran [`ed25519-verify.json`](specs/test-vectors/ed25519-verify.json) through `crypto.Unaudited` and `crypto.awslc`. The program is not in the repository.
+
+For the limits, we compared the source at tags `v0.0.28` and `v0.0.29`, and compiled small changes to the vault core and the crypto binding with both.
+
+#### Evidence
+
+- Measured: both versions pass the same 13 crypto tests and 69 vault tests, with the same number of cases.
+- Measured: each version opens the account that the other wrote, finds no damage, and reads the item back. Opening changes no file.
+- Sourced: `crypto.awslc` pins the same AWS-LC archives in both versions.
+- Measured: 52 vectors have a 32-byte key and a 64-byte signature. In 0.0.28, `crypto.awslc` accepts 12 that the rule rejects. In 0.0.29, it accepts 1, `ed-06-1`, where `R` is the identity. `crypto.Unaudited` accepts only that one in both versions.
+- Measured: `std.crypto.ed25519_public_key_valid`, which is new, gives the expected result for all 75 vectors with a 32-byte key.
+- Measured: `crypto.awslc` needs the `.Random` capability. Without it in the two `Dep` entries, `blood check` fails.
+- Sourced: the four limits of R-010 about files are the same in the source.
+- Measured: the other three limits of R-010 remain. Two more limits that comments in the code name also remain: a `for` loop needs a type with `clone`, and passing a `linear` value to C does not count as using it.
+
+#### Limits
+
+Nothing ran on macOS or Linux arm64 with 0.0.29. We read only the parts of the BLOOD changes that this project uses.
+
+#### Decision
+
+Use BLOOD 0.0.29. The vault format does not change. The app still runs its own [Ed25519 checks](specs/sync-protocol.md#how-to-implement-the-rule-on-each-platform), because both providers accept `R` as the identity.
+
+#### Revisit when
+
+The project moves to another BLOOD release.
 
 ## Template
 

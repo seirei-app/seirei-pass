@@ -12,7 +12,7 @@ cd "$root"
 commit=$(git rev-parse HEAD)
 host="$(uname -s) $(uname -m)"
 
-blood_version=0.0.28
+blood_version=0.0.29
 gitleaks_url=https://github.com/gitleaks/gitleaks/releases/download/v8.30.1
 lychee_url=https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2
 

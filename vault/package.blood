@@ -6,7 +6,7 @@ Package {
     test_caps: [.Clock, .Env, .Fs, .Random, .Stdio]
     deps: [
         Dep { name: "crypto", source: .Blood },
-        Dep { name: "crypto.awslc", source: .Blood, allow_ffi: true },
+        Dep { name: "crypto.awslc", source: .Blood, allow_ffi: true, caps: [.Random] },
         // Only for its Unicode 16.0.0 general categories.
         Dep { name: "regex", source: .Blood },
         Dep { name: "seirei.crypto", allow_ffi: true },
