@@ -31,6 +31,7 @@ An entry has one of these statuses: `Open`, `Decided`, `Inconclusive`, or `Super
 | [R-003](#r-003-does-a-comparison-with-one-device-make-it-safe-to-dismiss-a-fork-warning) | 2026-12-30 | Does a comparison with one device make it safe to dismiss a fork warning? | Superseded by R-004 | Yes for a fork with that device. No for a fork with a third device. |
 | [R-004](#r-004-does-a-match-with-every-member-close-the-gap) | 2026-12-31 | Does a match with every member close the gap? | Decided | Yes, except for a fork with a revoked device. |
 | [R-005](#r-005-how-can-an-agent-read-chosen-items-without-a-key-to-the-vault) | 2026-12-31 | How can an agent read chosen items without a key to the vault? | Decided | A signed bundle for each agent, with a new key each time. Guilherme accepted it with AG-1 to AG-15. |
+| [R-006](#r-006-can-a-new-log-end-a-fork-warning-without-hiding-the-fork) | 2026-12-31 | Can a new log end a fork warning without hiding the fork? | Decided | Yes, with an approval, a new vault ID, an archive, and no automatic merge. |
 
 ## Entries
 
@@ -340,6 +341,72 @@ The [specification](specs/agent-access.md#rejected-alternatives) lists the rejec
 #### Revisit when
 
 Agents get write access (AG-2) or an approval for each use (AG-10), real use shows that the limits of AG-8 or AG-9 are wrong, many agents need the same large scope, or an implementation shows that whole bundles are too slow.
+
+### R-006: Can a new log end a fork warning without hiding the fork?
+
+- Status: Decided
+- Date: 2026-12-31
+- Author: Claude Opus 5.6, for Guilherme
+- Related: [issue #25](https://github.com/seirei-app/seirei-pass/issues/25), [the rule](specs/sync-protocol.md#starting-a-new-log), [the model](../verification/tla/README.md#new-log), SY-16, and SY-17
+
+#### Question
+
+Guilherme decided that a user can leave the lasting fork warning by starting a new log from one device, without any other device. Which rules does the new log need, so that it neither hides the fork, nor takes in the other branch without a notice, nor loses a change?
+
+#### Deciding result
+
+Issue #25 set the first three rules before the first run. The fourth is the rule of R-003.
+
+- The client must never show Current on the old log after a fork, and a new log must never take in the forked branch silently.
+- An unsafe variant must fail, for example one that merges without the user or that ends the warning on the server's word.
+- Starting a new log must be reachable, also for the only device that is left.
+- Keep a rule only if a run without it fails, or say that no run needs it.
+
+#### Method
+
+TLC from TLA+ tools 1.7.4 with OpenJDK 21.0.13.1, on a MacBook with an Apple M4 Max. `scripts/checks/tla` repeats every run, except the changed models that the evidence names. An independent review then tried to break the text and the model. The [model README](../verification/tla/README.md#new-log) lists the configs.
+
+#### Evidence
+
+- Measured: with every rule on, the invariants hold in all five new configs. They cover a real fork, a warning about a device on another branch, a device that is the only member left, an old log with an agent, and a revoked device.
+- Measured: a client is Current in a new log after a real fork (8 states). The only member left can start a new log and then enroll another device (10 states).
+- Measured: a client that drops its evidence on the server's word continues on a fork. The shortest counterexample has 8 states.
+- Measured: the master password alone is not enough. A client that asks for it and then stays on the old log also continues on a fork, in 8 states. The approval protects against a person at an unlocked app, and only the new log ends the fork.
+- Measured: a new log takes in the other branch if the client copies versions from its evidence (10 states), or if a device adds its archive when it enrolls again (14 states).
+- Measured: a device loses a change if the start leaves out the outbox (4 states), or if an enrollment does not archive the old vault (10 states).
+- Measured, against the first draft: the review found that two properties were too weak. One compared only the `change_id` of each version, so a client that emptied every item passed. The other trusted the archive that the client writes itself, so a client that also put a foreign version there passed. The properties now compare whole versions with a record that no client rule reads, and both wrong clients fail in changed copies of the model.
+- Measured, against the first draft: a server can keep a client Incomplete on a real fork with a statement of a known member. The draft offered a new log only when the client was frozen or the device was unknown. The client now offers it in every status except Current.
+- Inferred, against the first draft: the review found two more holes in the text that the model cannot show. A failed enrollment locked a device out, because the log never accepts its `device_id` twice. Turning sync off removed the warning and the evidence without a password. The specification now has a rule for each.
+- Inferred, against the second draft: a second review read those fixes and found six more gaps in the text. The worst one let an enrollment overwrite the state of a frozen device. A device now refuses to enroll in a log that it already has or that it left. No run covers this.
+- Measured: the [agent access specification](specs/agent-access.md#after-a-restore-or-a-new-log) requires that a new log has no agents. A client that signs an old agent into the new log again fails (`inv-17-agent`, 8 states), and a user can create a new agent there (9 states).
+- Inferred: a new log does not revoke the old agents. A device that is still on the old log can go on publishing for them, and no rule on the starting device can stop that.
+- Not tested by any run: a device does not reply to a comparison about a log that it left. The specification has this rule because the user then learns that a new log exists.
+- Inferred, against the new log as a complete solution: a hostile server can start a warning in the new log at once, because an invented statement costs nothing. The user has to change or leave the server to end this.
+- Inferred: a new log does not remove someone who copied the device keys, because the new `genesis` wraps the vault key for the same key-agreement key.
+
+#### Limits
+
+The model has one new log, at most four devices, and one edit. It has no honest server together with a new log. It covers no code, no cryptography, and no crash inside the one atomic write that VF-6 requires. Nobody has tested whether people understand the list of versions that a new log lacks.
+
+#### Decision
+
+Guilherme decided that a new log from one device ends the warning. The [sync protocol](specs/sync-protocol.md#starting-a-new-log) defines the rules. The server does not change.
+
+We rejected these alternatives:
+
+- **Let the last device dismiss the warning with its password.** This is the variant that hides the fork above.
+- **Announce the new log in the old one.** A frozen client must not append. One stolen member could also move every other device to a log of its own.
+- **Let a device add its own unsent changes when it enrolls again.** They were made on top of a branch that the user may not want. The app lists them, and the user decides.
+- **Recognize the new log by a `change_id` that both logs have.** This needs no new field, but it misses a device whose log has no version in common with the new one. The enrollment reply names the replaced vaults instead, and the enrollment code already protects it.
+- **Keep archives in backup files.** The backup format has no mark for an archive, so a restore would make the old vault active again. The app says instead which versions are in no backup.
+- **Copy the agents into the new log.** The user would keep the tokens, but would also keep an agent that a stolen device added. The token also pins a position in the old log.
+- **Replace the device keys too.** One key pair serves every vault on the device, so this would remove the device from all its other logs.
+
+An independent witness that signs log heads is deferred as [SY-17](specs/sync-protocol.md#open-questions).
+
+#### Revisit when
+
+The app has an enrollment screen that people can test, or Guilherme takes up SY-17.
 
 ## Template
 

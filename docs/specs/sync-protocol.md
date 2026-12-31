@@ -14,6 +14,7 @@ This page is the normative specification of the Seirei Pass sync protocol, versi
 - [Device changes](#device-changes)
 - [Device enrollment](#device-enrollment)
 - [Device revocation and key rotation](#device-revocation-and-key-rotation)
+- [Starting a new log](#starting-a-new-log)
 - [Recovery](#recovery)
 - [Conflict resolution](#conflict-resolution)
 - [Metadata](#metadata)
@@ -37,7 +38,8 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 | Epoch | The period in which one vault key encrypts new data |
 | Item version | One saved state of one item, or its deletion |
 | Device change | A `device_add` operation, or an `epoch_change` operation that revokes at least one device |
-| Approval | One entry of the master password to add one device or to revoke a set of devices. See [Approval](#approval). |
+| Approval | One entry of the master password to add one device, to revoke a set of devices, or to start a new log. See [Approval](#approval). |
+| Archive | A read-only copy of a vault and its old log, on a device that left that log. See [The archive](#the-archive). |
 | Emergency Kit | The printable PDF with the Secret Key that the app makes during setup |
 | Backup file | An encrypted copy of the vaults that the app writes to a folder that the user chose. It is not a backup of the server or an old copy of the app's own files. |
 
@@ -446,6 +448,7 @@ For each vault, the client MUST store the following in the same atomic write as 
 | Clock state for [timestamps](#timestamps) | Keeps timestamps increasing |
 | [Notices](#notices) that the user has not dismissed | Shows every device change, also after a crash |
 | Sync status | Survives a restart |
+| The vault IDs of the logs that this log replaced, oldest first | Lets a device recognize a [new log](#when-another-device-meets-the-new-log) |
 
 The client MUST NOT advance the verified head before the operations up to it are verified and merged in that write.
 
@@ -521,7 +524,7 @@ A statement and its signature take 162 bytes. The limits are therefore 10,368 by
 | Status | Cause | Behavior |
 | --- | --- | --- |
 | Current | All checks pass | Normal sync |
-| Incomplete | Withheld operations or statements, an unknown signer, repeated bad responses, or a missing vault key | Keep syncing. Show a warning that names the device whose changes are missing. For an unknown signer, say that the server sent a statement by a device that is not in this vault, and offer the [signed comparison](#signed-comparison). |
+| Incomplete | Withheld operations or statements, an unknown signer, repeated bad responses, or a missing vault key | Keep syncing. Show a warning that names the device whose changes are missing. For an unknown signer, say that the server sent a statement by a device that is not in this vault, and offer the [signed comparison](#signed-comparison) and a [new log](#starting-a-new-log). If another cause lasts, offer a new log too. |
 | Frozen | Rollback, fork, or invalid log | Stop applying and appending for this vault. Show an error that stays visible. Fetch only to test the ways to continue below, and keep the [evidence](#checks-on-every-response) in each reply. |
 
 In the frozen state, the client MUST keep the last good state and MUST let the user read and edit locally. New edits go to the outbox. The client MUST NOT leave this state by itself, and the state MUST survive a restart.
@@ -532,9 +535,7 @@ The user has three ways to continue:
 
 - **Restore the server's log.** This is allowed only when the server's head is an ancestor of the verified head, and when no evidence and no stored statement of a known device contradicts the client's log. A server that forked the vault could otherwise claim an old head to end the frozen state. After the user approves, the client appends the missing operations again, byte for byte. This repairs a server that was restored from a backup. A device that joined after the backup is not in the restored log, so an older member has to do it.
 - **Resume.** This is allowed only when a new fetch returns a log that extends the verified head and passes every check, including the checks against all evidence and all stored statements of known devices. Other devices use it after one device restored the server's log.
-- **Start a new log.** The user picks one device. That device creates a new vault ID, a new random vault key, and a new `genesis`, then enrolls the other devices again. The app MUST NOT merge the branches of a fork without the user's decision. This choice leaves out every device that the user does not enroll again, so it needs an [approval](#approval) before the `genesis`, and each enrollment needs its own. A device that is left out gets no notice, because nothing in its log mentions the new one. The app MUST list the members of the old log, and MUST say that each of them stops syncing until the user enrolls it again.
-
-A new log carries the complete version history. The first device appends every version that it knows, parents first, with the original `change_id`, `timestamp`, and `parents`. It MAY set the body of a replaced version to `omitted`. Another device then appends, in the same way, only the versions whose `change_id` is missing from the new log. Because replaced versions keep their IDs, an old version cannot come back as a conflict.
+- **Start a new log.** This needs no other device, no help from the server, and no proof that the fork is over. [Starting a new log](#starting-a-new-log) defines it. The app MUST NOT merge the branches of a fork without the user's decision.
 
 ### What clients cannot detect
 
@@ -569,7 +570,7 @@ reply   = enc("comparison-reply", statement_b, signature_b, common_hash, proof)
 `statement_a` and `statement_b` are the [head statements](#head-statements) that each device signed and stored when it verified its current head, with their signatures. A comparison therefore needs no new head statement, and no server. `nonce` is 32 random bytes. `common_hash` is the other device's `operation_hash` at the lower of the two `seq` values.
 
 1. The asking device makes a request with a new nonce. It SHOULD sync first if the server answers. It keeps the request only in memory, with at most one open request for each vault. It accepts one valid reply for each request. It MUST discard the request after that reply, after 10 minutes, when the user cancels, when it freezes, when it stores or drops a new statement of an unknown device, and when the app locks or stops.
-2. The user gives the request to the other device, which MUST be unlocked. That device MUST refuse a request for a vault that it does not have. It checks `statement_a` by the same rules as a statement from the server. It MUST reply in every status, also if it is frozen or does not know the asking device. A device on another branch could otherwise not show the fork. The one exception is a device whose own log contains its revocation. It MUST NOT reply, and MUST tell the user that it was removed from the vault.
+2. The user gives the request to the other device, which MUST be unlocked. That device MUST refuse a request for a vault that it does not have. It checks `statement_a` by the same rules as a statement from the server. It MUST reply in every status, also if it is frozen or does not know the asking device. A device on another branch could otherwise not show the fork. There are two exceptions. A device whose own log contains its revocation MUST NOT reply, and MUST tell the user that it was removed from the vault. A device that has this vault only in its [archive](#the-archive) MUST NOT reply either. It MUST tell the user that a new log replaced the vault.
 3. The asking device checks that the reply decodes, that it names this vault and a device other than itself, and that both signatures pass for the open request. If its own verified log never added the signer, it has no key to check with. It then treats `statement_b` as one more statement of an unknown device. A reply that fails a check changes nothing else, and it MUST NOT freeze the client.
 4. The asking device compares `common_hash` with its own hash at the lower of the `seq` in its request and the `seq` in `statement_b`. It also checks `statement_b` by the same rules as a statement from the server.
 
@@ -586,7 +587,7 @@ The nonce makes the reply fresh. Without it, the other device's reply from befor
 Guilherme decided that a person can dismiss this warning, but only after a direct comparison with every current member of the device's own log. The client MUST NOT offer a dismissal unless all of these conditions hold at that moment:
 
 - Every other member in the client's own verified log has a match that counts.
-- At least one match counts. If the client is the only member left, there is nobody to compare with, and it cannot dismiss the warning. [SY-16](#open-questions) asks about this case.
+- At least one match counts. If the client is the only member left, there is nobody to compare with, and it cannot dismiss the warning. The user can [start a new log](#starting-a-new-log) instead, on this device and with any number of members.
 - The client is not frozen.
 
 #### Which matches count
@@ -634,12 +635,12 @@ Any member can add or revoke a device, and version 1 has no roles. Each device c
 
 ### Approval
 
-An approval is the master password, typed into the device that makes the change, to add one device or to revoke a set of devices. An unlocked session is not an approval.
+An approval is the master password, typed into the device that makes the change, to add one device, to revoke a set of devices, or to [start a new log](#starting-a-new-log). An unlocked session is not an approval.
 
-- The client MUST first show the exact change: which device it adds or which devices it revokes, and in which vaults. Then it asks for the master password.
+- The client MUST first show the exact change: which device it adds, which devices it revokes, or which logs it replaces, and in which vaults. Then it asks for the master password.
 - The client MUST NOT accept an unlocked session, an earlier entry of the password, a biometric check, or an operating system prompt instead.
 - The client checks the password on the device, as `docs/specs/vault-format.md` defines. It MUST NOT send the password, a value derived from it, or the result of the check to the server or to another device.
-- The client MUST NOT sign a device change before the check succeeds. After a wrong password or a cancelled prompt, it signs and sends nothing.
+- The client MUST NOT sign a device change or a new `genesis` before the check succeeds. After a wrong password or a cancelled prompt, it signs and sends nothing.
 - One approval covers only the change that the client showed. Each vault has its own log, so the change can need one operation in each listed vault. The client MUST show every listed vault in which the operation has not committed.
 - The client MUST keep the approval only in memory. It MUST discard the approval when the change commits in every listed vault, the user cancels, the app locks, or the app stops.
 - If the user cancels, the client MUST delete every signed operation of the change that it never sent. If it may have sent one, it MUST find out whether the operation committed. If it did, the client MUST tell the user, and MUST offer to revoke an added device.
@@ -681,21 +682,23 @@ A confirmation proves that the app on that device verified the change. It does n
 
 An enrolled device, the **approver**, admits a **new device**. The server never vouches for a key. The QR code contains only public data, so a photograph of it gives no access.
 
-1. The new device generates a signing key pair, a key-agreement key pair, and a 32-byte random nonce. The private keys never leave it.
+1. The new device generates a signing key pair, a key-agreement key pair, and a 32-byte random nonce. The private keys never leave it. A device that already has an account uses the [device keys](vault-format.md#device-keys) of that account and generates only the nonce.
 2. The new device shows a QR code of `enc("enrollment", protocol_version, signing_public_key, agreement_public_key, nonce)`. `enrollment_id` is the SHA-256 hash of those bytes. The app MUST also offer the same content as text, for a device without a camera. The new device then also shows a 20-digit request code.
 3. The person scans the code with the approver, which MUST be unlocked and have the status Current. The approver runs the [key check](#key-check) on the signing key. If the content arrived as text, the person MUST type the request code from the new device's screen into the approver, and the approver MUST stop if it does not match the text.
 4. The approver tells the person that the new device will be able to read the whole vault, and asks for an [approval](#approval) of this device. The app MUST NOT start this step from a link, a notification, or a server message.
 5. After the approval, the approver appends a `device_add` operation. Its key packages let the new device read every epoch in the log.
-6. After the commit, the approver sends an enrollment reply to `PUT /v1/vaults/{vault_id}/enrollments/{enrollment_id}`. The reply is encrypted to the new device's key-agreement key. It holds the server origin, `vault_id`, the hash of `genesis`, and the head at the `device_add` operation.
-7. The new device fetches the reply from `GET /v1/enrollments/{enrollment_id}`, from the server origin that the person typed. This request needs no session.
+6. After the commit, the approver sends an enrollment reply to `PUT /v1/vaults/{vault_id}/enrollments/{enrollment_id}`. The reply is encrypted to the new device's key-agreement key. It holds the server origin, `vault_id`, the hash of `genesis`, the head at the `device_add` operation, and the vault IDs of the logs that this log replaced. If there are more than 256 of those, it holds the newest 256.
+7. The new device fetches the reply from `GET /v1/enrollments/{enrollment_id}`, from the server origin that the person typed. This request needs no session. If the new log replaces a vault on the device, it now follows [the rules for a new log](#when-another-device-meets-the-new-log) as well.
 8. The approver shows a 20-digit code. The person **types it into the new device**. Both sides compute it as the first 16 bytes of `SHA-256(enc("enrollment-code", QR content, reply content))`, read as a big-endian integer, modulo 10^20.
 9. If the code matches, the new device starts a session and fetches the log from `seq` 1. It verifies that the log contains the `genesis` and the head from the reply, and that the operation at that head is its own `device_add`. It then opens every key package and publishes a head statement. If one does not open, enrollment fails.
 
 The code in step 8 proves to the new device that it joined the right vault. Without it, a hostile server could offer a vault of its own and collect whatever the person saves there. The person types the code because a "do they match?" button is easy to press without looking.
 
 - The request code is computed like the code in step 8, from `enc("enrollment-request-code", QR content)`. It protects the text on its way to the approver. Without it, someone who changes the text gets the vault keys in step 5, before the check in step 8.
-- The new device MUST NOT show the code that it expects in step 8, MUST NOT store user data in the vault before the code matches, and MUST erase its new keys after three wrong attempts or 10 minutes.
-- If enrollment fails after step 5, the approver MUST offer to revoke the new device. The revocation needs its own approval.
+- The new device MUST NOT show the code that it expects in step 8, MUST NOT store user data in the vault before the code matches, and MUST stop the enrollment after three wrong attempts or 10 minutes. If it has no account yet and the user does not try again, it erases its new keys.
+- If enrollment fails after step 5, the approver MUST first offer to try again. The new device shows a new QR code with the same keys. If a `device_add` in the log has exactly these two keys and the log has not revoked the device, the approver MUST NOT append another one. It sends a new reply that names the head at the existing operation, and steps 7 to 9 follow. This is not a device change, so it needs no approval. If the log contains the `device_id` in any other way, also as the author of `genesis`, the approver MUST stop and say why.
+- An enrollment never replaces what a device knows about a log. The new device MUST refuse a reply for a vault that it has in its [archive](#the-archive). It MUST also refuse one for a vault that it still has, if it is frozen there or if its own log there contains its current `device_id`. The app then says that the device already has this vault, and nothing changes. If the device has the vault and comes back with new keys, it keeps its verified head, statements, evidence, notices, and outbox. The fetched log MUST extend that head and pass every [check](#checks-on-every-response) against them. Otherwise, the enrollment fails.
+- If the user does not try again, the approver MUST offer to revoke the new device. The revocation needs its own approval. A device that this log revoked can return only with new device keys. They replace the [device keys](vault-format.md#device-keys) of its account, so the device also has to enroll again in every other vault that it syncs. The app on that device MUST say so before it creates them.
 - The server MUST accept one reply for each `enrollment_id`, limit it to 16 KiB, delete it after 10 minutes, and return the same `404` for unknown and expired IDs.
 
 A person can still be tricked into scanning an attacker's code. The master password does not help then, because the tricked person types it. The text in step 4 is the only defense before the device joins, so it needs a usability test. The [notice](#notices) on the other devices can reveal the mistake afterward. How the new device unlocks its local vault belongs to `docs/specs/vault-format.md` and to S3.
@@ -726,7 +729,131 @@ A server that cooperates with a revoked device can hide the revocation from devi
 
 ### The revoked device
 
-`device_revoked` is a claim by an untrusted server. The app MUST NOT delete the vault, the keys, or unsent changes because of it. It stops syncing, tells the user, and offers to export the unsent changes.
+`device_revoked` is a claim by an untrusted server. The app MUST NOT delete the vault, the keys, or unsent changes because of it. It stops syncing, tells the user, and offers to export the unsent changes. If the verified log contains the revocation, the app also offers to [start a new log](#starting-a-new-log). A stolen member could otherwise revoke every honest device and leave its user without sync.
+
+## Starting a new log
+
+A vault gets a new log in two cases. In both, the new log has a new `vault_id`, a new random vault key, epoch 1, one member, and no [agents](agent-access.md). No operation, statement, or key package of an old log is valid in it.
+
+| | Replace a log | Restore a backup file |
+| --- | --- | --- |
+| When | At least one device still works, and its user wants to leave the status Frozen or Incomplete, or the log revoked the device. | Every device is lost. |
+| Rules | This section | [Recovery](#recovery) |
+| The user enters | The master password, as an [approval](#approval) | The Secret Key and the master password |
+| Source of the items | The verified log and the outbox of this device | The backup file |
+| `item_id` and `change_id` | Kept | New |
+| Device keys | Kept | New on a device without an account |
+| Old log | Stays in the [archive](#the-archive) of this device | Not on this device |
+
+Guilherme decided in [issue #25](https://github.com/seirei-app/seirei-pass/issues/25) that a user can leave the lasting fork warning in this way without depending on other devices.
+
+### Replace a log
+
+The client MUST offer this in every [status](#what-the-client-does) except Current, and in every status if its own log contains its revocation. A server can also keep a client Incomplete without an unknown device, when it delivers a statement of a member and hides the operations. The number of members does not matter, and the device can be the only one. If the client could also restore the server's log or resume, the app SHOULD recommend that first, because every device then stays enrolled. If the device was revoked, the app MUST name the member that revoked it, and MUST say that the new log is a separate copy. This device gets no access to new data of the old log.
+
+1. The app lists every other member of the old log. It MUST tell the user to do this on one device only, and to enroll the others from it. It MUST say that none of them is in the new log, that each one stays on the old log until the user enrolls it again, and that nothing tells them about the new log. It MUST also say that the new log lacks every change that this device has not verified, and MUST name the author of each payload that this device [cannot read](#payloads-that-do-not-decrypt). It MUST list every [agent](#agents-and-the-new-log) of the old log, and say that each one ends for this vault. It MUST show every [notice](#notices) that the user has not dismissed.
+2. The app checks that the archive and the new vault fit together in the [limits of the account](vault-format.md#limits). If they do not, it MUST say so, and nothing changes. It MUST offer to delete an older archive, and to [restore a backup file](vault-format.md#restoring-a-backup) on a device without an account. That also ends the warning, but it brings no version history. If the archive and the vault fit, the user gives an [approval](#approval) for this new log.
+3. In one atomic write, the client creates the new vault with its signed `genesis`, puts the [versions of the old vault](#what-the-new-log-contains) in the new outbox, and moves the old vault to the [archive](#the-archive). A crash leaves the old vault with its warning, or the new vault and a complete archive.
+4. The approval ends with this write. The new vault opens and accepts edits without a server. It has no warning, because the evidence is about another `vault_id`.
+5. To sync, the client [creates the vault](#create-a-vault) on a server. That can need an admission token. The app SHOULD offer to use another server, because the old one may have caused the fork. Until a server accepts the `genesis`, the app MUST say that the vault does not sync yet. If a server refuses it, nothing changes on the device.
+6. The user [enrolls](#device-enrollment) each other device again, with one approval for each. If the archived log revoked that device, the app MUST say so before the approval.
+
+The client MUST send nothing more to the old log. This also applies to a device change that it already signed, in place of the [rule for a cancelled change](#approval).
+
+Turning sync off MUST NOT remove a warning, its evidence, or the list of replaced logs:
+
+- If the client could offer a new log at that moment, turning sync off means to replace the log without steps 5 and 6. This includes the approval.
+- A vault whose log replaced another one keeps its `vault_id` and its log when the user turns sync off. The client only stops using the server. It continues with the same log if the user turns sync on again.
+
+### What changes and what stays
+
+| Data | In the new log |
+| --- | --- |
+| `vault_id` | New random value |
+| Log, `seq`, and members | A new `genesis` by this device, which is the only member |
+| Agents | None. See [Agents and the new log](#agents-and-the-new-log). |
+| Vault key and epoch | A new random key for epoch 1. The client MUST NOT derive it from an earlier key or from the account key. The old keys of every epoch stay in the archive, and no key package of the new log holds one. |
+| Item keys | New for every version, because the client seals each version again for the new `vault_id` |
+| `item_id`, `change_id`, timestamps, and `parents` | Kept. Only the vault settings item gets the new `vault_id` as its `item_id`. |
+| Head, statements, evidence, matches, dismissals, and notices | Empty. The old ones stay in the archive. |
+| Clock state | Kept |
+| Device signing key, key-agreement key, and `device_id` | Kept. One pair of each serves [every vault on the device](vault-format.md#device-keys). Every signed operation and head statement names its `vault_id`, so none is valid in another log. |
+| Account key, master password, Secret Key, and Emergency Kit | Kept |
+
+**A new log does not remove someone who has this device's private keys.** That person can open the key package in the new `genesis`. The app MUST say this if a [notice](#notices) said that someone else may have the signing key. It MUST then recommend to [restore a backup file](#restore-after-losing-every-device) on a device without an account, which creates new device keys.
+
+### What the new log contains
+
+The client appends every version of its verified log, and then every unsent change, parents first. Each version keeps its `change_id`, `timestamp`, and `parents`. The client MAY set the body of a replaced version to `omitted`. Because replaced versions keep their IDs, an old version cannot come back as a conflict. A conflict of the old vault is still a conflict in the new one.
+
+The client MUST NOT take a version from an operation that it did not apply, from its evidence, or from anything that a server sends. The other branch of a fork therefore does not enter the new log. A payload that the client cannot read stays in the archive.
+
+Apart from the new `genesis`, the client copies only versions of items. It MUST NOT sign the device changes, key rotations, agent changes, or audit checkpoints of the old log again.
+
+| Not sent when the log is replaced | On the device that starts the new log | On every other device |
+| --- | --- | --- |
+| Unsent change | Goes to the new outbox with the same `change_id` | Stays in the outbox of the old vault. When the device enrolls, it moves to the archive. It enters the new log only if the [user adds it](#when-another-device-meets-the-new-log). |
+| Signed `data` batch, also one that the client may have sent | The batch goes to the archive, and the client MUST NOT send it again. Its versions go to the new outbox. | The same as an unsent change. When the device enrolls, the client MUST NOT send the batch again. |
+| Signed device change or agent change, or an approval that is still open | The change goes to the archive, the client MUST NOT send it again, and the approval ends. If the change covers several vaults, only the part for this vault ends. The app MUST tell the user that the change does not apply to the new log, and that it may have taken effect in the old one if the client sent it. | The same, when the device enrolls |
+| Version that is [too large](#limits) | Stays in the new outbox, and the app says that it cannot sync | The same as an unsent change |
+
+### The archive
+
+The archive holds everything that the client [stored](#what-the-client-stores) for the old vault: its log, items, vault keys, outbox, notices, statements, dismissals, and evidence. For [agents](agent-access.md), it also holds their operations, the exposure list, and the use log.
+
+- It is read-only, except for the use log. The app adds [use records that were still waiting](#agents-and-the-new-log), and the [deletion of old use records](agent-access.md#delete-old-records) still applies. The client MUST NOT sync it, append to its log, end its warning, or make it active again.
+- The app MUST let the user open it, and MUST show why the device left the old log.
+- Apart from those old use records, the client MUST NOT delete any part of it by itself, and MUST NOT delete it because of a server's message. Only the user can delete it, in a separate action. Before that, the app MUST say that the evidence of the fork, the exposure list, and the use log are lost, and MUST list each version that no other vault on the device has. The exposure list can be the only record of which passwords an old agent could read.
+- A backup file does not contain it, so a restore cannot make it active again.
+- The client MUST NOT send any part of it to a server, except the versions that the user adds to the new log.
+
+### Agents and the new log
+
+The [agent access](agent-access.md#after-a-restore-or-a-new-log) specification requires that a new log contains no agents. An agent in the old log can have been added on a branch that the user did not see, and the token pins a position in the old log. The user therefore creates each agent again.
+
+The following rules apply to every device when its old vault moves to the archive:
+
+- The client MUST stop publishing for the agents of the old vault, and MUST delete their local bundles for it. It MUST do this again at each unlock until the bundles are gone.
+- The app MUST NOT create an agent in the new log by itself. For each old agent, it MAY offer the old name and scope as a suggestion, because items keep their `item_id`. The expiry and the policies start again from the [defaults](agent-access.md#agent-details). The user [creates the agent](agent-access.md#create-an-agent) with an approval of its own. The agent gets a new key and a new token.
+- An agent can have scopes in several vaults. Its token stays valid for the vaults whose logs were not replaced. The app MUST say so. Because a token cannot get another vault, the app SHOULD offer to create one new agent for all of them, and then to revoke the old one in the other vaults.
+- A [revocation that is still pending](agent-access.md#revoke-an-agent) ends for this vault only, and its mark for this vault moves to the archive. The mark stays for every other vault of the agent, and the client still MUST NOT publish for the agent there. The app MUST say that the other devices on the old log do not know of the revocation.
+- The app MUST add local use records that still wait to the use log in the archive. The [daily limit](agent-access.md#rate-limits) applies, so this can take several days. The archive gets no new checkpoint, so a record that no checkpoint covers stays there. The app does not fetch more records from the server, so it MUST show the use log of an old agent as possibly incomplete. The exposure list stays available.
+
+**A new log does not revoke the old agents.** Their operations are still in the old log. An old token opens every bundle that it could open before. A device that is still on the old log can make new ones, and an agent with the server source can fetch them. The app MUST say so. It MUST recommend to enroll the other devices soon, and to change the passwords in the scope of an agent that the user does not trust.
+
+### When another device meets the new log
+
+The old log cannot announce the new one. A frozen device must not append to it, and such an operation would let one stolen member move all the others. Another device can meet the new log in these ways:
+
+| Event | What the device does |
+| --- | --- |
+| The user enrolls it in the new log. | It recognizes from the enrollment reply that the new log replaces its own vault. It then follows the steps below. |
+| A server sends an operation of the new log as part of the old one. | The `vault_id` is wrong, so this is an invalid log. The client enters the frozen state and applies nothing. |
+| The user compares it with a device that left the old log. | That device does not reply. It says that a new log replaced the vault, and offers to enroll the asking device. |
+
+Until then, the device continues on the old log and cannot know about the new one. On each member of the new log that has an archive, the app MUST show which members of the archived log are not in the new log yet, until the user dismisses that list.
+
+The new log replaces a vault on the device if the reply names the ID of that vault, or the ID of a log that this vault itself replaced. The second case covers two devices that each started a new log from the same old one. A device that enrolls and has such a vault does the following, whatever its status is:
+
+1. Before the user types the [enrollment code](#device-enrollment), the app MUST say that this is a new log, that it replaces the named vault on this device, and that the old vault will stop syncing. The code covers this information, so the server cannot change it.
+2. When the enrollment succeeds, the client stores the new vault and moves the old one to its archive, in one atomic write. If the enrollment fails, the old vault stays as it is.
+3. The new vault contains only what the new log contains. The client MUST NOT add anything from the archive by itself, not even its own unsent changes.
+4. The app MUST show a message that says which device started the new log and that the old vault is in the archive. It MUST list each version whose `change_id` the new log lacks, and say for each one whether it was unsent or which device wrote it. The message stays until the user dismisses it, also after a restart. The list stays in the archive. The app MUST say that these versions are in no new [backup file](vault-format.md#backup-files) until the user adds them. It MUST also show every notice of the old vault that the user has not dismissed.
+5. The user chooses versions to add, or none. The client appends the chosen ones as in [the new log](#what-the-new-log-contains). It first appends each missing version that they are based on. If the user did not choose that one, or its content is gone, its body is `omitted`. The [merge rules](#merge-rules) apply, so an item that both sides changed becomes a conflict that the user sees.
+
+A `change_id` that is already in the new log is never appended again. Two devices can therefore add the same version, and it takes effect once.
+
+### Why the server cannot end a warning
+
+Every message from the server can be a lie, and a server that forked the log gains the most from a client that forgets it. If any reply could end the frozen state or the warning, a hostile server would send that reply exactly when the fork is real. The client therefore MUST NOT start a new log, archive a vault, or drop evidence because of a response, an error code, an extra field, or an operation of another vault.
+
+A new log needs the master password, which the server never receives, and a `genesis` that this device signs. Another device enters it only through an enrollment, which the user confirms with a code that does not pass through the server.
+
+This has limits:
+
+- **The new log can get a warning too.** A hostile server can invent a statement or show an older head at no cost. It can do this again after every new log. Only another server, or no server, ends that.
+- **The new log is one side of the fork.** It holds what this device had verified. If a stolen member wrote changes on that side, they are in the new log. The user has to check them.
+- **The other members do not know.** They continue on the old log, and what they write there is not in the new log until the user adds it.
 
 ## Recovery
 
@@ -750,7 +877,7 @@ If every device is lost, the user needs a backup file, the Secret Key from the k
 1. The user opens the backup file in the app on a new device and enters both secrets. The app MUST do this step and the next two without a server.
 2. The app checks the complete file. If a secret is wrong or the file was changed, the app MUST report the failure and MUST NOT import a part of it.
 3. The app creates new vaults and new device keys, as VF-8 requires. The vaults open and accept edits from now on. The app MUST show the date of the backup file and say that later changes are missing.
-4. To sync again, the user enters the server origin and an [admission token](#create-a-vault). The kit holds neither, so the user gets them from the server's operator. For each vault, the app creates a log with a new `genesis` and appends the restored items.
+4. To sync again, the user enters the server origin and an [admission token](#create-a-vault). The kit holds neither, so the user gets them from the server's operator. For each vault, the app [starts a new log](#starting-a-new-log) and appends the restored items.
 5. The user enrolls each further device, with one approval for each.
 
 Neither the master password nor the Secret Key is ever sent to the server, as [Roles and trust](#roles-and-trust) requires.
@@ -785,7 +912,7 @@ The payload of a `data` operation is one encrypted change set. It holds one or m
 | `item_id` | 16 random bytes | The item |
 | `timestamp` | wall time and counter | See [Timestamps](#timestamps) |
 | `parents` | sorted list of `change_id` | The versions that this one replaces |
-| `body` | item content, `deleted`, or `omitted` | The complete new state of the item. `omitted` is allowed only for a replaced version that a client copies into a [new log](#what-the-client-does). |
+| `body` | item content, `deleted`, or `omitted` | The complete new state of the item. `omitted` is allowed only for a replaced version that a client copies into a [new log](#what-the-new-log-contains). |
 
 The author is the `device_id` in the operation header. An ordinary edit has one parent, the version that the user edited. A new item has none.
 
@@ -1014,6 +1141,11 @@ A scripted server attacks the real client. Each scenario states the status that 
 | HS-34 | As HS-33, but with a third client that is not on the other branch. The user first compares with the third client. | Incomplete after the match with the third client. The app does not offer a dismissal, and names the client on the other branch as missing. Frozen, fork, after a comparison with that client. |
 | HS-35 | Delivers a statement by a device that joined only on another branch. The client's log revokes the member that enrolled it. The user compares with every other member, and dismisses the warning. The server then delivers another `device_add` of the unknown device, on the client's own branch. | Current after the dismissal, on a fork with the revoked device. The app has named this limit. Frozen, fork, after the `device_add`. |
 | HS-36 | Delivers a second statement by an unknown device after all but one of the comparisons, with and without room for it | Incomplete after the last comparison. The app does not offer a dismissal until every member matches again. |
+| HS-37 | Shows a fork, or invents a statement by an unknown device. It then says in an error or an extra field that the vault was reset or replaced. | The status does not change. No vault is archived, and no evidence is dropped. |
+| HS-38 | Shows a fork. The user starts a new log, and the server then offers operations and statements of both old branches for the new vault. | Current after the start. An old statement changes nothing. Frozen, invalid log, after an old operation. No version of the other branch is in the new vault. |
+| HS-39 | Refuses to create the new vault, or says `201` and does not store it | The new vault opens and accepts edits. The archive is complete. |
+| HS-40 | Sends the `genesis` of a new log to a device that is still on the old log | Frozen, invalid log. Nothing is merged or archived. |
+| HS-41 | Delivers a statement by a member above the head, hides its operations, and refuses every append | Incomplete. The app offers a new log, and the client is Current in it. |
 
 ### Client suite
 
@@ -1045,20 +1177,36 @@ These scenarios test the client's own rules, with an honest server or none.
 | CL-22 | One of the members is lost | The app does not offer a dismissal. After the revocation of that member and a match with every other one, it does. |
 | CL-23 | The user revokes the only other device during the warning | The app does not offer a dismissal. |
 | CL-24 | One comparison matches, and the next one finds a fork. The user then compares with the first device again. | Frozen, fork, also after the last comparison and after a restart |
+| CL-25 | The only member left has the warning about an unknown device. Its user starts a new log and enrolls another device. | Current in the new log on both. The archive holds the statement. |
+| CL-26 | The client crashes at each step of the start of a new log, or of an enrollment that replaces a vault | The old vault with its status, or the new vault and a complete archive |
+| CL-27 | A device with an unsent change, a signed `data` batch, and a signed device change starts a new log | Each version is in the new log once, with its `change_id`. The old batch and the device change are never sent. |
+| CL-28 | A device with unsent changes and another branch enrolls in the new log | The app names the replaced vault before the code. The new vault has none of these versions, and the message lists all of them, also after a restart. |
+| CL-29 | After CL-28, the user adds one version of an item that the new log also changed | Only that version enters the new log, with `omitted` versions that it is based on. The item is in conflict. |
+| CL-30 | A device that left the old log gets a comparison request for it | No reply. The app says that a new log replaced the vault. |
+| CL-31 | The user deletes the archive | The app first names the evidence, the exposure list, the use log, and the versions that would be lost |
+| CL-32 | Two devices each start a new log from the same old one. One of them then enrolls in the log of the other. | The app says that the new log replaces its vault. That vault moves to the archive, and the message lists its versions that the other log lacks. |
+| CL-33 | A device with an account enrolls again, and the user types a wrong code three times. The user then tries again. | The log has one `device_add` for the device. The second try succeeds with a new reply and no new approval. |
+| CL-34 | The user turns sync off for a vault that is frozen or Incomplete | The app asks for the master password and replaces the log. The archive has the evidence, and the vault does not sync. After sync is on again, a device that enrolls from the old log recognizes the new one. |
+| CL-35 | A vault has agents with both sources, a pending revocation, and waiting use records. The user starts a new log, and a second device enrolls. | The app lists the agents before the approval. The new log has no agent. Neither device makes a bundle for an old agent, and their local bundles for the old vault are gone. The archive has the records and the exposure list. |
+| CL-36 | After CL-35, the user creates one of the agents again from the suggestion | An approval, a new agent ID, and a new token. The old token gets nothing from the new vault. |
+| CL-37 | An enrolled device gets a reply for a vault that it has, once while it is frozen, once while it is Current, and once with the vault only in its archive | It refuses each time. Its status, evidence, and outbox do not change. |
+| CL-38 | The verified log of a device contains its revocation. Its user starts a new log. | The app names the member that revoked the device. After the approval, the device is Current in the new log. |
+| CL-39 | The user starts a new log, and the archive and the new vault together exceed a limit of the account | The app says so before the approval, and nothing changes. |
+| CL-40 | An agent has scopes in two vaults and a pending revocation. The user starts a new log for one of them. | The device publishes for the agent in neither vault, and the revocation is still pending in the other one. |
 
 ### Keep the tests honest
 
-Each check MUST be seen to fail. The suite therefore includes broken servers and clients, and it passes only if they fail. At least these faults are needed: no compare-and-swap, a swap that compares `seq` only, an unconditional insert in a D1 batch, no K4 in the key check, last-writer-wins merging, a client that does not store its verified head, a client that accepts an unlocked session as an approval, a client that uses one approval for a different change, a client that stores a notice after the write that advances the head, a client that dismisses a warning without a comparison, and a client that dismisses it after a match with only one of several members.
+Each check MUST be seen to fail. The suite therefore includes broken servers and clients, and it passes only if they fail. At least these faults are needed: no compare-and-swap, a swap that compares `seq` only, an unconditional insert in a D1 batch, no K4 in the key check, last-writer-wins merging, a client that does not store its verified head, a client that accepts an unlocked session as an approval, a client that uses one approval for a different change, a client that stores a notice after the write that advances the head, a client that dismisses a warning without a comparison, a client that dismisses it after a match with only one of several members, a client that ends a warning because a server says so, and a client that adds its archive to a new log without asking.
 
 ## Invariants for the TLA+ model
 
-The model has at least three devices. One can be revoked, and one more can be added. All of them can be lost, and a new device can then restore a backup file. It has one hostile server and a network that loses, repeats, and delays messages. A device can crash between any two steps and restarts from its stored state. The model treats signatures and hashes as perfect. It treats an enrollment, an approval, and a restore as one step each.
+The model has at least three devices. One can be revoked, and one more can be added. All of them can be lost, and a new device can then restore a backup file. A device can start a new log, and others can enroll in it. It has one hostile server and a network that loses, repeats, and delays messages. A device can crash between any two steps and restarts from its stored state. The model treats signatures and hashes as perfect. It treats an enrollment, an approval, a restore, and the start of a new log as one step each.
 
 ### Safety
 
 | ID | Invariant |
 | --- | --- |
-| INV-1 | **No accepted rollback.** The verified log of a device only grows. Each earlier value is a prefix of each later value. |
+| INV-1 | **No accepted rollback.** The verified log of a device only grows. Each earlier value is a prefix of each later value. The one exception is a device that moves the complete log to its archive and enters a new log. It never returns to the old one. |
 | INV-2 | **Fork detected.** Suppose that the verified logs of two devices are not prefixes of each other, and that one of the two receives an operation or a statement that commits to the other's branch. (a) It is frozen as soon as its own log has reached that `seq`, and, for a statement, has also added the signer. The order of the two does not matter. This does not cover a statement that it [had no room to keep](#statements-that-the-client-cannot-check-yet). (b) Once its own log reaches that `seq`, it never shows Current, whoever signed the statement and whether or not it had room. The only exception is a statement that a [dismissal](#end-the-warning-about-an-unknown-device) covers, also as a drop, about a fork with a revoked device. INV-18 states it exactly. A reply in a signed comparison counts as received. |
 | INV-3 | **Forks never join.** After the verified logs of two devices diverge, no operation that one of them signs from then on enters the verified log of the other. |
 | INV-4 | **Convergence.** Two devices with the same verified log, an empty outbox, and a key for every epoch have the same current versions, displayed versions, members, and epoch. |
@@ -1071,11 +1219,13 @@ The model has at least three devices. One can be revoked, and one more can be ad
 | INV-11 | **No doubled change.** Retries, crashes, and lost replies never process one `change_id` twice. |
 | INV-12 | **One winner.** With an honest server, at most one append commits for each head, and the log never forks. |
 | INV-13 | **No false alarm.** With an honest server that never loses data, no device freezes. |
-| INV-14 | **Outbox safety.** A user's change is in the outbox or in the verified log from the moment it is saved, unless the device is revoked or lost, or the change was too large to send and the same user replaced it by editing that version again. |
+| INV-14 | **Outbox safety.** A user's change is in the outbox, in the verified log, or in the archive from the moment it is saved, unless the device is revoked or lost, or the change was too large to send and the same user replaced it by editing that version again. |
 | INV-15 | **No unannounced device change.** If the verified log of a device contains a device change from after that device joined, and the device did not make the change itself, the device has stored a notice for it. |
-| INV-16 | **Approved changes only.** Each device change that a correct device signs matches one approval for exactly that change. In one verified log, each approval matches at most one device change. |
-| INV-17 | **Recovery starts apart.** No operation of an old log is in the new log, and no device is a member of the new log unless its `genesis` or a `device_add` in it says so. |
+| INV-16 | **Approved changes only.** Each device change that a correct device signs, and each `genesis` that replaces a log, matches one approval for exactly that change. In one verified log, each approval matches at most one of them. |
+| INV-17 | **A new log starts apart.** After a restore or a replaced log, no operation of an old log is in the new log, and no device is a member of the new log unless its `genesis` or a `device_add` in it says so. No agent of an old log is in the new log. |
 | INV-18 | **A dismissal hides only a fork that a revoked device took part in.** Suppose that a device shows Current after a dismissal, and that it received an operation or a statement about another branch, at a `seq` that its log has reached. Then this was a statement, and it came before the dismissal. At the dismissal, the log had revoked a device that signed the statement or one of the operations of that branch that this log did not have. If the log has revoked no device, INV-2 (b) therefore holds without an exception. |
+| INV-19 | **A new log absorbs nothing silently.** Each version in a log that replaced another one was in the verified log or the outbox of the device that started it, was saved in the new log, or was added from an archive by a user's choice. |
+| INV-20 | **A new log starts complete.** A device that leaves a log has every version of its verified log and outbox, unchanged, in its archive. The device that started the new log also has each of them, unchanged, in the outbox or the verified log of its new vault. A body that became `omitted` counts as unchanged. |
 
 A reply to a request that the client gave up on does not count as received. INV-2 needs a signer that is correct for the statements that the client drops, because only a correct device signs one history. INV-3 depends on the signed `prev_hash`. INV-13 needs a separate run with an honest server. That run MUST include statements of revoked devices. INV-15 says nothing about a change that the server hides.
 
@@ -1089,6 +1239,7 @@ With an honest server, fair scheduling, and an end to new edits, every member th
 - The model MUST include the earlier rules and wording of INV-2, INV-14, and the liveness property as runs that fail, so that nobody restores them by mistake. [R-002](../empirical-research.md#r-002-does-the-sync-protocol-keep-its-promises-in-a-bounded-model) explains them. The same applies to the earlier rule that a match with one member is enough, see [R-004](../empirical-research.md#r-004-does-a-match-with-every-member-close-the-gap).
 - The model MUST include HS-04, HS-19, and HS-35 as reachable states, to document the limits of fork detection, of notices, and of a dismissal.
 - The model MUST include a state in which a client is Current after a dismissal. INV-18 would otherwise also hold if nobody could dismiss anything.
+- The model MUST include states in which a device is Current in a new log after a fork, also a device that was the only member left. It MUST include runs that fail because a client ends a warning on the server's word, or adds the other branch to the new log without the user.
 - The model does not cover the code, cryptography, metadata, or the steps inside an enrollment. The [threat model](../threat-model.md#how-to-check-these-properties) assigns enrollment and key secrecy to a protocol verifier such as ProVerif or Tamarin.
 
 ## Open questions
@@ -1112,7 +1263,8 @@ Only Guilherme can close these. The IDs `V`, `S`, and `P` refer to the [project 
 | SY-13 | Should cryptography enforce the approval, so that an unlocked app cannot sign a device change without the master password? | Only the app enforces it. A signing key that opens with the master password alone would be stronger, and it would change the vault format and the log. |
 | SY-14 | Answered in [issue #23](https://github.com/seirei-app/seirei-pass/issues/23). A person can end the warning that a statement by an unknown device causes, but only after a direct comparison. SY-15 says with which devices. | See [End the warning about an unknown device](#end-the-warning-about-an-unknown-device). |
 | SY-15 | Answered in [pull request #24](https://github.com/seirei-app/seirei-pass/pull/24). A dismissal needs a match with every current member of the device's own log. A lost device must be revoked first, and the dismissal stays blocked until then. | See [Which matches count](#which-matches-count). |
-| SY-16 | How can a person end the warning on the only device that is left in the log, for example after they revoked a lost one? There is nobody to compare with. While the warning lasts, the device cannot enroll another one either. | No dismissal is possible, because it would need no comparison at all. Sync and local editing continue. |
+| SY-16 | Answered in [issue #25](https://github.com/seirei-app/seirei-pass/issues/25). The user starts a new log from this device, with the master password and without any other device. This also works on the only device that is left, which can then enroll others. | See [Starting a new log](#starting-a-new-log). |
+| SY-17 | Deferred. Should an independent witness on another provider sign log heads together with the server, as in [Certificate Transparency](https://www.rfc-editor.org/rfc/rfc9162)? A client could then require both signatures, and a server could fork a log only if the witness helps. This needs answers about who runs the witness, what it learns, and what a client does when it is offline. | Not designed and not in version 1. Devices find a fork through [head statements](#head-statements) and [direct comparisons](#what-clients-cannot-detect). |
 
 Version 1 leaves out these features on purpose: log compaction, vault deletion through the API, file attachments, sharing between people, recovery through other people, and push notifications. [Notices](#notices) do not need push, because each device creates them from its own log. Until compaction exists, deleted and replaced ciphertext stays on the server. The payload hash in the header lets a later version remove old payloads without breaking the chain.
 
