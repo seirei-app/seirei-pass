@@ -724,6 +724,10 @@ priv fn pair_planted(mut a: Account, seed: [u8], name_mark: [u8]) -> Vec<Id<Pair
     out
 }
 
+/// Blocks of the size of a seed. The allocator hands out the block that was freed last. If a test frees
+/// these after a step, the search of the memory takes them, and not a block that the step leaked.
+priv fn spare_blocks() -> Vec<Vec<u8>> { [std.Vec.filled(32, 1u8) for _ in 0..PLANTED] }
+
 test "no signing seed stays in memory after a removal, an ended attempt, or a lock, and no name after a lock" {
     provide { RealDisk, std.sys.SystemStdio, FastCrypto, SecretKeyStore.File, Planted.Slot, PlantedRandom } {
         if !std.sys.Fs.exists("/proc/self/mem")? {
@@ -746,12 +750,16 @@ test "no signing seed stays in memory after a removal, an ended attempt, or a lo
 
             let _ = start_planted(mut a, seed)?
             assert count_in_memory(marks)?[0] >= 1
+            let spare = spare_blocks()
             a.cancel_pairing()
+            drop_unwiped(move spare)
             assert count_in_memory(marks)? == [0u64, 0]
 
             let _ = start_planted(mut a, seed)?
             assert count_in_memory(marks)?[0] >= 1
+            let spare = spare_blocks()
             let _ = a.start_pairing()?
+            drop_unwiped(move spare)
             assert count_in_memory(marks)? == [0u64, 0]
 
             for bad_key in [false, true] {
@@ -759,7 +767,9 @@ test "no signing seed stays in memory after a removal, an ended attempt, or a lo
                 assert count_in_memory(marks)?[0] >= 1
                 // A name that is too long is refused before the sealed box, and a bad key after the name.
                 let text = unmasked(BEFORE_TITLE, name, std.Vec.filled(if bad_key { 0 } else { 256 }, 0x61u8))
+                let spare = spare_blocks()
                 let refused = try a.finish_pairing(text, if bad_key { [0u8; 32] } else { extension_key("Chrome")? })
+                drop_unwiped(move spare)
                 wipe_bytes(mut text)
                 assert refused is .Err(.Rejected(e)) && e == (if bad_key { .Value } else { .Limit })
                 assert count_in_memory(marks)? == [0u64, 0]
@@ -770,14 +780,18 @@ test "no signing seed stays in memory after a removal, an ended attempt, or a lo
             let held = count_in_memory(marks)?
             std.sys.Stdio.eprintln("with $MANY unsaved pairings: $held copies of the seed and the name")
             assert held[0] >= MANY && held[1] >= MANY
+            let spare = spare_blocks()
             for pairing in unsaved { a.remove_pairing(pairing)? }
+            drop_unwiped(move spare)
             assert count_in_memory(marks)? == [0u64, 0]
 
             // Removed after a save, but before the commit that drops them.
             let saved = pair_planted(mut a, seed, name)?
             a.save()?
             assert count_in_memory(marks)?[0] >= MANY
+            let spare = spare_blocks()
             for pairing in saved { a.remove_pairing(pairing)? }
+            drop_unwiped(move spare)
             let left = count_in_memory(marks)?
             std.sys.Stdio.eprintln("after the removal: $left")
             assert left[0] == 0 && left[1] >= MANY
@@ -808,7 +822,9 @@ test "no signing seed stays in memory after a removal, an ended attempt, or a lo
                 first = list.with_secret { l => l.pairings[0].id }
                 assert count_in_memory(marks)?[1] >= 2 * MANY
             }
+            let spare = spare_blocks()
             let _ = a.sign_for_pairing(first, PAIRING_MESSAGE)?
+            drop_unwiped(move spare)
             assert count_in_memory(marks)? == held
         }
         left = count_in_memory(marks)?
