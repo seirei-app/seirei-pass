@@ -171,11 +171,11 @@ test "an attempt to pair ends when it is finished, refused, cancelled, or replac
         let first = a.start_pairing()?
         let second = a.start_pairing()?
         let id = a.finish_pairing(std.Vec.filled(256, 0x61u8), key)?
+        a.save()?
         let signature = a.sign_for_pairing(id, PAIRING_MESSAGE)?
         assert first != second && Crypto.ed25519_verify(second, PAIRING_MESSAGE, signature)
         assert !Crypto.ed25519_verify(first, PAIRING_MESSAGE, signature)
         assert (try a.finish_pairing(b"Chrome", key)) is .Err(.NotFound)
-        a.save()?
     }
 }
 
