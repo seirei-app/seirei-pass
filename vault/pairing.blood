@@ -206,8 +206,12 @@ priv enum Stage {
     Saved,
     /// Removed in memory. No block file is known to be durable.
     Unrecorded,
-    /// Removed, and the block file is durable. A head can still reach the object.
+    /// Removed, and the block file is durable. The head still names the pairing.
     Removed,
+    /// As `Unrecorded`, but the visible head does not name the pairing any more. An older head can come back.
+    LeftUnrecorded,
+    /// As `Removed`, but the visible head does not name the pairing any more.
+    Left,
 }
 
 @derive(Copy)
@@ -222,12 +226,14 @@ priv struct StageRules {
     priv reachable: bool
     /// Whether the save has to delete the block file after the commit is durable.
     priv waits: bool
-    /// Whether the next commit has to make the block file first.
+    /// Whether no block file is known to be durable, although one is needed.
     priv needs_block: bool
-    /// The stage after a commit that reached step 6, whatever its result is.
+    /// The stage after a commit whose head is visible.
     priv committed: Stage
     /// The stage after the person removed the pairing, before anything is written for that.
     priv removed: Stage
+    /// The stage of a removed pairing after its block file became durable.
+    priv recorded: Stage
     /// The stage if an open found this one, but could not flush what it saw.
     priv unflushed: Stage
 }
@@ -236,28 +242,36 @@ priv struct StageRules {
 priv fn rules_of(stage: Stage) -> StageRules {
     match stage {
         .Unsaved => StageRules {
-            state: .Unsaved, kept: true, unsaved: true, reachable: false, waits: false, needs_block: true, committed: .Blocked, removed: .Removed,
-            unflushed: .Unsaved,
+            state: .Unsaved, kept: true, unsaved: true, reachable: false, waits: false, needs_block: true,
+            committed: .Blocked, removed: .Removed, recorded: .Unsaved, unflushed: .Unsaved,
         },
         .Blocked => StageRules {
-            state: .Unsaved, kept: true, unsaved: false, reachable: true, waits: true, needs_block: false, committed: .Blocked, removed: .Removed,
-            unflushed: .Blocked,
+            state: .Unsaved, kept: true, unsaved: false, reachable: true, waits: true, needs_block: false,
+            committed: .Blocked, removed: .Removed, recorded: .Blocked, unflushed: .Blocked,
         },
         .Releasing => StageRules {
-            state: .SaveUnconfirmed, kept: true, unsaved: false, reachable: true, waits: true, needs_block: false, committed: .Releasing,
-            removed: .Unrecorded, unflushed: .Releasing,
+            state: .SaveUnconfirmed, kept: true, unsaved: false, reachable: true, waits: true, needs_block: false,
+            committed: .Releasing, removed: .Unrecorded, recorded: .Releasing, unflushed: .Releasing,
         },
         .Saved => StageRules {
-            state: .Saved, kept: true, unsaved: false, reachable: true, waits: false, needs_block: false, committed: .Saved,
-            removed: .Unrecorded, unflushed: .Releasing,
+            state: .Saved, kept: true, unsaved: false, reachable: true, waits: false, needs_block: false,
+            committed: .Saved, removed: .Unrecorded, recorded: .Saved, unflushed: .Releasing,
         },
         .Unrecorded => StageRules {
-            state: .RemovalUnconfirmed, kept: false, unsaved: true, reachable: true, waits: false, needs_block: true, committed: .Removed,
-            removed: .Unrecorded, unflushed: .Unrecorded,
+            state: .RemovalUnconfirmed, kept: false, unsaved: true, reachable: true, waits: false, needs_block: true,
+            committed: .LeftUnrecorded, removed: .Unrecorded, recorded: .Removed, unflushed: .Unrecorded,
         },
         .Removed => StageRules {
-            state: .Removed, kept: false, unsaved: true, reachable: true, waits: false, needs_block: false, committed: .Removed,
-            removed: .Removed, unflushed: .Unrecorded,
+            state: .Removed, kept: false, unsaved: true, reachable: true, waits: false, needs_block: false,
+            committed: .Left, removed: .Removed, recorded: .Removed, unflushed: .Unrecorded,
+        },
+        .LeftUnrecorded => StageRules {
+            state: .RemovalUnconfirmed, kept: false, unsaved: false, reachable: true, waits: false, needs_block: true,
+            committed: .LeftUnrecorded, removed: .LeftUnrecorded, recorded: .Left, unflushed: .LeftUnrecorded,
+        },
+        .Left => StageRules {
+            state: .Removed, kept: false, unsaved: false, reachable: true, waits: false, needs_block: false,
+            committed: .Left, removed: .Left, recorded: .Left, unflushed: .LeftUnrecorded,
         },
     }
 }

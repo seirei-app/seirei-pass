@@ -51,6 +51,8 @@ pub enum EditError {
 
 @derive(Eq, Show)
 pub enum SaveError {
+    /// Nothing was written. If the open could not flush the disk, this tried again, so the pairings can be
+    /// `Saved` now.
     ReadOnly,
     /// The unsaved edits did not reach the disk. They remain in memory, so `save` can run again.
     Failed(std.sys.IoError),
@@ -449,9 +451,11 @@ pub fn Account.damage(a: Account) -> [Damage] from { a } { a.damage }
 
 pub fn Account.is_read_only(a: Account) -> bool { a.lost || !a.damage.is_empty() }
 
-/// Counts an added and a removed pairing too, but not one that the person has not confirmed. After
-/// `Unconfirmed` there are none, although the save has not finished.
+/// Whether an edit is not written yet. Counts an added and a removed pairing too, but not one that the
+/// person has not confirmed. After `Unconfirmed` there are none, although the save has not finished. After
+/// `Lost`, nobody knows, so it stays true.
 pub fn Account.has_unsaved_changes(a: Account) -> bool {
+    if a.lost { return true }
     for i in 0..a.keys.len() {
         if !a.keys[i].unsaved.is_empty() { return true }
     }
@@ -835,8 +839,8 @@ pub fn Account.sign_for_pairing(a: Account, pairing: Id<PairingTag>, message: [u
 /// master password, and it works in a read-only account too.
 ///
 /// If this succeeds, the pairing never signs again, also if no later save works and the account is locked.
-/// To make sure of that, it writes to the disk right away, except for a pairing that no save has finished,
-/// which the disk already blocks. After `NotRecorded`, only this open account knows about the removal.
+/// To make sure of that, it writes to the disk right away, except for an `Unsaved` pairing, which the disk
+/// already blocks or does not know. After `NotRecorded`, only this open account knows about the removal.
 ///
 /// The next save that works deletes the object.
 pub fn Account.remove_pairing(mut a: Account, pairing: Id<PairingTag>) needs { std.sys.Fs } fails { EditError } {
@@ -850,11 +854,11 @@ pub fn Account.remove_pairing(mut a: Account, pairing: Id<PairingTag>) needs { s
     if !a.record_removal(i) { fail .NotRecorded }
 }
 
-/// Makes the block file of a removed pairing, if it is not durable yet. Returns whether it is.
+/// Makes the block file of a removed pairing, if it is not durable yet. Returns whether it is now.
 priv fn Account.record_removal(mut a: Account, i: u64) -> bool needs { std.sys.Fs } {
     if !rules(a.pairings[i]).needs_block { return true }
     if (try block_pairing(a.root, a.pairings[i].pairing_id)) is .Err(_) { return false }
-    a.pairings[i].stage = .Removed
+    a.pairings[i].stage = rules(a.pairings[i]).recorded
     true
 }
 
@@ -881,11 +885,19 @@ priv fn Account.distrust_block_files(mut a: Account) {
     for i in 0..a.pairings.len() { a.pairings[i].stage = rules(a.pairings[i]).unflushed }
 }
 
-/// What a commit that reached its step 6 made durable, whatever its result is.
-priv fn Account.note_block_files(mut a: Account) {
+/// The new head is visible, so it names the kept pairings and no removed one.
+priv fn Account.note_commit(mut a: Account) {
     for i in 0..a.pairings.len() {
         a.pairings[i].stage = rules(a.pairings[i]).committed
         a.pairings[i].unsaved = []
+    }
+}
+
+/// Nobody knows which head is there. The new pairings are blocked in any case.
+priv fn Account.note_lost_commit(mut a: Account) {
+    a.lost = true
+    for i in 0..a.pairings.len() {
+        if rules(a.pairings[i]).kept { a.pairings[i].stage = rules(a.pairings[i]).committed }
     }
 }
 
@@ -904,19 +916,23 @@ priv fn next_timestamp(last: Timestamp, now: u64) -> Timestamp {
     last
 }
 
-/// Commits every unsaved change. Without changes, it only confirms an earlier `Unconfirmed` save.
+/// Commits every unsaved change. Without changes, it only confirms an earlier `Unconfirmed` save, or an
+/// open that could not flush the disk.
 pub fn Account.save(mut a: Account) needs { Crypto, SecretKeyStore, std.sys.Fs, std.sys.Random } fails { SaveError } {
-    if a.is_read_only() { fail .ReadOnly }
+    if a.lost { fail .ReadOnly }
     if !a.confirmed {
         if (try flush_head(a.root)) is .Err(e) {
+            if a.is_read_only() { fail .ReadOnly }
             // `Unconfirmed` promises that every edit is visible on the disk.
             if a.has_unsaved_changes() { fail .Failed(e.clone()) }
             fail .Unconfirmed
         }
         a.confirmed = true
+        a.drop_left_pairings()
     }
     // A pairing that still waits must not stop the cleanup or the other edits.
     let released = a.release_pairings()
+    if a.is_read_only() { fail .ReadOnly }
     // Before the write, so that failed saves cannot fill the disk.
     if a.leftovers { a.clean_up_files() }
     if a.has_unsaved_changes() { return a.write_state([], .None)? }
@@ -941,7 +957,12 @@ priv fn Account.write_state(mut a: Account, move extra: Vec<Object>, new_key: Op
     // bring it back later.
     let blocked: Vec<Id<PairingTag>> = []
     for i in 0..a.pairings.len() {
-        if rules(a.pairings[i]).needs_block { blocked.push(a.pairings[i].pairing_id) }
+        if rules(a.pairings[i]).kept {
+            if rules(a.pairings[i]).needs_block { blocked.push(a.pairings[i].pairing_id) }
+        } else {
+            // If this fails, the durable head without the pairing becomes the record.
+            let _ = a.record_removal(i)
+        }
     }
     let result = commit(a.root, a.head, head, objects, blocked, a.id, new_key) catch {
         StoreError.Rule(e) => fail SaveError.Rejected(e),
@@ -950,8 +971,7 @@ priv fn Account.write_state(mut a: Account, move extra: Vec<Object>, new_key: Op
     match move result {
         .Failed(e) => fail .Failed(e),
         .Lost => {
-            a.lost = true
-            a.note_block_files()
+            a.note_lost_commit()
             fail .Lost
         },
         .Durable => a.confirmed = true,
@@ -967,19 +987,19 @@ priv fn Account.write_state(mut a: Account, move extra: Vec<Object>, new_key: Op
             wipe_optional_version(std.mem.replace(mut a.items[i].unsaved, .None))
         }
     }
-    a.note_block_files()
-    a.drop_removed_pairings()
+    a.note_commit()
     if !a.confirmed { fail .Unconfirmed }
+    a.drop_left_pairings()
     let released = a.release_pairings()
     a.clean_up_files()
     if !released { fail .Unconfirmed }
 }
 
-/// The new head does not reach them. Their block files stay until it is durable.
-priv fn Account.drop_removed_pairings(mut a: Account) {
+/// The durable head does not name them, so they cannot come back, and the cleanup can delete their files.
+priv fn Account.drop_left_pairings(mut a: Account) {
     let i: u64 = 0
     while i < a.pairings.len() {
-        if rules(a.pairings[i]).kept {
+        if rules(a.pairings[i]).kept || rules(a.pairings[i]).unsaved {
             i += 1
             continue
         }

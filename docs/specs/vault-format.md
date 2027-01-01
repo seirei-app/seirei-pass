@@ -849,7 +849,7 @@ A commit can end without a clear result. If the app then reports that a pairing 
 - **A pairing MUST NOT sign before its save has finished.** This also holds in the session that added it, so a new pairing does not sign before its first commit, or after a commit without a clear result.
 - **A blocked pairing MUST NOT sign.** While anything has the name of its block file, the app MUST NOT use the pairing, whatever the file contains, and also if it is not a regular file. If the app cannot tell whether the file exists, the pairing counts as missing, which is `E_HASH`.
 - **A new pairing starts blocked.** The app makes the block file in step 2 of the [commit protocol](#commit-protocol), so it is on stable storage before a head can reach the pairing. After step 7, the app deletes the block file and flushes `objects/`. Only then does it report success. If this last part fails for a pairing, its save has not finished, and the next save tries it again. Each new pairing stands for itself: one block file that stays MUST NOT stop the other new pairings, the deletion in step 9, or later commits.
-- **A removal blocks first.** The app makes the block file and flushes `objects/` before it tells the person that the pairing is removed. This also works in a read-only account. A pairing that is still blocked from its own commit needs no second write. If the app cannot make the file, it MUST say that the removal is not stored and that the pairing can come back.
+- **A removal blocks first.** The app makes the block file and flushes `objects/` before it tells the person that the pairing is removed. This also works in a read-only account. A pairing that is still blocked from its own commit needs no second write. If the app cannot make the file, it MUST say that the removal is not confirmed and that the pairing can come back.
 - At an open, the app treats a blocked pairing as one that the person removed, and the next commit leaves it out. The block alone is no damage. The app still reads and checks the object, so a missing or damaged one is reported as for any other pairing.
 - A block file of a pairing that the manifest does not name is a leftover and not an error. The app deletes it in step 9 if the durable head has no entry for its pairing. It MUST NOT delete one in any other case, except after the commit of a new pairing as above.
 
@@ -868,10 +868,10 @@ Some results stay unknown, because no write can prove its own failure. The app M
 | Removed | The pairing never signs again. | No |
 
 - **Save unconfirmed.** The commit is durable, and the app tried to delete the block file. The deletion reported an error, or it worked and the flush of `objects/` failed. A power loss can then bring the file back. If one commit adds several pairings, some can be saved and others in this state.
-- **Removal unconfirmed.** The app could not make the block file or flush it.
+- **Removal unconfirmed.** The app could not make the block file or flush it. This MUST NOT stop a later commit. A commit without the pairing ends this state as soon as its head is durable, because no head then names the pairing. Until then, an older head can come back.
 - **After an open.** If the flush in step 8 of [opening](#opening-an-account) fails, a block file that the app sees can still disappear, and one that it does not see can come back. Every pairing is then in one of the two unconfirmed states.
 - The app MUST report a new pairing as working only if it is saved, and as failed only if it is removed. It MUST report an unconfirmed state as unknown. Another save or removal that works ends this state.
-- A read-only account has no save. There, only another removal can end a removal that is unconfirmed.
+- A read-only account has no commit. There, only another removal can end a removal that is unconfirmed. If only the flush of the open failed, the app can repeat step 8 of the opening without its deletions. If that works, the pairings that are not blocked are saved and sign again.
 
 A block file is empty, and the app does not read it. It has no protection against someone who can write to the account directory. Such a person can also put back an [old copy](../threat-model.md#devices) of the account (T20).
 

@@ -273,7 +273,7 @@ test "a pairing that waits stays unconfirmed through an unconfirmed save" {
     }
 }
 
-priv const STAGES: [Stage; 6] = [.Unsaved, .Blocked, .Releasing, .Saved, .Unrecorded, .Removed]
+priv const STAGES: [Stage; 8] = [.Unsaved, .Blocked, .Releasing, .Saved, .Unrecorded, .Removed, .LeftUnrecorded, .Left]
 
 // The random sessions in `pairing_model_tests.blood` compare the same table with the disk.
 test "every stage keeps the rules that the list, a signature, and the disk share" {
@@ -294,13 +294,15 @@ test "every stage keeps the rules that the list, a signature, and the disk share
         let removed = rules_of(x.removed)
         assert removed.state == .Removed || (removed.state == .RemovalUnconfirmed && removed.needs_block)
         // A removal is certain at once only if no head names the pairing, or if its block file is durable.
-        assert (removed.state == .Removed) == (stage == .Unsaved || stage == .Blocked || stage == .Removed)
-        assert x.removed == rules_of(x.removed).removed
+        assert (removed.state == .Removed) == (x.state == .Unsaved || x.state == .Removed)
+        assert x.removed == rules_of(x.removed).removed && removed.unsaved == x.unsaved || x.kept
+        if !x.kept { assert rules_of(x.recorded).state == .Removed && rules_of(x.recorded).unsaved == x.unsaved }
 
-        // A commit never lets a pairing sign by itself, and it leaves no block file to make.
+        // A commit alone changes nothing that the list says. It writes every edit, and it leaves no block
+        // file of a new pairing to make.
         let committed = rules_of(x.committed)
-        assert !committed.needs_block && committed.reachable && committed.kept == x.kept
-        assert committed.state != .Saved || x.state == .Saved
+        assert committed.state == x.state && committed.kept == x.kept && committed.reachable && !committed.unsaved
+        assert !(committed.kept && committed.needs_block)
 
         // Without a flush, an open is sure of nothing that it found.
         let unflushed = rules_of(x.unflushed)

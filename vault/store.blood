@@ -208,7 +208,7 @@ priv enum CommitResult {
 }
 
 /// Steps 2 to 7 of the commit protocol. Fails only before step 6, and then the old state stands. In every
-/// other case, the block files of `blocked` are durable.
+/// other case, the block files of the new pairings `blocked` are durable.
 priv fn commit(
     root: str,
     old_head: [u8],
