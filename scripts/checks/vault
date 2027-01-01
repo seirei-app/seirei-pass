@@ -34,3 +34,5 @@ blood test "${members[@]}" --show-output --timeout 300
 blood build seirei.vault_smoke.main -o "$work/smoke"
 mkdir "$work/data"
 "$work/smoke" "$work/data"
+# The second run opens the account that the first one left.
+"$work/smoke" open "$work/data"

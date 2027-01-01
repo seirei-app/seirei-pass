@@ -41,6 +41,7 @@ An entry has one of these statuses: `Open`, `Decided`, `Inconclusive`, or `Super
 | [R-013](#r-013-can-one-submit-listener-notice-a-login) | 2026-12-31 | Can one submit listener notice a login? | Decided | Yes, for a form that the person sends. It misses pages without a form, and a stopped worker can lose the report. |
 | [R-014](#r-014-does-blood-0029-change-what-the-vault-core-relies-on) | 2026-12-31 | Does BLOOD 0.0.29 change what the vault core relies on? | Decided | No change for the vault format. The seven limits of R-010 remain. `crypto.awslc` now checks Ed25519 keys. |
 | [R-015](#r-015-does-the-website-index-answer-within-5-ms) | 2027-01-01 | Does the website index answer within 5 ms? | Decided | Yes, with at most 0.3 ms at p95 on a Linux computer. EB-23 is still not measured on its reference computer. |
+| [R-016](#r-016-do-stored-websites-keep-the-index-within-5-ms) | 2027-01-01 | Do stored websites keep the index within 5 ms? | Decided | Yes, with at most 0.3 ms at p95 on the same Linux computer. Nothing changes. |
 
 ## Entries
 
@@ -954,6 +955,53 @@ Keep the plain list. Each entry is in its own `Secret`, and no second table hold
 #### Revisit when
 
 XV-1 exists, EB-23 is measured on the reference computer, or accounts have many more than 5,000 logins.
+
+### R-016: Do stored websites keep the index within 5 ms?
+
+- Status: Decided
+- Date: 2027-01-01
+- Author: Claude Opus 5.6, for Guilherme
+- Related: [issue #53](https://github.com/seirei-app/seirei-pass/issues/53), [XV-1](specs/browser-extension.md#vault-format), [R-015](#r-015-does-the-website-index-answer-within-5-ms)
+
+#### Question
+
+R-015 measured the index before the format could store a website, and asked for a new measurement when it can. Each website is now a field that the app decodes and checks. Does the plain list still keep the 5 ms of EB-23?
+
+#### Deciding result
+
+If p95 is at most 5 ms for each kind of query, keep the list. If one kind is slower, look for a faster structure that is wiped in the same way.
+
+#### Method
+
+The same test, account size, and command as in R-015, on the same computer, `arch-vm`, with BLOOD 0.0.29. The websites are now real fields of kind 3, and the build is the public `build_index`. The test ran once on the branch and then once on commit `9ceae2f` of `main`, each with 5 rounds. Other work ran on the computer: the load average was 6 to 8, with 8 threads.
+
+#### Evidence
+
+Measured on the branch. Each cell has the lowest and the highest value of the 5 rounds.
+
+| Query | p50 | p95 | Slowest of all |
+| --- | --- | --- | --- |
+| `match`, one login | 0.11 to 0.12 ms | 0.14 to 0.15 ms | 0.5 ms |
+| `match`, no login | 0.10 to 0.12 ms | 0.13 to 0.15 ms | 0.2 ms |
+| `match`, all logins | 0.17 to 0.23 ms | 0.23 to 0.25 ms | 0.4 ms |
+| `search`, no item | 0.16 to 0.24 ms | 0.22 to 0.29 ms | 0.4 ms |
+| `search`, one item | 0.15 to 0.17 ms | 0.20 to 0.25 ms | 0.3 ms |
+| `search`, all items | 0.08 to 0.10 ms | 0.14 to 0.15 ms | 0.9 ms |
+
+- **Measured: the build.** All 5,000 items took 115 to 147 ms on the branch, and 124 to 199 ms on `main`. The slowest step of 64 items on the branch took 3.1 ms.
+- **Measured: `main` has the same order of times.** Its p95 was at most 0.31 ms. The two runs did not alternate, so this is no comparison of their speed.
+
+#### Limits
+
+The limits of R-015 still apply. This is not the measurement of EB-23 on its reference computer.
+
+#### Decision
+
+Keep the plain list.
+
+#### Revisit when
+
+EB-23 is measured on the reference computer, or accounts have many more than 5,000 logins.
 
 ## Template
 

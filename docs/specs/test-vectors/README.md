@@ -197,16 +197,20 @@ The secret scan in `scripts/check` takes these keys for real ones. [`.gitleaks.t
 
 A Python script wrote the 14 files. It implements the vault format from the text of the specification, with its own encoders and strict decoders. Its author did not read the BLOOD code. The primitives come from OpenSSL, and the vault core uses AWS-LC and the reference Argon2 library, so the two share no cryptographic code. [R-007](../../empirical-research.md#r-007-do-two-independent-implementations-of-the-vault-format-agree) records the comparison.
 
-The script is not in the repository, because TypeScript is the only approved exception to BLOOD. [Pull request #34](https://github.com/seirei-app/seirei-pass/pull/34) contains it, in two comments. To regenerate the files:
+The script has two versions. The second one adds the [website field](../vault-format.md#website), kind 3, for [issue #53](https://github.com/seirei-app/seirei-pass/issues/53). Its author did not read the BLOOD code either. It has its own check of a canonical origin, written from the [URL standard](https://url.spec.whatwg.org/), and uses no URL library.
 
-1. Join the code blocks of the two comments, in order, into `generate_vault_vectors.py`. Its SHA-256 is `7c672f7556f373d3216d2d01165e33d01701e7acdc227e8500cf99dfe2d18c70`.
+The second version changes only `item-version.json`. The website cases are at the end, from `item-version-127`. One older case changed, `item-version-023`. It used kind 3 for an unknown kind, with a value that is not a website. Kind 3 now has a meaning, so a decoder must reject that value. The case now uses kind 65535. Every other case is the same, byte for byte.
+
+The script is not in the repository, because TypeScript is the only approved exception to BLOOD. The comments on [pull request #54](https://github.com/seirei-app/seirei-pass/pull/54) contain the second version. [Pull request #34](https://github.com/seirei-app/seirei-pass/pull/34) contains the first version, with the SHA-256 `7c672f7556f373d3216d2d01165e33d01701e7acdc227e8500cf99dfe2d18c70`. To regenerate the files:
+
+1. Join the code blocks of the comments on [pull request #54](https://github.com/seirei-app/seirei-pass/pull/54), in order, into `generate_vault_vectors_v2.py`. Its SHA-256 is `cb78b9272fed6e7eb3664df4897c8dcc142d28211a1424939a48b054ed092483`.
 2. Run it with an empty directory as its argument. It needs [uv](https://docs.astral.sh/uv/), and takes about a minute.
 
    ```sh
-   uv run --python 3.14 --with cryptography==46.0.3 python generate_vault_vectors.py <directory>
+   uv run --python 3.14 --with cryptography==46.0.3 python generate_vault_vectors_v2.py <directory>
    ```
 
-3. Compare the directory with this one. Every byte must be equal.
+3. Compare the 14 files with the ones here. Every byte must be equal.
 
 The files leave out these cases of the plan, because a file would be larger than 1 MiB:
 
@@ -229,7 +233,7 @@ Each structure below needs its own positive and negative cases.
 | `keyset` | Keyset and `KdfParams` |
 | `vault-key` | Vault key |
 | `item` | Item |
-| `item-version` | `ItemVersion` and `Field` |
+| `item-version` | `ItemVersion`, `Field`, and `Website` |
 | `device-key` | Device key |
 | `sync-state` | Sync state |
 | `sync-record` | Sync record |
@@ -275,7 +279,12 @@ A structure without a header, a list, or a sealed box skips the cases that do no
 - `item` needs an encoded item version of 508 and 509 bytes, which are the two sides of the first padding step.
 - `item` needs an `item_id` and a `change_id` inside that differ from the ones outside, which is `E_CONTEXT`.
 - `item` needs a pair of objects from before and after a vault key rotation. Only `epoch` and `sealed_item_key` differ.
-- `item-version` needs an unknown `item_type` and an unknown `kind`, which a decoder accepts and keeps.
+- `item-version` needs an unknown `item_type` and an unknown `kind`, which a decoder accepts and keeps. A vector for an unknown `kind` MUST use 65535, so that a new number never collides with it again.
+- `item-version` needs these valid websites: each mode, both schemes, a port, an IPv4 and an IPv6 address, an `xn--` host, a host with one label, an origin of 300 bytes, and the smallest origin. It also needs an item with several websites, two of them with the same origin, and a website next to fields of other kinds.
+- `item-version` needs the negative cases of the table above for the `value` of a website, which is a whole input of its own. A cut value is `E_TRUNCATED` and an extra byte after `mode` is `E_TRAILING`, also if the item around it is complete.
+- `item-version` needs origins that are not canonical, which are `E_VALUE`: a byte order mark, a path, a query, a user name, uppercase letters, a default port, other wrong ports, an empty host, forbidden characters, a host that is not ASCII, other forms of an IPv4 or IPv6 address, another scheme, `null`, and no scheme.
+- `item-version` needs `encode` cases for bad websites, because an encoder refuses them with the same errors. These cases have an `error` and no `output`.
+- `item-version` needs websites with two defects, for the order of the checks. The origin comes before the mode, and the mode before an extra byte. A bad website comes before a later field, a byte after the item, and the rules for a deleted version. A wrong order of the tags comes before a bad website.
 - `item-version` needs a deleted and an omitted version with a title, a tag, or a field, and a version that is its own parent. All are `E_VALUE`.
 - `item-version` needs a title that starts with a byte order mark, and a title in NFD. Both keep their bytes.
 - `device-key` needs a private key that does not match each public key, and a wrong device ID. All are `E_KEY_PAIR`.

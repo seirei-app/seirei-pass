@@ -133,20 +133,12 @@ priv fn wipe_entry(move entry: IndexEntry) {
 }
 
 /// What the index holds of an item, or `.None` if the item does not belong there.
-priv fn index_text(v: ItemVersion, websites_of: fn(ItemContent) -> Vec<Website>) -> Option<std.crypto.Secret<IndexedText>> {
+priv fn index_text(v: ItemVersion) -> Option<std.crypto.Secret<IndexedText>> {
     if !is_indexed(v.content.item_type, v.state) { return .None }
     .Some(std.crypto.Secret.init_with<IndexedText>(std.crypto.Wipe.wipe_blank()) { mut t: IndexedText =>
         t.title = std.slice.to_vec(v.content.title)
         t.folded_title = fold_text(v.content.title)
-        let websites = websites_of(v.content)
-        t.websites = Vec.with_capacity(websites.len())
-        for i in 0..websites.len() {
-            // The format does not allow another text, and a page could not match it.
-            if Origin.parse(websites[i].origin) is .Some(origin) {
-                t.websites.push(IndexedWebsite { mode: websites[i].mode, origin: move origin })
-            }
-            wipe_bytes(mut websites[i].origin)
-        }
+        t.websites = stored_websites(v.content)
     })
 }
 

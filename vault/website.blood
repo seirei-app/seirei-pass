@@ -1,12 +1,64 @@
-/// Which saved websites belong to a page: `browser-extension.md`, "Which login belongs to a page".
+/// The websites of a login: how a field stores one (`vault-format.md`, "Website"), and which pages it
+/// matches (`browser-extension.md`, "Which login belongs to a page").
 namespace seirei.vault
 
 /// How much of a site a saved website matches.
 @derive(Copy, Eq)
-priv enum WebsiteMode { ExactHost, SameSite, Never }
+pub enum WebsiteMode {
+    /// The saved host and port only.
+    ExactHost,
+    /// Every host of the same site. The default.
+    SameSite,
+    /// Nothing. The person does not want this website.
+    Never,
+}
 
-/// One website of an item, as the item stores it. The origin is private, so its owner must wipe it.
-priv struct Website { priv mode: WebsiteMode, priv origin: Vec<u8> }
+/// What the value of a website field says. It borrows the origin from the field, so there is nothing
+/// to wipe. The origin is private, so this type has no `Show`. Do not copy it out of the item.
+pub struct Website { pub origin: [u8], pub mode: WebsiteMode }
+
+priv fn mode_number(mode: WebsiteMode) -> u8 {
+    match mode { .ExactHost => 1, .SameSite => 2, .Never => 3 }
+}
+
+/// Makes a field for one website. `origin` must be a canonical `http` or `https` origin, such as
+/// `https://example.com`. The caller still has to wipe `origin`.
+///
+/// Fails with `Limit` for an empty origin or one above `MAX_ORIGIN_LEN`, with `Utf8`, or with `Value`
+/// if it is not canonical. A failure wipes `label`.
+pub fn Field.website(move label: Vec<u8>, origin: [u8], mode: WebsiteMode = .SameSite) -> Field fails { Error } {
+    let field = Field.new(KIND_WEBSITE, move label, [])
+    errdefer wipe_field(mut field)
+    // Before the encoding, which holds the length in 32 bits and would copy an input of any size.
+    if origin.len() > MAX_ORIGIN_LEN { fail .Limit }
+    let w = Writer.exact(4 + origin.len() + 1)
+    w.bytes(origin)
+    w.u8(mode_number(mode))
+    field.value = w.finish()
+    let _ = decode_website(field.value)?
+    field
+}
+
+/// The website in this field, or `.None` for a field of another kind. Fails if the value is malformed,
+/// which an item of an `Account` never has.
+pub fn Field.as_website(f: Field) -> Option<Website> from { f } fails { Error } {
+    if f.kind != KIND_WEBSITE { return .None }
+    .Some(decode_website(f.value)?)
+}
+
+priv fn decode_website(value: [u8]) -> Website from { value } fails { Error } {
+    let r = Reader.new(value)
+    if split_origin(r.text(1, MAX_ORIGIN_LEN)?) is .None { fail .Value }
+    let origin_end = r.position()
+    let mode: WebsiteMode = match r.u8()? {
+        1 => .ExactHost,
+        2 => .SameSite,
+        3 => .Never,
+        _ => fail .Value,
+    }
+    r.end()?
+    Website { origin: value[4..origin_end], mode }
+}
 
 /// How a login matches a page. Results are in this order.
 @derive(Copy, Eq, Ord, Show)
@@ -31,8 +83,19 @@ priv fn match_website(saved: Origin, mode: WebsiteMode, page: Origin) -> Option<
     .Some(if same_host { .SameHost } else { .OtherHost })
 }
 
-/// The websites of an item, and the only place that reads them from its content.
-///
-/// It returns nothing yet, because the format has no field kind for a website (XV-1). Never guess
-/// one from a label or a text.
-priv fn stored_websites(_content: ItemContent) -> Vec<Website> { [] }
+/// The websites of an item in display order, and the only place that reads them from its content. It
+/// never guesses one from a label, a title, or a text. The caller must wipe the origins.
+priv fn stored_websites(c: ItemContent) -> Vec<IndexedWebsite> {
+    let count: u64 = 0
+    for i in 0..c.fields.len() {
+        if c.fields[i].kind == KIND_WEBSITE { count += 1 }
+    }
+    // The exact capacity, because a `Vec` holds a short text inline, and growing copies it.
+    let out: Vec<IndexedWebsite> = Vec.with_capacity(count)
+    for i in 0..c.fields.len() {
+        // Every version was decoded before it came here, so no value is malformed.
+        let .Ok(.Some(w)) = try c.fields[i].as_website() else { continue }
+        if Origin.parse(w.origin) is .Some(origin) { out.push(IndexedWebsite { mode: w.mode, origin: move origin }) }
+    }
+    out
+}
