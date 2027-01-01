@@ -575,3 +575,41 @@ test "16 pairings in different states go through one save" {
         }
     }
 }
+
+test "a removal is durable after it is reported, also if the open before it could not flush" {
+    let (unconfirmed, back) = (0u64, 0u64)
+    provide { PairingDisk } {
+        for at in 1u64..32 {
+            for seed in 0u64..8 {
+                let _ = std.sim.Disk.run(.Reset)?
+                let id = paired_account(["Chrome", "Brave"])?
+                let chrome: Id<PairingTag> = Id { raw: [0u8; 16] }
+                {
+                    let a = open_account(SIM_DIR, id)?
+                    defer a.lock()
+                    chrome = pairing_named(a, "Chrome")?
+                    // The block file is made, but the flush of its directory fails.
+                    Faults.arm(Plan { at: 3, sticky: true })
+                    assert (try a.remove_pairing(chrome)) == .Err(.NotRecorded)
+                }
+                Faults.arm(Plan { at })
+                let result = try open_account(SIM_DIR, id)
+                Faults.arm(Plan {})
+                let reported = match move result {
+                    .Ok(a) => {
+                        defer a.lock()
+                        if !a.confirmed { unconfirmed += 1 }
+                        (try a.remove_pairing(chrome)) is .Ok(_)
+                    },
+                    .Err(_) => false,
+                }
+                if !reported { continue }
+                let _ = std.sim.Disk.run(.CutCrash { seed })?
+                let a = open_account(SIM_DIR, id)?
+                defer a.lock()
+                if signs(a, chrome) { back += 1 }
+            }
+        }
+    }
+    std.test.assert_msg(unconfirmed > 0 && back == 0, "$unconfirmed unconfirmed opens, and the pairing signs again after $back power losses")
+}
