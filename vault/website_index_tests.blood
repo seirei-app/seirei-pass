@@ -691,10 +691,11 @@ test "wiping the index text and the results empties every private buffer" {
 
 priv const MARK_LEN: u64 = 40
 priv const PLANTED: u64 = 50
-// What comes before a mark. The allocator of BLOOD 0.0.29 writes over the first 16 bytes of a freed
+// What comes before a mark. The allocator of BLOOD 0.0.30 writes over the first 16 bytes of a freed
 // block, so a mark at the start of a buffer would be gone even if nothing wiped it.
 priv const BEFORE_TITLE: [u8; 24] = b"the title of this login "
 priv const BEFORE_HOST: [u8; 29] = b"https://the-host-of-the-page."
+priv const BEFORE_PAGE: [u8; 33] = b"https://another-host-of-the-site."
 
 /// Lowercase letters with the highest bit set, different for each seed.
 priv fn masked_mark(seed: u64) -> Vec<u8> { [(0x80 | (97 + b % 26)) for b in std.rand.stream_bytes(seed, MARK_LEN)] }
@@ -775,17 +776,37 @@ priv fn marked_login(marks: [Vec<u8>]) -> std.crypto.Secret<ItemContent> fails {
     std.crypto.Secret.from_mut<ItemContent>(mut made)
 }
 
-/// Asks both kinds of query, so that their results are in memory too, and wipes the results.
-priv fn ask_for_marks(a: Account, marks: [Vec<u8>]) -> (u64, u64) fails { IndexNotReady } {
-    let page = unmasked(b"https://www.", marks[1], b".example")
-    defer wipe_bytes(mut page)
-    let found = a.match_page(page, false)?
-    defer found.wipe()
-    let title = unmasked(b"", marks[0], b"")
+/// Searches for the title, and wipes the text and the results. Returns the number of results.
+priv fn ask_title(a: Account, marks: [Vec<u8>]) -> u64 fails { IndexNotReady } {
+    let title = unmasked(BEFORE_TITLE, marks[0], b"")
     defer wipe_bytes(mut title)
     let results = a.search_items(title)?
     defer results.wipe()
-    (found.with_secret { f => f.matches.len() }, results.with_secret { f => f.results.len() })
+    results.with_secret { f => f.results.len() }
+}
+
+/// Asks for a page of the site of every login, and wipes the page and the results. Returns the number
+/// of results.
+priv fn ask_page(a: Account, marks: [Vec<u8>]) -> u64 fails { IndexNotReady } {
+    let page = unmasked(BEFORE_PAGE, marks[1], b".example")
+    defer wipe_bytes(mut page)
+    let found = a.match_page(page, false)?
+    defer found.wipe()
+    found.with_secret { f => f.matches.len() }
+}
+
+/// Asks both kinds of query, which must leave no copy of the query or of a result. It counts after
+/// each one, because the next query reuses freed blocks and could write over such a copy.
+priv fn ask_for_marks(a: Account, marks: [Vec<u8>]) -> (u64, u64) needs { std.sys.Fs, std.sys.Stdio }
+    fails { IndexNotReady, std.sys.IoError, std.Malformed } {
+    let held = count_in_memory(marks)?
+    let results = ask_title(a, marks)?
+    let after_title = count_in_memory(marks)?
+    let matches = ask_page(a, marks)?
+    let after_page = count_in_memory(marks)?
+    std.sys.Stdio.eprintln("before the queries: $held, after the title: $after_title, after the page: $after_page")
+    assert after_title == held && after_page == held
+    (matches, results)
 }
 
 priv fn add_marked(mut a: Account, marks: [Vec<u8>]) needs { std.sys.Clock, std.sys.Random } fails { EditError, Error } {

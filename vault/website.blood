@@ -90,7 +90,8 @@ priv fn stored_websites(c: ItemContent) -> Vec<IndexedWebsite> {
     for i in 0..c.fields.len() {
         if c.fields[i].kind == KIND_WEBSITE { count += 1 }
     }
-    // The exact capacity, because a `Vec` holds a short text inline, and growing copies it.
+    // The exact capacity, because the count is known. Growing would copy no text: a `Vec` keeps its
+    // content in a buffer of its own, and only a `str` holds a short text inline.
     let out: Vec<IndexedWebsite> = Vec.with_capacity(count)
     for i in 0..c.fields.len() {
         // Every version was decoded before it came here, so no value is malformed.
