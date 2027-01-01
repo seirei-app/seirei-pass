@@ -174,7 +174,7 @@ A decoder MUST follow this order, and it MUST report the first error that it mee
 1. Read the fields in order. For each field, check the space that remains, and then check the value.
    - For a length, check the limit first, then the remaining space. Do both before allocating memory.
    - For a count, check only the limit. Each element then checks its own space.
-   - For a sorted list, check the order of each element right after reading it.
+   - For a sorted list, check the order of each element right after reading the whole element.
 2. After the last field of the outermost structure, check for trailing bytes.
 3. Check the rules that involve more than one field, in the order of the fields.
 4. Find the key that opens the object, by its ID. If the app does not have that key, fail with `E_CONTEXT`. A keyset has no such ID.
@@ -734,7 +734,7 @@ A hash is the SHA-256 of the complete bytes of the object. A `sync_state_hash` o
 
 - Each `vault_id` in `keys`, `items`, and `sync_records` has an entry in `vaults`. A vault with sync records has a sync state.
 - The `epoch` in a `VaultEntry` is the highest epoch in `keys` for that vault, and it is not missing from `keys`.
-- Each referenced object has the type, account, vault, epoch, item, version, record, and pairing that its entry names.
+- Each referenced object has the account, vault, epoch, item, version, record, and pairing that its entry names. An object of another type is `E_TYPE`, because its decoder finds that first.
 - The `epoch` in each item is the one in the `VaultEntry`.
 - Each `account_key_id` is the one in the keyset.
 - The Secret Key file has the `account_id` and the `secret_key_id` that the keyset names.
@@ -749,7 +749,7 @@ Nobody has defined the objects behind `use_log_segments`, `exposed_versions`, `e
 
 - The app MUST write an empty list or 32 zero bytes, and it MUST keep that value in every save.
 - The app MUST decode the field and apply every rule of this section to it.
-- If the field is not empty, a newer app wrote it, and this app cannot check the object. The app MUST NOT open the account, not even as read-only. It MUST tell the person to update the app, as for `E_VERSION`. It MUST NOT write or delete any file.
+- If the field is not empty, a newer app wrote it, and this app cannot check the object. The manifest itself is valid, so the refusal belongs to [opening the account](#opening-an-account) and not to the decoder. The app MUST NOT open the account, not even as read-only. It MUST tell the person to update the app, as for `E_VERSION`. It MUST NOT write or delete any file.
 
 The app refuses the account, because every other answer hides something. If it ignored the limits, a compromised extension would get more than the person allowed. If it dropped an entry, the next save would delete the object.
 
@@ -829,7 +829,8 @@ The plaintext is `PairingContent`, without padding:
 - `sealed_length` is 157 to 412, which is the content and the 80 bytes that a sealed box adds. Any other value is `E_LIMIT`.
 - `extension_key` MUST pass the [key check](sync-protocol.md#key-check). Otherwise it is `E_VALUE`. A decoder checks this when it reads the field.
 - The app sends the public key of `signing_seed` to the extension, which stores it as `app_key`. The object does not hold it, because the app can derive it.
-- Each pairing has its own `signing_seed`. An app MUST NOT use one for two pairings.
+- An encoder MUST refuse the same values with the same errors.
+- Each pairing has its own `signing_seed`. An app MUST NOT use one for two pairings. A reader does not check this.
 - The length of the file shows the length of the name. We accept this, because the name says only which browser it is.
 
 A pairing belongs to one account on one device:
@@ -1107,7 +1108,7 @@ A filesystem that cannot replace a file with an atomic rename cannot hold an acc
 3. Read the keyset that `head` names. Check its hash and its fields.
 4. Read the Secret Key file, or the credential store entry, that the keyset names. If it is missing or damaged, ask the person for the Secret Key.
 5. Derive the unlock key, and open the keyset.
-6. Read and open the manifest. Compare it with the head.
+6. Read and open the manifest. Compare it with the head. Stop if a [field without an object](#fields-without-an-object-yet) is not empty.
 7. Read the other objects. Check the hash of each one before decoding it.
 8. Flush `head` and the account directory. If that succeeds and no object is missing or damaged, delete unreachable files.
 
@@ -1117,7 +1118,7 @@ The flush in step 8 matters after a crash between steps 6 and 7 of a commit. The
 
 If the directory has no `head`, the creation of the account did not finish. The app MUST ask the person before it deletes that directory.
 
-If the app finds a missing or damaged object after step 6, it MUST report the object and open the account as read-only. If a vault key is damaged, the items that it opens are `E_CONTEXT`. A damaged pairing does not stop the other pairings, which keep working in a read-only account. It MUST NOT delete the entry, replace it with an empty one, or save until the person decides what to do. If `head`, the keyset, or the manifest is damaged, the app MUST stop. It MUST NOT delete any file in that case.
+If the app finds a missing or damaged object after step 6, it MUST report the object and open the account as read-only. If a vault key is damaged, the items that it opens are `E_CONTEXT`. A damaged pairing does not stop the other pairings, which keep working in a read-only account. The app MUST NOT delete the entry, replace it with an empty one, or save until the person decides what to do. If `head`, the keyset, or the manifest is damaged, the app MUST stop. It MUST NOT delete any file in that case.
 
 A copy of the account directory also holds the device's private keys. If it is opened on two computers, both act as the same device. An app that restores a copy on another computer MUST generate new device keys, and the person must enroll that device again. It MUST also delete every pairing in the same commit, because the browsers of the first computer trust those keys. The same commit deletes the objects behind `extension_limits_hash` and `extension_never_sites_hash`, once they exist.
 

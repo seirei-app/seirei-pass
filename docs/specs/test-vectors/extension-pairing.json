@@ -1,0 +1,2952 @@
+{
+	"schema": 1,
+	"format_version": 1,
+	"group": "extension-pairing",
+	"cases": [
+		{
+			"id": "extension-pairing-001",
+			"comment": "PairingContent: a typical value. In this file, extension_key is the public key of the seed with the field name `extension_seed`.",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "encode",
+			"input": {
+				"structure": "PairingContent",
+				"value": {
+					"name": "Test browser",
+					"extension_key": "3e847569b51756c5c5c41b34445bc3055d9633eb2eea07a30a30d81d41343e73",
+					"signing_seed": "8db2192521f41f41777b76e0bce58776d42f47b84fbb12402809c3dbadbcebf1",
+					"created_at": "1767225600000"
+				}
+			},
+			"output": {
+				"bytes": "0000000c546573742062726f777365723e847569b51756c5c5c41b34445bc3055d9633eb2eea07a30a30d81d41343e738db2192521f41f41777b76e0bce58776d42f47b84fbb12402809c3dbadbcebf10000019b76daa800"
+			}
+		},
+		{
+			"id": "extension-pairing-002",
+			"comment": "PairingContent: a typical value. In this file, extension_key is the public key of the seed with the field name `extension_seed`.",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572c77079e6d183f1470f7708f451911df0ad5604ce8ac81dbb388d17cf1aa4c0b29fd6b48f8cb3fcd781ba2ba50ad42532ba84e58b39cd3847c8ee1e8ebe0d1a820000019b76daa800"
+			},
+			"output": {
+				"value": {
+					"name": "Test browser",
+					"extension_key": "c77079e6d183f1470f7708f451911df0ad5604ce8ac81dbb388d17cf1aa4c0b2",
+					"signing_seed": "9fd6b48f8cb3fcd781ba2ba50ad42532ba84e58b39cd3847c8ee1e8ebe0d1a82",
+					"created_at": "1767225600000"
+				}
+			}
+		},
+		{
+			"id": "extension-pairing-003",
+			"comment": "PairingContent: a name of 1 byte, which gives the smallest content, 77 bytes",
+			"section": "vault-format.md#limits",
+			"operation": "encode",
+			"input": {
+				"structure": "PairingContent",
+				"value": {
+					"name": "x",
+					"extension_key": "c1c44ea74d0507a2af50094919c0e418f16ffc2e1095bc608c383bc787d6740f",
+					"signing_seed": "43802c078e64cfa5982a44e7e57e4175631554a8c4aecbff3bf4fe9a10f7ff15",
+					"created_at": "1767225600000"
+				}
+			},
+			"output": {
+				"bytes": "0000000178c1c44ea74d0507a2af50094919c0e418f16ffc2e1095bc608c383bc787d6740f43802c078e64cfa5982a44e7e57e4175631554a8c4aecbff3bf4fe9a10f7ff150000019b76daa800"
+			}
+		},
+		{
+			"id": "extension-pairing-004",
+			"comment": "PairingContent: a name of 1 byte, which gives the smallest content, 77 bytes",
+			"section": "vault-format.md#limits",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "000000017869a8eae8b67944085e95d2daa5cf4479532bc5e81685834f7ba8ab7905cd4316bad7bfce2c8ed3537285ff1006811ca60cb7353b50848c4d56f0f8c7b3c7736a0000019b76daa800"
+			},
+			"output": {
+				"value": {
+					"name": "x",
+					"extension_key": "69a8eae8b67944085e95d2daa5cf4479532bc5e81685834f7ba8ab7905cd4316",
+					"signing_seed": "bad7bfce2c8ed3537285ff1006811ca60cb7353b50848c4d56f0f8c7b3c7736a",
+					"created_at": "1767225600000"
+				}
+			}
+		},
+		{
+			"id": "extension-pairing-005",
+			"comment": "PairingContent: a name of 256 bytes, which gives the largest content, 332 bytes",
+			"section": "vault-format.md#limits",
+			"operation": "encode",
+			"input": {
+				"structure": "PairingContent",
+				"value": {
+					"name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+					"extension_key": "c683f5364872a388441f0c3cfa86ae894849a71a42eae029fd8dba0287046890",
+					"signing_seed": "5e3b95e8e86a5549770077e90c1f949b788c0e0e9ccc6b387a071d73c9343cf0",
+					"created_at": "1767225600000"
+				}
+			},
+			"output": {
+				"bytes": "0000010078787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878c683f5364872a388441f0c3cfa86ae894849a71a42eae029fd8dba02870468905e3b95e8e86a5549770077e90c1f949b788c0e0e9ccc6b387a071d73c9343cf00000019b76daa800"
+			}
+		},
+		{
+			"id": "extension-pairing-006",
+			"comment": "PairingContent: a name of 256 bytes, which gives the largest content, 332 bytes",
+			"section": "vault-format.md#limits",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "00000100787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878788d949f2b7f8e083aeaa4262c60bcfbc2ed04f450bdc063f99c333033bdf85cafe4d75ed0a7e6dff879418219ed02921ff1a2d52c31c9dcb4a302ec6c3cbdc29d0000019b76daa800"
+			},
+			"output": {
+				"value": {
+					"name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+					"extension_key": "8d949f2b7f8e083aeaa4262c60bcfbc2ed04f450bdc063f99c333033bdf85caf",
+					"signing_seed": "e4d75ed0a7e6dff879418219ed02921ff1a2d52c31c9dcb4a302ec6c3cbdc29d",
+					"created_at": "1767225600000"
+				}
+			}
+		},
+		{
+			"id": "extension-pairing-007",
+			"comment": "PairingContent: a name of 256 bytes and 128 characters. The limit counts bytes.",
+			"section": "vault-format.md#limits",
+			"operation": "encode",
+			"input": {
+				"structure": "PairingContent",
+				"value": {
+					"name": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+					"extension_key": "e5ae0f7efa36ec0ee631d58d4ee7c78bce89436364b174d8aec933fc7e7dbd20",
+					"signing_seed": "e72d43839de9ee725cab67f46e6ab156a1f94a3798a8ec98c44c724ee81f1efa",
+					"created_at": "1767225600000"
+				}
+			},
+			"output": {
+				"bytes": "00000100c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9e5ae0f7efa36ec0ee631d58d4ee7c78bce89436364b174d8aec933fc7e7dbd20e72d43839de9ee725cab67f46e6ab156a1f94a3798a8ec98c44c724ee81f1efa0000019b76daa800"
+			}
+		},
+		{
+			"id": "extension-pairing-008",
+			"comment": "PairingContent: a name of 256 bytes and 128 characters. The limit counts bytes.",
+			"section": "vault-format.md#limits",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "00000100c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9a7d0a58b93cf66a211b6b329e6c121ded03d957150d02813c201bf0b2385768022fbc26a58708fd31d5313211163e417e518fa809b557b17bab6bf2f1e6372b80000019b76daa800"
+			},
+			"output": {
+				"value": {
+					"name": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+					"extension_key": "a7d0a58b93cf66a211b6b329e6c121ded03d957150d02813c201bf0b23857680",
+					"signing_seed": "22fbc26a58708fd31d5313211163e417e518fa809b557b17bab6bf2f1e6372b8",
+					"created_at": "1767225600000"
+				}
+			}
+		},
+		{
+			"id": "extension-pairing-009",
+			"comment": "PairingContent: a name that starts with a byte order mark",
+			"section": "vault-format.md#encoding",
+			"operation": "encode",
+			"input": {
+				"structure": "PairingContent",
+				"value": {
+					"name": "\ufeffTest browser",
+					"extension_key": "de8357437616055833f52d8cbb966acb95180083e74221075bd5f14b352a4ff2",
+					"signing_seed": "5168e032bb99d405b2625499eadff54b29acb049b4d7424137f8d925e127bab2",
+					"created_at": "1767225600000"
+				}
+			},
+			"output": {
+				"bytes": "0000000fefbbbf546573742062726f77736572de8357437616055833f52d8cbb966acb95180083e74221075bd5f14b352a4ff25168e032bb99d405b2625499eadff54b29acb049b4d7424137f8d925e127bab20000019b76daa800"
+			}
+		},
+		{
+			"id": "extension-pairing-010",
+			"comment": "PairingContent: a name that starts with a byte order mark",
+			"section": "vault-format.md#encoding",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000fefbbbf546573742062726f77736572672243a618797aee5eede7e0872c07a64053a99b6303d7bc7acb119fb58ee0a854e21cab6a412e58f3ee651aa5c3620c171b48ec30269f232eb3f0d58a7d79340000019b76daa800"
+			},
+			"output": {
+				"value": {
+					"name": "\ufeffTest browser",
+					"extension_key": "672243a618797aee5eede7e0872c07a64053a99b6303d7bc7acb119fb58ee0a8",
+					"signing_seed": "54e21cab6a412e58f3ee651aa5c3620c171b48ec30269f232eb3f0d58a7d7934",
+					"created_at": "1767225600000"
+				}
+			}
+		},
+		{
+			"id": "extension-pairing-011",
+			"comment": "PairingContent: a name in NFD, which stays in NFD",
+			"section": "vault-format.md#encoding",
+			"operation": "encode",
+			"input": {
+				"structure": "PairingContent",
+				"value": {
+					"name": "Test cafe\u0301",
+					"extension_key": "bf0235682acd220cb15c92df6c4fc387a72b13325dfe5314c9e50fde746d896c",
+					"signing_seed": "d70c95e2b9283f19904dcc7a1c58b04dc2fb832d8a42246d8db72f3077ab6677",
+					"created_at": "1767225600000"
+				}
+			},
+			"output": {
+				"bytes": "0000000b546573742063616665cc81bf0235682acd220cb15c92df6c4fc387a72b13325dfe5314c9e50fde746d896cd70c95e2b9283f19904dcc7a1c58b04dc2fb832d8a42246d8db72f3077ab66770000019b76daa800"
+			}
+		},
+		{
+			"id": "extension-pairing-012",
+			"comment": "PairingContent: a name in NFD, which stays in NFD",
+			"section": "vault-format.md#encoding",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000b546573742063616665cc81a7ffaf2713de52667dfc43f8bcc492782175462fbdc033545696feecdfb53bdf180953b40663ead4040c6813567c91c508ff0760c40692b86a8feb07ae38ff250000019b76daa800"
+			},
+			"output": {
+				"value": {
+					"name": "Test cafe\u0301",
+					"extension_key": "a7ffaf2713de52667dfc43f8bcc492782175462fbdc033545696feecdfb53bdf",
+					"signing_seed": "180953b40663ead4040c6813567c91c508ff0760c40692b86a8feb07ae38ff25",
+					"created_at": "1767225600000"
+				}
+			}
+		},
+		{
+			"id": "extension-pairing-013",
+			"comment": "PairingContent: a name that contains U+0000",
+			"section": "vault-format.md#encoding",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573740062726f77736572b94842480174e59531fe0776247f00206374cc53b197b59ff40afc2a805c992af291c3130486f41368ac8281a92171e4d30cc940663a04d0024b1a8a0d379cf30000019b76daa800"
+			},
+			"output": {
+				"value": {
+					"name": "Test\u0000browser",
+					"extension_key": "b94842480174e59531fe0776247f00206374cc53b197b59ff40afc2a805c992a",
+					"signing_seed": "f291c3130486f41368ac8281a92171e4d30cc940663a04d0024b1a8a0d379cf3",
+					"created_at": "1767225600000"
+				}
+			}
+		},
+		{
+			"id": "extension-pairing-014",
+			"comment": "PairingContent: created_at at 0",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572d88b528f01c2bbd94e31df19590df50f5e822bdf49c3a3a0f6f41c0a90ae904c47843eb78a2f0b5bafcf3c0ad0defe9e2ff55ddbd4479641129c1017201426110000000000000000"
+			},
+			"output": {
+				"value": {
+					"name": "Test browser",
+					"extension_key": "d88b528f01c2bbd94e31df19590df50f5e822bdf49c3a3a0f6f41c0a90ae904c",
+					"signing_seed": "47843eb78a2f0b5bafcf3c0ad0defe9e2ff55ddbd4479641129c101720142611",
+					"created_at": "0"
+				}
+			}
+		},
+		{
+			"id": "extension-pairing-015",
+			"comment": "PairingContent: created_at at 1",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572c064e45dbd8afb36273ce73eae5c9343e51223da1f0f832f1e72a1c501b5e1c426c39ba70c62bbf1ce5d18c364df4f91e6579e93f9fc76b9f496f699d286d2d40000000000000001"
+			},
+			"output": {
+				"value": {
+					"name": "Test browser",
+					"extension_key": "c064e45dbd8afb36273ce73eae5c9343e51223da1f0f832f1e72a1c501b5e1c4",
+					"signing_seed": "26c39ba70c62bbf1ce5d18c364df4f91e6579e93f9fc76b9f496f699d286d2d4",
+					"created_at": "1"
+				}
+			}
+		},
+		{
+			"id": "extension-pairing-016",
+			"comment": "PairingContent: created_at at its maximum",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "encode",
+			"input": {
+				"structure": "PairingContent",
+				"value": {
+					"name": "Test browser",
+					"extension_key": "99b618b93325d3e62d413cdd1db07c9aeba9e5ae7ae668629ac05cec7351d2bf",
+					"signing_seed": "3c5b3722f4e4e1fd6e7652ff8b38ead49935c6f99375736cf2c0173aec963815",
+					"created_at": "9007199254740991"
+				}
+			},
+			"output": {
+				"bytes": "0000000c546573742062726f7773657299b618b93325d3e62d413cdd1db07c9aeba9e5ae7ae668629ac05cec7351d2bf3c5b3722f4e4e1fd6e7652ff8b38ead49935c6f99375736cf2c0173aec963815001fffffffffffff"
+			}
+		},
+		{
+			"id": "extension-pairing-017",
+			"comment": "PairingContent: created_at at its maximum",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572fffd18bd725f7433f7aaaad20f15997b8006c086cf371673b72d9ec65183a07d14e2ac41f47c9243b29617d5baf5902d4ec77e48838421779117b23c0a6a0698001fffffffffffff"
+			},
+			"output": {
+				"value": {
+					"name": "Test browser",
+					"extension_key": "fffd18bd725f7433f7aaaad20f15997b8006c086cf371673b72d9ec65183a07d",
+					"signing_seed": "14e2ac41f47c9243b29617d5baf5902d4ec77e48838421779117b23c0a6a0698",
+					"created_at": "9007199254740991"
+				}
+			}
+		},
+		{
+			"id": "extension-pairing-018",
+			"comment": "PairingContent: an all-zero signing_seed, which is written out. Every seed is allowed.",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572e9fc63acb6efad361598fb19a552cb3649512d7f8cf4f77cfbbdf0e328de47fa00000000000000000000000000000000000000000000000000000000000000000000019b76daa800"
+			},
+			"output": {
+				"value": {
+					"name": "Test browser",
+					"extension_key": "e9fc63acb6efad361598fb19a552cb3649512d7f8cf4f77cfbbdf0e328de47fa",
+					"signing_seed": "0000000000000000000000000000000000000000000000000000000000000000",
+					"created_at": "1767225600000"
+				}
+			}
+		},
+		{
+			"id": "extension-pairing-019",
+			"comment": "PairingContent: an extension_key with the sign bit 0. Its seed is the first `extension_seed <n>`, with n from 0, whose key has this bit.",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f777365728a7a5e4d30464f3d5e8344fbd56186ba6dc6c891f61f49c4c5c4f9389a3d1863a334cf87630eff0db4a7d89195a54f3752a94adb618189f16f65fa0b88d609460000019b76daa800"
+			},
+			"output": {
+				"value": {
+					"name": "Test browser",
+					"extension_key": "8a7a5e4d30464f3d5e8344fbd56186ba6dc6c891f61f49c4c5c4f9389a3d1863",
+					"signing_seed": "a334cf87630eff0db4a7d89195a54f3752a94adb618189f16f65fa0b88d60946",
+					"created_at": "1767225600000"
+				}
+			}
+		},
+		{
+			"id": "extension-pairing-020",
+			"comment": "PairingContent: an extension_key with the sign bit 1. Its seed is the first `extension_seed <n>`, with n from 0, whose key has this bit.",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572d69bd3e1834d3184270bc062748cca5bc7114aaab53ddc612a8cec0fa45386bf8218a5b8e7307cd410ee16e3b011ff8ab368994ef7761018dad3d53a720979490000019b76daa800"
+			},
+			"output": {
+				"value": {
+					"name": "Test browser",
+					"extension_key": "d69bd3e1834d3184270bc062748cca5bc7114aaab53ddc612a8cec0fa45386bf",
+					"signing_seed": "8218a5b8e7307cd410ee16e3b011ff8ab368994ef7761018dad3d53a72097949",
+					"created_at": "1767225600000"
+				}
+			}
+		},
+		{
+			"id": "extension-pairing-021",
+			"comment": "PairingContent: empty input",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": ""
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-022",
+			"comment": "PairingContent: cut in the middle of name length",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-023",
+			"comment": "PairingContent: cut before name",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-024",
+			"comment": "PairingContent: cut in the middle of name",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-025",
+			"comment": "PairingContent: cut before extension_key",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-026",
+			"comment": "PairingContent: cut in the middle of extension_key",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572508948d1496be6e141d9829d75b786c2"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-027",
+			"comment": "PairingContent: cut before signing_seed",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f7773657277ed561a41b33d287be66a6c385409db3e88251e27b6be44470d2420d5ce2d2e"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-028",
+			"comment": "PairingContent: cut in the middle of signing_seed",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572b10843f27985b56bfdc099511844d6279b04544a5fc7401ca6431c707c4eb065354f5d0efb474ae8e376f2e68de383ca"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-029",
+			"comment": "PairingContent: cut before created_at",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f777365728eaa8cef2260f1e6e11d7a57ce1924d95422bbae18f55b767cbe0a993bdde19b4b182d75e125e375318f458c388f1f4ccd6ebdf160b17bbe3adac660fb8d96f8"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-030",
+			"comment": "PairingContent: cut in the middle of created_at",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f7773657227d13f4d25013d563e801e8a218fe682740e68a7893004909d2a992a294863188fbb771d91ca819f1de47507dc66745c0992777711cce3ef499f5329080844870000019b"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-031",
+			"comment": "PairingContent: one extra byte at the end",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f777365723c259324791923fb30cf298ebf7f600c364d68396289f1c4da0b9068c572c62ae27e705be3e7b7ef12246feaed8ccd3a958313b0cf50052a914462b1cdeb72220000019b76daa80000"
+			},
+			"error": "E_TRAILING"
+		},
+		{
+			"id": "extension-pairing-032",
+			"comment": "PairingContent: name length set to 0",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "00000000546573742062726f7773657250e74a0e5445500a286ea62475df4a012c3376739eb494440e2f59c04a8a160321a31606ff0cb0b9300523fb80113ec4e7ecde5552b2ff470f9294fd04d13ae30000019b76daa800"
+			},
+			"error": "E_LIMIT"
+		},
+		{
+			"id": "extension-pairing-033",
+			"comment": "PairingContent: name length set to 257",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "00000101546573742062726f7773657209ec8d12c4d7b52c5afbb7d3ed58d790cd229e6c86a6e20e7fdbc039f6309c3cb1caa0372d973981630bf099c0b82ecb3ce6bfbe28f55d63e9b436f61e32027d0000019b76daa800"
+			},
+			"error": "E_LIMIT"
+		},
+		{
+			"id": "extension-pairing-034",
+			"comment": "PairingContent: name length set to 4294967295",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "ffffffff546573742062726f77736572ec522619aaea57a29a2c6a36af5bc1a3aae93770dfe4b7434abb6e5ebddf25750419cf4cbbd07b2142995982a76e3983b82ae2bbcb1732d0a16efebedb19cdde0000019b76daa800"
+			},
+			"error": "E_LIMIT"
+		},
+		{
+			"id": "extension-pairing-035",
+			"comment": "PairingContent: created_at set to 9007199254740992",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572e2d47561617733f42118259400d2b29ea6067c5e8fb788f75a8fc03770b8588a15db280484c2d3e091f4fe563c4dfd56d8add245792b7a42da311df4ff88eaee0020000000000000"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-036",
+			"comment": "PairingContent: created_at set to 18446744073709551615",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572c2710e5b0506300c9015a9b80ac4aa707ef568904f0d62e575ab2c891013cf32f8b3898757f3557b69050e6ebd0706e0994cda44536d6a1aa394b1e6f4695982ffffffffffffffff"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-037",
+			"comment": "PairingContent: an empty name",
+			"section": "vault-format.md#limits",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000021000dfcd58f4aeccfe187ad75c769e06421d04a7be514019aa5ab8260242dabdb0e98a5b0b5d16bcf1a6a22d9f4d2b8ec697834c02e471ecd93595b783e79540000019b76daa800"
+			},
+			"error": "E_LIMIT"
+		},
+		{
+			"id": "extension-pairing-038",
+			"comment": "PairingContent: a name of 257 bytes",
+			"section": "vault-format.md#limits",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000010178787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787c2ab2bf260a3115658c1cd2140fe96ec1c081eebf1afdd4a2c2d2585294b74e8763c6501dbcb6a0ea125e4cbef893832854eb244533664b2914d48734013ddd0000019b76daa800"
+			},
+			"error": "E_LIMIT"
+		},
+		{
+			"id": "extension-pairing-039",
+			"comment": "PairingContent: a name of 129 characters and 258 bytes",
+			"section": "vault-format.md#limits",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "00000102c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a90dbf522bbec01ced83bd3d12c5e9212ee0f3501b09f8ffefb5a311f528a3afa6b6edc8ab61cf7c0446a1f88f3e94af52c89d26ac833c3725372d733aed0fddd10000019b76daa800"
+			},
+			"error": "E_LIMIT"
+		},
+		{
+			"id": "extension-pairing-040",
+			"comment": "PairingContent: a stray continuation byte in the name",
+			"section": "vault-format.md#encoding",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "000000057465737480ef0c00f6729f1e3463b4d75e12f1c6275889a8512231c10cce09e81ced84a1ecf9b8a37477112b8d24b698707165bd9d3f17ac1e04d76baa6dfddffab286832d0000019b76daa800"
+			},
+			"error": "E_UTF8"
+		},
+		{
+			"id": "extension-pairing-041",
+			"comment": "PairingContent: an overlong form in the name",
+			"section": "vault-format.md#encoding",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000674657374c0af86c00f763587c4ec87128f7ca8bff13c177a28b9f8fc06791a5927fda945d990fb724faaa1706a3d0e3da3a78fa50de341001a5a80a7d0be021af69eaba9008c0000019b76daa800"
+			},
+			"error": "E_UTF8"
+		},
+		{
+			"id": "extension-pairing-042",
+			"comment": "PairingContent: an encoded surrogate in the name",
+			"section": "vault-format.md#encoding",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000774657374eda080cb6ec87df8bd68cf13aee24cbe29b75067092ff670a2f02aeff154d48909e63769b8b2ee546aec0dc71995ab75e6cf4f85830cebd2d6873ad1e2b0a82c5592050000019b76daa800"
+			},
+			"error": "E_UTF8"
+		},
+		{
+			"id": "extension-pairing-043",
+			"comment": "PairingContent: a cut sequence in the name",
+			"section": "vault-format.md#encoding",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000674657374e28229f643fa44bc3749bfb638ed39267ad2f157282e9b2bcf848020ef6a0281837d5d39b8d80a5411360182f8076c460f7ca5b8084e4d38f029bf76eeaa54b34c720000019b76daa800"
+			},
+			"error": "E_UTF8"
+		},
+		{
+			"id": "extension-pairing-044",
+			"comment": "PairingContent: extension_key breaks K2. It is written out: y = p + 0 and the sign bit 0. Reduced, this is a point of order 4.",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f6071b410ec993f5fe755b03fde9060103c5df86ee94fd69704271494ddb55c200000019b76daa800"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-045",
+			"comment": "PairingContent: extension_key breaks K2. It is written out: y = p + 0 and the sign bit 1. Reduced, this is a point of order 4.",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe282b0a53516ced737f12892186b64817271122eb39160f6c09fa316b40ee1330000019b76daa800"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-046",
+			"comment": "PairingContent: extension_key breaks K2. It is written out: y = p + 1 and the sign bit 0. Reduced, this is the identity.",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f444441904fea91aedb67052c89fe46e863af4993900e864853d95f190fd3f3b20000019b76daa800"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-047",
+			"comment": "PairingContent: extension_key breaks K2. It is written out: y = p + 1 and the sign bit 1. Reduced, this is y = 1 with the sign bit 1, which is no point.",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeb7faa54145f29f8ae650a999fff0c01a0751f896a0160e53a2ad1a057b1bc940000019b76daa800"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-048",
+			"comment": "PairingContent: extension_key breaks K2. It is written out: y = p + 2 and the sign bit 0. Reduced, this is y = 2, which is not on the curve.",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572efffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7fe170c33b89e1846e47f37bc0d8a655d8f385c3db4f770f388fe497f790e575b60000019b76daa800"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-049",
+			"comment": "PairingContent: extension_key breaks K2. It is written out: y = p + 3 and the sign bit 0. Reduced, this is a point of mixed order.",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572f0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f8e44dd8e300eda3420371e7829974cf405e8fa61a1eb8bdd4c4abc780c721f090000019b76daa800"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-050",
+			"comment": "PairingContent: extension_key breaks K2. It is written out: y = p + 3 and the sign bit 1. Reduced, this is a point of mixed order.",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572f0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff18ae9191cc2efd380155962030101844c3ef1019cd0b83b4fcf0bce0e4f941690000019b76daa800"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-051",
+			"comment": "PairingContent: extension_key breaks K2. It is written out: y = p + 18 and the sign bit 0. Reduced, this is a point of mixed order.",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f8f7739ddfb3b20c358af23933cdfab96a7aa4b30e59cf45ba64956d437ccd9bc0000019b76daa800"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-052",
+			"comment": "PairingContent: extension_key breaks K2. It is written out: y = p + 18 and the sign bit 1. Reduced, this is a point of mixed order.",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff6f13dae6e88f884a3f7ba1cf6248ab6370d9df308a2b897af12ff05fa3af15f10000019b76daa800"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-053",
+			"comment": "PairingContent: extension_key breaks K3. It is written out: y = 1 and the sign bit 1. The x of this y is 0, so no point has this sign.",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572010000000000000000000000000000000000000000000000000000000000008001ce757cdc23d126f0041bc982fab8920acd26992afd7105278f78a15ecaa4160000019b76daa800"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-054",
+			"comment": "PairingContent: extension_key breaks K3. It is written out: y = p - 1 and the sign bit 1. The x of this y is 0, so no point has this sign.",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff203f6ee1e7985d475708dfb14d025e3e4a33ff0376e895a3bfd9d1dbd7dcde140000019b76daa800"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-055",
+			"comment": "PairingContent: extension_key breaks K3. It is written out: y = 2, which is not on the curve",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f777365720200000000000000000000000000000000000000000000000000000000000000d06b8869babe1b0fe98638bbc4110875dd9e17de2e3d019cc7265291294325970000019b76daa800"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-056",
+			"comment": "PairingContent: extension_key breaks K4. It is written out: the identity",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f777365720100000000000000000000000000000000000000000000000000000000000000ace768d720ad89a8f393aa592f15f6fd8f1eab97ad7407a0c72857a505f91ecb0000019b76daa800"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-057",
+			"comment": "PairingContent: extension_key breaks K4. It is written out: the point of order 2",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7fc5211a6507e2345b93d2e3f3f476cf3c6f02fac828f5b2bde9e13e58211cd3510000019b76daa800"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-058",
+			"comment": "PairingContent: extension_key breaks K4. It is written out: a point of order 4, with the sign bit 0",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f777365720000000000000000000000000000000000000000000000000000000000000000e4c16fb8a54e7fe3f8678b411238ef327aafaef302f6897420bb81674e18fecf0000019b76daa800"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-059",
+			"comment": "PairingContent: extension_key breaks K4. It is written out: a point of order 4, with the sign bit 1",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f777365720000000000000000000000000000000000000000000000000000000000000080a71ca3c0dc4940cefab62631688a2b7c77739bc5b14bc50ef984da4387cb21bf0000019b76daa800"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-060",
+			"comment": "PairingContent: extension_key breaks K4. It is written out: a point of order 8, with the smaller y and the sign bit 0",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f7773657226e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05e200db7fb867edfd9d566792cb665f06c6449c54c47bce0732238b09be175b3b0000019b76daa800"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-061",
+			"comment": "PairingContent: extension_key breaks K4. It is written out: a point of order 8, with the smaller y and the sign bit 1",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f7773657226e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85f459ef046ed5494e8509f5f744aaa22b175709db657f9c57ee0e264ddac85b4e0000019b76daa800"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-062",
+			"comment": "PairingContent: extension_key breaks K4. It is written out: a point of order 8, with the greater y and the sign bit 0",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a34433b569121d934ec9897e9a0925ffd11eda4e780f5177ed13931cb7da671440000019b76daa800"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-063",
+			"comment": "PairingContent: extension_key breaks K4. It is written out: a point of order 8, with the greater y and the sign bit 1",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa5d570e14dad742a293fa9c4b9bede623f2065084655aad5a5ac69b50e4342e2d0000019b76daa800"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-064",
+			"comment": "PairingContent: extension_key breaks K3. It is the first hash with the field name `extension_key <n>`, with n from 0, that is not on the curve.",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f777365722140214fe97ed9d704c46a320d25f0983cbb3790004689309e3ec3ef6700b085f24006fa855a8c0274a76e4a8e2b0ac8c7117ceed63251da9f40c00db0a692170000019b76daa800"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-065",
+			"comment": "PairingContent: extension_key breaks K4. It is the public key of `extension_seed` plus a point of order 2, so it has mixed order.",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572160985cde7c2079044d9709d44cc838d83bf9a7ab218fa1b5b86663878b00fab6a5a395d68f6a7402f55ab6f4dba38165e6e447e4003d29465eb14b2c8675cd60000019b76daa800"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-066",
+			"comment": "PairingContent: extension_key breaks K4. It is the public key of `extension_seed` plus a point of order 4, so it has mixed order.",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572c3b6662a32ca1de06366ff95a4bf8312048005743677aaa359d3e07b5dbfe4b3916e99c36d178545da8db08b5ecb0d1bdeeee6a39db7ba3757fb3bf96560fbc60000019b76daa800"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-067",
+			"comment": "PairingContent: extension_key breaks K4. It is the public key of `extension_seed` plus a point of order 8, so it has mixed order.",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f77736572a9005cbd2ea7593069ccdb666deca8c1a7def76064b36af242f4e9724f0de85a43fcc0fb9d84b94a294bd931899065dc5163487e138f9147b8a8a7f6a3f6984c0000019b76daa800"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-068",
+			"comment": "PairingContent: an encoder refuses an empty name",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "encode",
+			"input": {
+				"structure": "PairingContent",
+				"value": {
+					"name": "",
+					"extension_key": "2c4ff8499f9589c38a80dc29d9e1afdcc0485dfe81ce2752693b798517203cb8",
+					"signing_seed": "3ffcc51ef97f0a299eb6d5e87b7da2a7ca13ff47193d53316eab13aff3f5013d",
+					"created_at": "1767225600000"
+				}
+			},
+			"error": "E_LIMIT"
+		},
+		{
+			"id": "extension-pairing-069",
+			"comment": "PairingContent: an encoder refuses a name of 257 bytes",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "encode",
+			"input": {
+				"structure": "PairingContent",
+				"value": {
+					"name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+					"extension_key": "f272a43eaaa18e27ad9a739c16e970e18c250d3445bc3b8bad9b4ab0df080ec9",
+					"signing_seed": "6448b3d572e2ccb3292f63f4bcefb55f896256ed867ce6277ee24737e582f8cd",
+					"created_at": "1767225600000"
+				}
+			},
+			"error": "E_LIMIT"
+		},
+		{
+			"id": "extension-pairing-070",
+			"comment": "PairingContent: an encoder refuses the identity as the extension_key",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "encode",
+			"input": {
+				"structure": "PairingContent",
+				"value": {
+					"name": "Test browser",
+					"extension_key": "0100000000000000000000000000000000000000000000000000000000000000",
+					"signing_seed": "a125858a2984b1f3414f775aa75615f478d214a31d63416bc59eb1fe7d35217d",
+					"created_at": "1767225600000"
+				}
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-071",
+			"comment": "PairingContent: an encoder refuses a created_at of 2^53",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "encode",
+			"input": {
+				"structure": "PairingContent",
+				"value": {
+					"name": "Test browser",
+					"extension_key": "69ce31791a1aa049c57a7ade4ae4f134994989ad0603da9d8abf3e9c73228791",
+					"signing_seed": "7438ff6e4d187ed5d5fca0b8749c3f5048e5d7aeb39955706b0e6cb1ea777af5",
+					"created_at": "9007199254740992"
+				}
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-072",
+			"comment": "PairingContent: a name length of 257, and the end of the input. The limit comes before the space.",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "00000101"
+			},
+			"error": "E_LIMIT"
+		},
+		{
+			"id": "extension-pairing-073",
+			"comment": "PairingContent: a name that is not UTF-8, and the identity as the extension_key. The name comes first.",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "00000005746573748001000000000000000000000000000000000000000000000000000000000000003adf1eb03d1aaebe3c2ca7aca94370f5804132ba32bc646c09b16fcaf110c4460000019b76daa800"
+			},
+			"error": "E_UTF8"
+		},
+		{
+			"id": "extension-pairing-074",
+			"comment": "PairingContent: the identity as the extension_key, and the end of the input right after it. A decoder checks the key when it reads it.",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f777365720100000000000000000000000000000000000000000000000000000000000000"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-075",
+			"comment": "PairingContent: the identity as the extension_key without its last byte. The space comes first.",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f7773657201000000000000000000000000000000000000000000000000000000000000"
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-076",
+			"comment": "PairingContent: the identity as the extension_key, and one extra byte at the end. The key comes first.",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f777365720100000000000000000000000000000000000000000000000000000000000000f039d21f19475bb90c21686524758bf6638eaffd09b27b9cc4d90f9cef7ed0370000019b76daa80000"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-077",
+			"comment": "PairingContent: a created_at of 2^53, and one extra byte at the end. The value comes first.",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "decode",
+			"input": {
+				"structure": "PairingContent",
+				"bytes": "0000000c546573742062726f777365727877c19b19459069614c5f8844fff1eece42513b53393a55a08dae8c457f4099f0032341c7b674e748f6492b7be392044106d58f3b21079b6f9835da91a8b8da002000000000000000"
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-078",
+			"comment": "Pairing: a typical value",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "seal_object",
+			"input": {
+				"structure": "Pairing",
+				"value": {
+					"account_id": "18b62c51cd29d7409ed1de7c98eb4606",
+					"pairing_id": "29e3f29f874f3e02300a81fc95979e6e",
+					"account_key_id": "a983d427917274db4810f45a3daaebc3",
+					"name": "Test browser",
+					"extension_key": "9f38ec22e0450b8c80cf90ae91c7b8636ab10e3d7794bfc1882bada45a753895",
+					"signing_seed": "69fe5de86f323168deabb82828700807b0d2ff9f25b0fe3a6f94647282d25f54",
+					"created_at": "1767225600000"
+				},
+				"keys": {
+					"account_key": "f964df3121c0f855966803909d49ddb294aeac2e0b438ee8d5c6cf4ee87265c6",
+					"account_key_id": "a983d427917274db4810f45a3daaebc3"
+				},
+				"seal_salts": [
+					"60b9e8bf1ac3ea880b33e79850ea9967d7da16eab204b04e46c0b5aa967fd1a8"
+				]
+			},
+			"output": {
+				"bytes": "535250560001000e18b62c51cd29d7409ed1de7c98eb460629e3f29f874f3e02300a81fc95979e6ea983d427917274db4810f45a3daaebc3000000a860b9e8bf1ac3ea880b33e79850ea9967d7da16eab204b04e46c0b5aa967fd1a8718e55a6bf591901b65674a8193e95e56815372cc507db5c30b9b28304dda807f217517326e4460bbeeb0d7c0bbd681a3444b9b0ed6e05c531e9a7bfe32e5242d83a5e52378eb9fe9494abdaf848eb6c4dc27f7daac6936114aa17dedf41ca55bb9f9e5a85c241e2ced8b145acaff0791442ce9b5f43834f69061839989b5108b312e3c25855dd22",
+				"sha256": "4f8b98af16eadffa6fb974ce7c4b24efd1422893d3cbfd30770aed88eb836d23"
+			}
+		},
+		{
+			"id": "extension-pairing-079",
+			"comment": "Pairing: a typical value",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e548a19eb5076d8f75e918f6c2bd0547deff6693035431856865104d92c49ed33c2017e7efa6e4f0d83dfd66581ed2706000000a8b8e52192e1021330591af6b280c0b7647104d3c66458e7b1e7c7aae2ef1667acc130731d5ef0096ac0c6718508f78e8c76ad2a3ce63860d11087110549fb61445ac03e5041928e79fa2653b8449d2637cde8121756016fd4ed5920ccf1cf6a1a8ca882a57abf6ddc6994433bc1796275a051c79d5982836c20b7eaccebff0396a5f905843ceb87e35e212e8fb5cb89876aafd123db956c7bbb15a601834ca470e0d78a080843f2bc",
+				"keys": {
+					"account_key": "228c745f4036e195b5a105058793f62026e9a217cb8808de2bec28260fbcf556",
+					"account_key_id": "c2017e7efa6e4f0d83dfd66581ed2706"
+				},
+				"reference": {
+					"account_id": "548a19eb5076d8f75e918f6c2bd0547d",
+					"pairing_id": "eff6693035431856865104d92c49ed33"
+				}
+			},
+			"output": {
+				"value": {
+					"account_id": "548a19eb5076d8f75e918f6c2bd0547d",
+					"pairing_id": "eff6693035431856865104d92c49ed33",
+					"account_key_id": "c2017e7efa6e4f0d83dfd66581ed2706",
+					"name": "Test browser",
+					"extension_key": "8e39f0081679ad3625c0143ad3777b55f3052561e2608e55458acd26c3bcbeae",
+					"signing_seed": "5ff9290086a27ccfa82deb69061c5ad2461e27037471119bf239e0bc6f578e7c",
+					"created_at": "1767225600000"
+				}
+			}
+		},
+		{
+			"id": "extension-pairing-080",
+			"comment": "Pairing: a name of 1 byte, so sealed_length is 157",
+			"section": "vault-format.md#limits",
+			"operation": "seal_object",
+			"input": {
+				"structure": "Pairing",
+				"value": {
+					"account_id": "d9473caa20d320623a6c1d7b975f1203",
+					"pairing_id": "ba3da2d577d01ceb3cc61d1ac3444d61",
+					"account_key_id": "8a3b3b85124f36f4dfe1bc8fede1d02d",
+					"name": "x",
+					"extension_key": "2997526a82c292ea6c2bcc967c91825fc9f6220f8cf0c791e519ec40e1131cf1",
+					"signing_seed": "51132d0bb8b1b52c5eb97b07b44bce3f9638b31ca7a90592a3ef5c9d9b2d0b98",
+					"created_at": "1767225600000"
+				},
+				"keys": {
+					"account_key": "41e7c88141890a3d18be086284478445e3b8448cc5eaab1448de865ac1118c46",
+					"account_key_id": "8a3b3b85124f36f4dfe1bc8fede1d02d"
+				},
+				"seal_salts": [
+					"c60d5f8f8dfa6ef3f1c45638456b084b54fba46e04422fe1e43fc70bdae14db9"
+				]
+			},
+			"output": {
+				"bytes": "535250560001000ed9473caa20d320623a6c1d7b975f1203ba3da2d577d01ceb3cc61d1ac3444d618a3b3b85124f36f4dfe1bc8fede1d02d0000009dc60d5f8f8dfa6ef3f1c45638456b084b54fba46e04422fe1e43fc70bdae14db9c5b43c186d7ec6bcc998361166391163bb776765353cfbe631df05a0930bd863ef00b12319cd774fd80e6d2ea17e9400a7a290393f60b2a4af43d3ad5f120bfad1f320b560f5034e8f77f8c491f3a504d7eaeb1937343e91247e9e9269215371d6a44636fc3f77b48fc06bda1a34e6109b3e31012b38bf27b98ee9b716",
+				"sha256": "e912bb3babef94f7511f932fac5836123d9a08995a29587df447de6f6d226a3d"
+			}
+		},
+		{
+			"id": "extension-pairing-081",
+			"comment": "Pairing: a name of 1 byte, so sealed_length is 157",
+			"section": "vault-format.md#limits",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000edc22ea5792d03026a16d245c0581b4e47e904e36813dfbe6ec2ac2d8015f26872d1a072ee1a513fdec06fc70857f47350000009d3436f864ec79fd0ac7a272bdcb050bec27d329290d0a68df2f170e51b757152f12dbdc63d4d1064b88ab7901008d7b2f7ef8e57a91b805cc3ddaaaf896834dcad1f3aa3dfac73e8336e7b655cd0a749144fedb04bcf9483a368ec8e034d3e3e6f3451fd163f4d37b78c2c51e49b5dff301ecdfcbf682520fea2af2a5c0ff63a265cb8175b7f83c7d304dd6362a43a1a38f177d445d5d921baaac78809c",
+				"keys": {
+					"account_key": "d813e6192c623b9ff3ff91bca58151ab2b3e895c1293dfb3c05521b5a1184c6d",
+					"account_key_id": "2d1a072ee1a513fdec06fc70857f4735"
+				},
+				"reference": {
+					"account_id": "dc22ea5792d03026a16d245c0581b4e4",
+					"pairing_id": "7e904e36813dfbe6ec2ac2d8015f2687"
+				}
+			},
+			"output": {
+				"value": {
+					"account_id": "dc22ea5792d03026a16d245c0581b4e4",
+					"pairing_id": "7e904e36813dfbe6ec2ac2d8015f2687",
+					"account_key_id": "2d1a072ee1a513fdec06fc70857f4735",
+					"name": "x",
+					"extension_key": "6255440d95ec6596542034b849ffa7d3b4ad6a00a8dd8eafbeab6b899bc95992",
+					"signing_seed": "826fec20162e8a5aa2cbe3bea5cd80dfb5d8e2d45467d122df4b9c557a0e6dfe",
+					"created_at": "1767225600000"
+				}
+			}
+		},
+		{
+			"id": "extension-pairing-082",
+			"comment": "Pairing: a name of 256 bytes, so sealed_length is 412",
+			"section": "vault-format.md#limits",
+			"operation": "seal_object",
+			"input": {
+				"structure": "Pairing",
+				"value": {
+					"account_id": "27dcf968509f20b3286663fa844639d8",
+					"pairing_id": "fd7ae32fd55123a1393fb9c96d6187cc",
+					"account_key_id": "e20ebe00eaf92d5e9f3204bc671ca0c2",
+					"name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+					"extension_key": "1cb6767e618b614af2e585886c776bfcf66bd0f4ebfac85d0d1a821b504e2c10",
+					"signing_seed": "9d4fd7774a3f86e3240b691c177be08f5bf13dbf44949accf02b7a28b6469877",
+					"created_at": "1767225600000"
+				},
+				"keys": {
+					"account_key": "6cc9987c1980b8db922d77ce760fda9bb58ee9973f2bd35c2ff5ad4c281e8588",
+					"account_key_id": "e20ebe00eaf92d5e9f3204bc671ca0c2"
+				},
+				"seal_salts": [
+					"0bb3e808512deb4df178208ea9c568bb7937a86f128292e1039e975b914e962e"
+				]
+			},
+			"output": {
+				"bytes": "535250560001000e27dcf968509f20b3286663fa844639d8fd7ae32fd55123a1393fb9c96d6187cce20ebe00eaf92d5e9f3204bc671ca0c20000019c0bb3e808512deb4df178208ea9c568bb7937a86f128292e1039e975b914e962e374ecf65d612f03690cbfa90d331a957cbd8abdb9fe849b9c13b38bee7de508dc059962e71da8780bb5ad46b6993e71bac3e569d407fc195daef9c65d68806b8c7c6cc5ce2d7eff8a7f64bbbd7497f7f05e7607646b05b916517fcf279ea3f0d271dcb9a6d3980e0cd0f955bf22b260a2cedfa9c34720c6a6ac31a5d78052ef3210912eb2d96ffff297701f14946ed0b9d744c1e5c8e23f7ea9dbc7fb8702bc8ea40a9ad6c0baa2b04bb08f7ce4d782d73611820a13dd8579788a427201f953dbaf2574afbf057d9e6ad8e1c7179f199893cf01ff361cb255a7f7bdb7456a5d46d6cf270ab899bc185681dfc67b9262a54c0ab14eaa302fdb412edf0708fd57f80f76a3b3892e8136b7177e7acc0135a1aee1aa05f80db183c06cd325a95f1c6c5ead9ca9e52d8fea07722f434d3e3ba90dd94da16fb474781cd9c6adc7e7a70cb5e5a1f90812d6d2a5dfcd15cd41a3c3fd17a887af56ffddf401ee1a8fd6ae9b6b912b9102e327c05f427a1a8001be782e9908b65628b6ce043180e",
+				"sha256": "755773047d56fdd88c6600d698c460ea8a68fc8b3fdbe90d43cf7ae16c3429b8"
+			}
+		},
+		{
+			"id": "extension-pairing-083",
+			"comment": "Pairing: a name of 256 bytes, so sealed_length is 412",
+			"section": "vault-format.md#limits",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e51d5762e76e9a45992c0c1869612d4893475a0f97eeb6eb1c25dfa87b6e7446eb861c115287e8dfefbaf3e09bdf65f270000019ce5b3a874cac3eb231c557674d15fbcec14bcfaea3bd8a8e79d3720ec4745cf00a9d2819700eaa27582fc0bc751b4bf09503468d7ac085b70c466d7e314b44d235e10983aed267c89e7653d80f3aad637920767098365c06447627d2e8df4e8ccc538199f336907aaf6cd9601da4eb1b0445c1b8d26866f615f8171e2d876c9565545b1d748c8eee4378f9576d253f80af507b2b22c97697df9e9b0e4d490e2c4645469e697b88ed3860ee202fcc2385c7465698b1729d3bd7c29022aaba5e23be9afb02de839cd301b571acf8f0e88fd9d17e0cdf3d687e22751a4f2ec406b56d032116147c30b31b2185a47801338770b8b3aa8f0419e2e50809eaf58de6abedaafbb709d08eb0b3e94cd39f6b5db4c869a6238d385d98888d5a07641df4b61d32d499786187cef74e3c62c86f715e138d464d8c4c41f3c00442d08239beca1554b42f4f00d203fd420175f60ba1e96908fde02e2cc0c859ffed426aae93926fc09fdf9bfeb57517aad816d7ec57d3e6debb1205a842e0a7f0663c6e582f18b8ccdb1869080fcd0fe0fbfda5de5256e0f4959bd784658d7956c74a6",
+				"keys": {
+					"account_key": "4828f1f5c6f7a7d94f08fbe365635eabaa7d75e901429834b7e64046314e12c8",
+					"account_key_id": "b861c115287e8dfefbaf3e09bdf65f27"
+				},
+				"reference": {
+					"account_id": "51d5762e76e9a45992c0c1869612d489",
+					"pairing_id": "3475a0f97eeb6eb1c25dfa87b6e7446e"
+				}
+			},
+			"output": {
+				"value": {
+					"account_id": "51d5762e76e9a45992c0c1869612d489",
+					"pairing_id": "3475a0f97eeb6eb1c25dfa87b6e7446e",
+					"account_key_id": "b861c115287e8dfefbaf3e09bdf65f27",
+					"name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+					"extension_key": "f4c39a5e10b1202bf2c89339d468cae1f58da5005ee0abaa5f445c5229a4b45b",
+					"signing_seed": "af40f1f78e44ec07b58e41c2b65853b6ab76b051cb3c58ff0f2cefe55fcedc8b",
+					"created_at": "1767225600000"
+				}
+			}
+		},
+		{
+			"id": "extension-pairing-084",
+			"comment": "Pairing: created_at at 1",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000edc0bf8727d81036bc60dc1a72cde299b695b981303df2cd96bc2ecaa126bfa6f3d1396c73c514d4bff802070cc4e1905000000a8a7181329477a5d40fdb8a9eae4e149c0305722d3c96626896b6b90e2d507f95f6a9258f9bb98740a6ba8c4152018f8860309ed79ba0fd39033a0ce29c67d11b85bcf0a27293841d7978eff4c30ce64f9749d8b0ec8e2940858f0d46fe81c9f773db3bdec35b5688d07328250797a81708577a5d8fbecb8180417def1a7a5d1a2e649fb96f9b92a5ba966db1bee217c467ea1be0ba4bcf20cd6516224570a0fd7433b3dfb440e57f4",
+				"keys": {
+					"account_key": "e0ceb94fbb8f741b36f343fce5f3d4c1254da4eb43259c062be79dcbae514aed",
+					"account_key_id": "3d1396c73c514d4bff802070cc4e1905"
+				},
+				"reference": {
+					"account_id": "dc0bf8727d81036bc60dc1a72cde299b",
+					"pairing_id": "695b981303df2cd96bc2ecaa126bfa6f"
+				}
+			},
+			"output": {
+				"value": {
+					"account_id": "dc0bf8727d81036bc60dc1a72cde299b",
+					"pairing_id": "695b981303df2cd96bc2ecaa126bfa6f",
+					"account_key_id": "3d1396c73c514d4bff802070cc4e1905",
+					"name": "Test browser",
+					"extension_key": "5233a36f46583eeb961e65cf21ce289e2fc44177e014bbac742f12bde9de70f4",
+					"signing_seed": "b74f53dd44f0564774fdc774140e05ce0b5c9897dd6f8b54e3fa86fe66449285",
+					"created_at": "1"
+				}
+			}
+		},
+		{
+			"id": "extension-pairing-085",
+			"comment": "Pairing: created_at at its maximum",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e2ba7298b270c3c46ebc5c2285312d48df6650f8fcf69745a5de9e6c6a8d8909e508d195c7f1369c2efce4c04f755911e000000a8d59507059eabac18f6f48e27ad690d132ce75bd6970bcf3b45e0cd4100796d2e9f7bdc4456afd44be83ba7af175b36da7b8846c3303382dba92ab4498e8b99e8e6e3a437057e81528b7429cba466329dc49e0928b2b780c0c685e2477d820f40e27922c43f0a6746b2755d4ddde058e4d00476cbad11b2c29860d4aa05da17d796849e33f68ebf142748439966e177d4d548e5d974bec6b23e73bc179c923dcc2445995ad6d47d5e",
+				"keys": {
+					"account_key": "e8d96edb24a1a2b73bc8b1dfe61ab0a449e893481d2e6e20881282dc1cfba05b",
+					"account_key_id": "508d195c7f1369c2efce4c04f755911e"
+				},
+				"reference": {
+					"account_id": "2ba7298b270c3c46ebc5c2285312d48d",
+					"pairing_id": "f6650f8fcf69745a5de9e6c6a8d8909e"
+				}
+			},
+			"output": {
+				"value": {
+					"account_id": "2ba7298b270c3c46ebc5c2285312d48d",
+					"pairing_id": "f6650f8fcf69745a5de9e6c6a8d8909e",
+					"account_key_id": "508d195c7f1369c2efce4c04f755911e",
+					"name": "Test browser",
+					"extension_key": "6cf987aee80ad34900b6a57477d82b43367696907c5f34f69c217df175c7260d",
+					"signing_seed": "e0e0baa36fda47cb8ed4aff8211e55ba2bfe79f3502359be9b501409ffa173e9",
+					"created_at": "9007199254740991"
+				}
+			}
+		},
+		{
+			"id": "extension-pairing-086",
+			"comment": "Pairing: empty input",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "",
+				"keys": {
+					"account_key": "8cb29c0013224a4a97549ce3b9e530beafe6885cbd5183d13271925715ff0f5d",
+					"account_key_id": "25872179010e7fd38dbe52e51dfff7b0"
+				},
+				"reference": {
+					"account_id": "97579a693438c91d32ba44cc2e619b80",
+					"pairing_id": "511c0ba5b5a304e434584750af6d1637"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-087",
+			"comment": "Pairing: cut in the middle of magic",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "5352",
+				"keys": {
+					"account_key": "27dda6f0f9e4563fc28de7022b452d756b794545866a4cdd006260331ff49acd",
+					"account_key_id": "c2473fedfeba39cba0a26ba8b5a321c3"
+				},
+				"reference": {
+					"account_id": "3960645fe81f1513a03660f3444b4b38",
+					"pairing_id": "5e94868f6a45a917a7ecf2a56cd80408"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-088",
+			"comment": "Pairing: cut before format_version",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "53525056",
+				"keys": {
+					"account_key": "019dda347592f4284cc33ca6ff29b17c8a435967a5765f88daddb5f8cdcd51e9",
+					"account_key_id": "fb7b6dc7780c23e65a5aa644b15cfa19"
+				},
+				"reference": {
+					"account_id": "81473b7547bd1975270c2dbb7872a8f1",
+					"pairing_id": "7cb1cd123bc139951d6f4d3a54256463"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-089",
+			"comment": "Pairing: cut in the middle of format_version",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "5352505600",
+				"keys": {
+					"account_key": "4b22b2bf9809a08e87fe1d87470821ff7ccddc273fd4411d41a00fff480c69b8",
+					"account_key_id": "4ad7b162dc98045bdf68d63500ccef41"
+				},
+				"reference": {
+					"account_id": "adb7e1446f0464a072f4190c28584d61",
+					"pairing_id": "92a5ff34f25d9319bc6f8a9cd4da9958"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-090",
+			"comment": "Pairing: cut before object_type",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001",
+				"keys": {
+					"account_key": "fa088c086e8e942f07812e849599ce0d6a7284963f4d600802ed2c4719230a76",
+					"account_key_id": "b140d2f45ee09eae5b0f50f72769410f"
+				},
+				"reference": {
+					"account_id": "9652bab87d6f08b02ccc0bd54c3cfe5e",
+					"pairing_id": "39eb2a93808234c0ffaa05deb3892a9b"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-091",
+			"comment": "Pairing: cut in the middle of object_type",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "53525056000100",
+				"keys": {
+					"account_key": "85f1028f4d55ec220c2b219a3423471b5f8cae89f7276bc04b11081679e5f422",
+					"account_key_id": "a47656936c84e14689dca6a79fe181b3"
+				},
+				"reference": {
+					"account_id": "1a4534ec6bc57cfe52b8294e4e93845c",
+					"pairing_id": "57d746f2fed10a3be7a265055a49a8cc"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-092",
+			"comment": "Pairing: cut before account_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e",
+				"keys": {
+					"account_key": "5b36452d794ca8ecd1b440c9ae4389661195b1e727b15e4c436a4667db6f4291",
+					"account_key_id": "127e4d03080a6a6c1b45124abf900182"
+				},
+				"reference": {
+					"account_id": "e413c257801028dc6dc1e4491f76f7b4",
+					"pairing_id": "90bba1948569a2db927b48e2bfb6f491"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-093",
+			"comment": "Pairing: cut in the middle of account_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000ecd638c288b8ef7b2",
+				"keys": {
+					"account_key": "e2f2c0c21a6872ec6b600ff0baf4088f5ca0887852c6d4ac4e543c50f1041789",
+					"account_key_id": "0c75a1ada49e7fc429aeb408270a81f6"
+				},
+				"reference": {
+					"account_id": "cd638c288b8ef7b23c49c72517f6eeac",
+					"pairing_id": "e6bbfd8dd1b2479f7a8b399dc409c7a4"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-094",
+			"comment": "Pairing: cut before pairing_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e0efa2263c482ab0428dfcd630f566620",
+				"keys": {
+					"account_key": "50ee92fac7d87cdd83a31d07652c5b9a452228d1f5db82bc6d44a2a0104c1030",
+					"account_key_id": "172200aa85593175013efc8b78a2d74c"
+				},
+				"reference": {
+					"account_id": "0efa2263c482ab0428dfcd630f566620",
+					"pairing_id": "7589e592baffb38d320cff713f4ff228"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-095",
+			"comment": "Pairing: cut in the middle of pairing_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e1df2ba67b45aac9669c3d54ff19dc2966e3a93651fd4ef07",
+				"keys": {
+					"account_key": "b813d685fdc1852a3ffa9ba062e1601b4aec1530b77d45ee3ffedc2f48e42bb0",
+					"account_key_id": "3635b3a724da5e61b75bbcfcd1ff7071"
+				},
+				"reference": {
+					"account_id": "1df2ba67b45aac9669c3d54ff19dc296",
+					"pairing_id": "6e3a93651fd4ef07072a5a4829a994e9"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-096",
+			"comment": "Pairing: cut before account_key_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000ed743f34044507ee669cce515ceb82b38d177711205f2d7b527b4c7dbd2ab620c",
+				"keys": {
+					"account_key": "5a45eb85d90fa068c0788dc1dccdfcb29a861a2c61fc24596238f9626f3f01f4",
+					"account_key_id": "ab4accae67b45e42460f9a8b7abc3f0c"
+				},
+				"reference": {
+					"account_id": "d743f34044507ee669cce515ceb82b38",
+					"pairing_id": "d177711205f2d7b527b4c7dbd2ab620c"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-097",
+			"comment": "Pairing: cut in the middle of account_key_id",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000ee9d5a29dee2084a22728994fdd23e27b0fd91c955b5dfdd5c92d93cfbcdfb39077c679bded6d6344",
+				"keys": {
+					"account_key": "41aad0a6e62f6e22baf849b4e6e8e038d78a14ac38a97f94e076a84f37d65416",
+					"account_key_id": "77c679bded6d6344050036ca392652bb"
+				},
+				"reference": {
+					"account_id": "e9d5a29dee2084a22728994fdd23e27b",
+					"pairing_id": "0fd91c955b5dfdd5c92d93cfbcdfb390"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-098",
+			"comment": "Pairing: cut before sealed_length",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e6b1c0ef10a199ccbcd239d6d9698e5980cb24e3540d9fcb28be12e0d943b43adcbba7a58ba46dee1e0a08cd87b5b0f4b",
+				"keys": {
+					"account_key": "072c3662bed8a9447a78757e70bfc0924a01c9b06a7992004e93fcfa53911c1c",
+					"account_key_id": "cbba7a58ba46dee1e0a08cd87b5b0f4b"
+				},
+				"reference": {
+					"account_id": "6b1c0ef10a199ccbcd239d6d9698e598",
+					"pairing_id": "0cb24e3540d9fcb28be12e0d943b43ad"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-099",
+			"comment": "Pairing: cut in the middle of sealed_length",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e8ac0d0cffdc405ebcb669154ece255c15814e7c6bf8a961eb0a70651ed6f1a526daee612cf743be5585066bfa7ffe20d0000",
+				"keys": {
+					"account_key": "c7040abc4e962ad35074892807e6ee5b16fc397ec775257071ab727ddd199795",
+					"account_key_id": "6daee612cf743be5585066bfa7ffe20d"
+				},
+				"reference": {
+					"account_id": "8ac0d0cffdc405ebcb669154ece255c1",
+					"pairing_id": "5814e7c6bf8a961eb0a70651ed6f1a52"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-100",
+			"comment": "Pairing: cut before sealed_pairing",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e1b2caa328adb2eebb4d76c16a2ee9c9c70c6794ea8aab0e40777fd20a36ee13a39b0de9f1a7d666d8673393b34ada5dc000000a8",
+				"keys": {
+					"account_key": "088754a4b6fbe6559838040d80fd2f23da162080dab0aaf3d0cfb0f974af85be",
+					"account_key_id": "39b0de9f1a7d666d8673393b34ada5dc"
+				},
+				"reference": {
+					"account_id": "1b2caa328adb2eebb4d76c16a2ee9c9c",
+					"pairing_id": "70c6794ea8aab0e40777fd20a36ee13a"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-101",
+			"comment": "Pairing: cut in the middle of sealed_pairing",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e8b8ad57dbc9d8d6c01d7ec0186f3b2a696de6bf94b919e0ff0e243519a437f697330c6d8c03cec56c960dac576474e13000000a804da2c16d1b3d59faea67de9e6ca94c95380e64eab342ea97db239d37530a0008152b4ce174be3261d474c28c49e882a3aa617e7bd9310a8c59ad676a27cf48dfdbb59c48dec07d33a260ad461abed8ac0dc99ac",
+				"keys": {
+					"account_key": "2450adde67f23ee48aa965e52b9e2924ce9b93a882059249e428db531eb349fe",
+					"account_key_id": "7330c6d8c03cec56c960dac576474e13"
+				},
+				"reference": {
+					"account_id": "8b8ad57dbc9d8d6c01d7ec0186f3b2a6",
+					"pairing_id": "96de6bf94b919e0ff0e243519a437f69"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-102",
+			"comment": "Pairing: one extra byte at the end",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e29ee4e567fe1ec251d876b01f434b5d54ad889933bd09a0bd05ca6712b8124f6bb975c3beb1b94e0b5124f1ed777d622000000a8f67e9f77a5247e622700daae00bd220167fef52103a9ca49f031c4c12c6788b55289f9980cdec5debbc6b7445147f3082b5db3944007b931b13e348cfe73f1cf5e4486ea90141c234e317d4f9ed234be33db7de44b75a84e1b9dc6912b3ef90382e7ad30c6d42b28bfacfc58aca23e3365a096ed155e29f071e5eacd6557a83a501f1cbb873b852edaf1863ef97c57d3ffd1a140d420b4553d27b8e2e96d2b488c005c6fab4900c900",
+				"keys": {
+					"account_key": "d7a8bcdaf0937540e4cd5bc1bf0a50a394ba062cbd0b9aa84b021c7dfc0ebd22",
+					"account_key_id": "bb975c3beb1b94e0b5124f1ed777d622"
+				},
+				"reference": {
+					"account_id": "29ee4e567fe1ec251d876b01f434b5d5",
+					"pairing_id": "4ad889933bd09a0bd05ca6712b8124f6"
+				}
+			},
+			"error": "E_TRAILING"
+		},
+		{
+			"id": "extension-pairing-103",
+			"comment": "Pairing: magic changed to SRPW",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250570001000e87dbd584750f2072a4f0eeeced036046ff088ae9defca18978f049383e74d9c72578d9905411ed09367badba7888dad5000000a835c78191033488ba4b27b5e653105c7d88a613c4246c7b25505646ee3ecc9bfe4b7ead6999b09f9ffd8fc07c714299a28af5eafb6e3e7e8ee5e7ffee6fdec1bd8b182cc77f6c1462f1be6fd38055d87f94dda99ea1457911c599394f2a315643da2982ce2c02f2670d252e6045d0cf73d93d33e459782ef00c792b6b425177a673ff0c2f0b752e83e7f421e53bf58ad0553e78a71ddee6f0cb60b14e6d3dc72a0677320bdb931c1f",
+				"keys": {
+					"account_key": "7ff25918b80e07e2d394a0e0f596691bea48492cf40dd34c8f0f92c2cf3890e6",
+					"account_key_id": "2578d9905411ed09367badba7888dad5"
+				},
+				"reference": {
+					"account_id": "87dbd584750f2072a4f0eeeced036046",
+					"pairing_id": "ff088ae9defca18978f049383e74d9c7"
+				}
+			},
+			"error": "E_MAGIC"
+		},
+		{
+			"id": "extension-pairing-104",
+			"comment": "Pairing: format_version set to 0",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560000000e7a4a65f44957116fe915f625e7fdc8a066833ff4d2618c2539e40dfa20812e05426a8f76ed046fcb323643730c86fe73000000a86d2ffdfb007ce83ad3ab0147020a9e739fd42603ade2aecc7550d1774648707859c3e143ea062c7de8da16b0c69a0578b0719f5451b6055ecc4d05fd8716e6b07fea632ea770c06f364397bca0b0533e54866f35d7d43502ba9993d46e1168286d4280e22178471cd7283efd6dc9e3e30feec4fbb70806ed933915fd407479f6147aebeb6c459e44dbdb3b06e3a198d6d27285687b65bfb55aaddaf6705abee60a7191356b077a0f",
+				"keys": {
+					"account_key": "d9a42b1aeba80809b5caf43df2df8bc5a48dffaaea2d69f35e694ba7ac401c12",
+					"account_key_id": "426a8f76ed046fcb323643730c86fe73"
+				},
+				"reference": {
+					"account_id": "7a4a65f44957116fe915f625e7fdc8a0",
+					"pairing_id": "66833ff4d2618c2539e40dfa20812e05"
+				}
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "extension-pairing-105",
+			"comment": "Pairing: format_version set to 2",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560002000e01ff3ec371c3227ed2305ffe528475a1ce672d6d537b7ca02379d29ad658e56857ce3ba79f52e03bc4d8993be84a2569000000a83bc312fee985c3ccb6e27f526c57e3bde8d1cd055a4cfd6e4c4fc9a5906186edc8c8139f672ac11d773a8c516b07043c7d8251c7177731d7a44c878485ffe6dd3e96d5b3c7c7f8247cafd6c2bfeaab592343d17c57f760317737a823543065667857f218b80d762e7f661b1dd7b103e45d970917ec4ee87f831a52c4be1d85ce31c79c8a1a828c205b37cf7b3ea77fa976482963c156e2b0ef4ea50975d9eb5d0e5f276892e8b4c4",
+				"keys": {
+					"account_key": "5951bac19b610dd77dc8a9bacef5bdd4f28eb4b429bbc364deca0a0a4eb3e974",
+					"account_key_id": "57ce3ba79f52e03bc4d8993be84a2569"
+				},
+				"reference": {
+					"account_id": "01ff3ec371c3227ed2305ffe528475a1",
+					"pairing_id": "ce672d6d537b7ca02379d29ad658e568"
+				}
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "extension-pairing-106",
+			"comment": "Pairing: format_version set to 65535",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "53525056ffff000e443b09ff2a5974154775bf72645745ccfc2bfe8b550e1ea8b417ed71efe936efa196ec6061c42d2cd21f642a4d21dd2c000000a839356322c845c34abfda41abd2a36558d050bb576d8bdae67ba5b4b47aba65c3171ca05b3477da862da53ea25f06b1d87f7bfdd7ab986222a344d7a93d90762cc3361a3f0fc095b3bdfc087a504227aae8c4fac56181f26ca9b8123c4bde97fc980cbd04eb904fe9f24b1e8f192a85b7718abe31d51b69b5858eb6446600604b027c4e043dcb4ee6e068463346d88cd8726267561c5c39ad0ea90575f450e402ef0049e8974239a4",
+				"keys": {
+					"account_key": "8602bf4ca58de5c895d45f288cb831ddacd290ab4237b2bc68a8ab31c1058d42",
+					"account_key_id": "a196ec6061c42d2cd21f642a4d21dd2c"
+				},
+				"reference": {
+					"account_id": "443b09ff2a5974154775bf72645745cc",
+					"pairing_id": "fc2bfe8b550e1ea8b417ed71efe936ef"
+				}
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "extension-pairing-107",
+			"comment": "Pairing: object_type set to 1",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "5352505600010001c79bab65acb1bee3962417ccde7defe24fd3742d9e4eaf717d804c39f47cfde3cd06e9239a809bc40fffe1c24dd87eab000000a8a9d1eb203881439edfd22a371c91e8fc5ad8fd6554e1563db2c34493211501cbb24e1bb69ce71c533fd438bc922637f677363c3dd4811d995ff3a0154995bce28ba49a00a31a4658240513e36634ed19e585caf02591416e87e5509279f4a845931592169861ef346249ec00c817a84f2d309c1e68fd866c782263770bb243d8f702d9639fe35d5d2f01e621d1b5c9868f6c0329d928294f2fadfaabca1c1074f4fe072aa6779d88",
+				"keys": {
+					"account_key": "7445ee08efc28eaf4bc6fc56da74591ebd734b8cf11ba26562759b2d12993b55",
+					"account_key_id": "cd06e9239a809bc40fffe1c24dd87eab"
+				},
+				"reference": {
+					"account_id": "c79bab65acb1bee3962417ccde7defe2",
+					"pairing_id": "4fd3742d9e4eaf717d804c39f47cfde3"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "extension-pairing-108",
+			"comment": "Pairing: object_type set to 2",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "5352505600010002c8fabaea405df0cc2978dee066e63de6a273f5921ef801f015345b80d19927b59f27bb31107429d8d1daa94194a15ca7000000a8affb4ef5ed9c668b90b6576058a4a8a554de749507151915553f8907617895a15a94af4db7588e681823c74bf03b89b7ab787d11985873d09b76a9ad866858e16329443aa08b310c2d3f40d2c78af7244d2ff19385c8e9f06e33947bed1a800ba6ef49861d0a84d6611ec42af54f605d12c53fde3bec1dc3c102291a957a1aa1514d74175df035d9cf6423e792abec8a1d8d5d44e0ae67fb10fb838b132a794719b1205f121b7c6e",
+				"keys": {
+					"account_key": "8abdd29e4c279e06a362826d8be43dcac3f41a0a061278b730d05bdf19c17a61",
+					"account_key_id": "9f27bb31107429d8d1daa94194a15ca7"
+				},
+				"reference": {
+					"account_id": "c8fabaea405df0cc2978dee066e63de6",
+					"pairing_id": "a273f5921ef801f015345b80d19927b5"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "extension-pairing-109",
+			"comment": "Pairing: object_type set to 3",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "53525056000100037c2f28ae8e4887e18b7d0c48a4993696e031a97dddcb5b2ead05e1611b72c02fbc5236b94da8746e0ec06fc91237fdf1000000a8b988ad74d12340b8ad41239855c7b2df32db9553cb8d569f9463e72afd03b44c772c1184d97dfcab116eef9ae374a0a2315ec8e465a725185d637288e8bc74e32a957a34fa48b58131e33973a554498656e33b85ee96e50a3554f52510572a0d5dd7709575002c4fdc5493f1c0405e0e77ebb999e8c9fa5d9222ef9aae0a3dabb67d300e4a8ae8688082b0afbbab9b43000c0283cc6a9d2540e49e05c5765b688bb6c06a437e2a43",
+				"keys": {
+					"account_key": "22a18d34fa26d8bc6b7bd0fbd874e6266bbd84b558fadd821631cf885df12597",
+					"account_key_id": "bc5236b94da8746e0ec06fc91237fdf1"
+				},
+				"reference": {
+					"account_id": "7c2f28ae8e4887e18b7d0c48a4993696",
+					"pairing_id": "e031a97dddcb5b2ead05e1611b72c02f"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "extension-pairing-110",
+			"comment": "Pairing: object_type set to 4",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "5352505600010004ed8ffb9c2789b80295ed74e9483ed20c380d1b2b269660ba246fcf0e3845dd8b8ef6a4b8cdc939aa042324742c7a4b0e000000a8490cbb6f3140d494728890c0262bed49bd734d08f0cd36be632aa5c10d63c73baea8b75be877d158875e448e66c04cdc47102ad5b744760604738f9d0f47b4a882679f5c9867df2b29edcf0d8ef1956a55967d732e452c0db68451fcd8cd65754aa03413cc2a357d64f889e1e01e4ff1711898a4a6c32950a2bad0259b3dd86773d03996042991c25f7d435e48cccddcf17150838a4bb27e51b03eb1800f8fb28e44ee0845cf239a",
+				"keys": {
+					"account_key": "b9b92d3eff9dfd38936923e27c6c270e6a6c67c4cdfe86f5882cf489ddf56c10",
+					"account_key_id": "8ef6a4b8cdc939aa042324742c7a4b0e"
+				},
+				"reference": {
+					"account_id": "ed8ffb9c2789b80295ed74e9483ed20c",
+					"pairing_id": "380d1b2b269660ba246fcf0e3845dd8b"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "extension-pairing-111",
+			"comment": "Pairing: object_type set to 5",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "5352505600010005a51d4ed1bffe34066b065e0d3a786616fb47c1787f6eca1f3e1f48173c350e23157aaf39ad3d1ba87b9eab87b91bde1d000000a8ca270d1770199adbbfcc608ac8fc1592fa4ead14637c1e5575b04f979655e0e02f31eb5f74f819c0a2325ae17ee37a8bcefe138923430a786932227b755c73bf618a7a4bf366ad8eff67262e313bb31bf26e97d272d045dbe7ba370a09f2f4f88cb60644a689bc99bb21ec78c3a2618efc9cb081a0a429afc04c00873bba4c982d2dbbdb1d6d3253c29b3b14e3a0d420bdcc7e79e9440e1bc84e269011742c28dada29cbf5c01b81",
+				"keys": {
+					"account_key": "07ee99d3cbc918ef974806e887adaa12f8862304b4e475881b6406841b9c1654",
+					"account_key_id": "157aaf39ad3d1ba87b9eab87b91bde1d"
+				},
+				"reference": {
+					"account_id": "a51d4ed1bffe34066b065e0d3a786616",
+					"pairing_id": "fb47c1787f6eca1f3e1f48173c350e23"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "extension-pairing-112",
+			"comment": "Pairing: object_type set to 6",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "5352505600010006a1b9f9b96e3c71022065b4637f76482401ee9fad1977c4e30758e180d37d59b621d624344872ab427052602570a0c507000000a869c206c4c2d57704d6bb7faaeb2b5eec5a9c1ea498c18d2fad55e898acfcd17c920dad921ae497f0f89e1a883f5141f6a97b0fad447717450bd514296020273571904d3b0dd6a09f48957f71baa89f23f86a1bcb37d84381033924f7511f7e3a0606c463205e941980924597255bafc022662ecaef99fcb8ef0e2fce7bd4f4962e80511ae65d6f51b2e75250db05ab9709e8e5e9920147934083908464c78c89c94b42097e6758db",
+				"keys": {
+					"account_key": "4afdf25a453da225b44cd7f2c8d86262937e02119782d5194cfef1bcf6139dd2",
+					"account_key_id": "21d624344872ab427052602570a0c507"
+				},
+				"reference": {
+					"account_id": "a1b9f9b96e3c71022065b4637f764824",
+					"pairing_id": "01ee9fad1977c4e30758e180d37d59b6"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "extension-pairing-113",
+			"comment": "Pairing: object_type set to 7",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000766f793e739779c324cd5a0184679097957edf758607eac2cc85a9a715c5f68fe1377eb3c1fffad17314a2d62c9581ab1000000a8f3b51dd8f86685c14dfb0cc214c4c3ce54250e159325dd20ddd69d8ab50580a7dfa781963bf7963061c5ed9c179ec2994d1fb6d86d9f9c545569b650608947667cb0440ef6bcc0ffd4fcd0df37565eadaa3375fa8f60b6ecedb1c4ccf927140308c74117f8244a788682f3390236af79203c30242a9825f032e0bbbe546980d107bff7d9b6ef5e12ad2fda458a14ed2208a9079423307710568d73144fb082fe4df2022d9534f745",
+				"keys": {
+					"account_key": "dd9d0c50125d65d0f8ee6a31c6545aa64a55d5c62eff0abd8ce79fd5158ecdcd",
+					"account_key_id": "1377eb3c1fffad17314a2d62c9581ab1"
+				},
+				"reference": {
+					"account_id": "66f793e739779c324cd5a01846790979",
+					"pairing_id": "57edf758607eac2cc85a9a715c5f68fe"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "extension-pairing-114",
+			"comment": "Pairing: object_type set to 8",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "53525056000100080c3bbee84aae96e158a6ae14f9c4d04c023166f5192649900e2a281a0f63847ac302abbd1365c5ec00c9b1178064a8a4000000a80d17af2416fd75be575de4897678b600b9c393d0f90d854b29c3dae7e12bc46a0175a216ba9af10d7697856633592f97403594da8dbb387364dae5fdfd44b00f3f0415d5e53aa4468a50e4751f8e35d28ef78d139c083464cb98adb8b233f9e825f85b56f2053abb4ea2e6a86c8efacc9fb1a2a0ef50cde07ffa70dc09c6310ea74c80a8f6ea9b726376c7a89bebbd2bc15913bb611816786033434411ba9938ddbabbdad03cc5e0",
+				"keys": {
+					"account_key": "7d9d06611c904eb9cf86de26a0b2fed224ede33ca63a8d06a87d13f5474c7c40",
+					"account_key_id": "c302abbd1365c5ec00c9b1178064a8a4"
+				},
+				"reference": {
+					"account_id": "0c3bbee84aae96e158a6ae14f9c4d04c",
+					"pairing_id": "023166f5192649900e2a281a0f63847a"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "extension-pairing-115",
+			"comment": "Pairing: object_type set to 9",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "5352505600010009f65def88b3319d428bc6c226eacdd1de356dff7c0bdc9ad75b0f18f74ac5d6ce0ebbfadbbe1286a848cdd79724b4736f000000a890e5d63d16ef0ef2a9d3fdd73c857fc3f9d55adebdb6d870a96840e850f5deeb3d2245138b6cfcab674c27562789795140a62539357f001871e30c24cc133a3ff593798e2ca7385ad8091f8ff9b084921514e8af4b0ae7dcd4a30147d292f312e1a913f7f7181cb1b2547cabc0c20baed28b451350d986f4af74f564369fb29c737e749871cc48c5dc7dc869232c2806995226862f7180255a8ddc68726f00dbb6c244cf5a3d82fc",
+				"keys": {
+					"account_key": "f5f903c09a5b817adbb8eaffed7e4da26792d55f3d2626f44c88bf92f305041d",
+					"account_key_id": "0ebbfadbbe1286a848cdd79724b4736f"
+				},
+				"reference": {
+					"account_id": "f65def88b3319d428bc6c226eacdd1de",
+					"pairing_id": "356dff7c0bdc9ad75b0f18f74ac5d6ce"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "extension-pairing-116",
+			"comment": "Pairing: object_type set to 10",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000adf77a375d5fbf2c5d95a830bb64cf71d61d3a121d19ceae61210eb962e67dc3b5d249b515911942f318a32440c648458000000a88780b4f83e28fa1076499c2df6cdf06088b87babdb3c0c7bc2c261a543c6aeb0bd15f4d92845d64ae0cfebfc69516f008c274d3cfe73eb04b4c4fcf2aec78341f60834253f36415d99111a4b3e8b54af4ce2f10843b8185ac9a0f0e021aa49616149dc04e3d699a03d0978c0c4a1ffb9714396eb2d27b496abaf1b9075424ee0d1c0b17a11f2c1c0d639961223901d3c7dabc40cd6019ff408416546f2949194834fdcb567ce2ed0",
+				"keys": {
+					"account_key": "3fe680c0c7d7da93cc5700ee2294cdca2668f4521b987f942b899fb2e80a6415",
+					"account_key_id": "5d249b515911942f318a32440c648458"
+				},
+				"reference": {
+					"account_id": "df77a375d5fbf2c5d95a830bb64cf71d",
+					"pairing_id": "61d3a121d19ceae61210eb962e67dc3b"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "extension-pairing-117",
+			"comment": "Pairing: object_type set to 11",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000b2828e4669ed41306b48ff7f7116e6ae2ef69cee1c6da522b1461ef94df9f554f97bc95ea16c988f2659d5694bdb03bca000000a824bd2a44b94745c0b5c30509e1abc50e25e12db71eac5ded06439e0e885a002073fbccd732d1319911bc85d71e6220850dbe7986292639b6be4568f0c35c0921f2e7a5a3174a4181bb2058299918e88c621c4e4070f429ef0b1254c11a11f8f0213a4aefb6869c9ee671820fc7798d0ac3b094af67e3e1fc2563bc42882a658506c75c16f18729914181f17f2e041076389d4fd3fac90d12f8df57919b536751084d513b860f8146",
+				"keys": {
+					"account_key": "a17d21470d05c6baa5a89bf54a4638205766bd3134cb8c5b1f63f054254d1be2",
+					"account_key_id": "97bc95ea16c988f2659d5694bdb03bca"
+				},
+				"reference": {
+					"account_id": "2828e4669ed41306b48ff7f7116e6ae2",
+					"pairing_id": "ef69cee1c6da522b1461ef94df9f554f"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "extension-pairing-118",
+			"comment": "Pairing: object_type set to 12",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000c3224d77398f42bf5e167f1bae61a3825e16264b10c4b06345781dc28f85b5d1a9de2e5b5b2c7134c58a2f808f1ea988f000000a84f2d4322c066162323f159b14fdfb42e9f6798c40fc066114779fed910acb9f1e9a80944d7647f2ab0d1b825fc8e000b0072cbfae0d22f2af8655b2e73c01b14ac929d52808c36868f3f14ab76a7a24f76fa56ec9b1e3b4f0717115d6b7126e7e5a470c1a903b4f33fdbb12a145bea119bc0ce8d1f2ea4261f4445df81f69a97351e46896297ffe51c2ec6f8b9a75ee579e214d5c2a5c4b7416f36d4f1cf8f3c9bf8b52b567ded07",
+				"keys": {
+					"account_key": "9955d9b969f92c5dbb70b956e9f518a2122d3c12d8d08052018ca8e0e74e43a7",
+					"account_key_id": "9de2e5b5b2c7134c58a2f808f1ea988f"
+				},
+				"reference": {
+					"account_id": "3224d77398f42bf5e167f1bae61a3825",
+					"pairing_id": "e16264b10c4b06345781dc28f85b5d1a"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "extension-pairing-119",
+			"comment": "Pairing: object_type set to 13",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000d8ab715a0fc1c098bd4b270fc5dbc34aad9bd9f70f1016c80c4f702463f80cf17e94e274928aec51e596d4460948f97a0000000a812ef502b2cda37f6a4fd53f1033617b777a1d10b56281caac02016548077d7c8c363b31f32423dd598a5993f6b7f006927a10c56c9eb4bbaec89647d69b67e92f4826d1f6da050739bb27dce8ffcf763e2200b497ff837d90f8388c87935847e7f12273180e1363a15bef9fb0676fcbab9b2559023e14cffa1db1f7ff4e1636685eaa29a29df010a815e772da6db1ffea4beb6c7e4c060822997b303a2b13ea2e9c986d6e094774c",
+				"keys": {
+					"account_key": "406a817210766274ba370c890032d7b56fbb4ed37cccd5424ce6f9b114e7d00e",
+					"account_key_id": "e94e274928aec51e596d4460948f97a0"
+				},
+				"reference": {
+					"account_id": "8ab715a0fc1c098bd4b270fc5dbc34aa",
+					"pairing_id": "d9bd9f70f1016c80c4f702463f80cf17"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "extension-pairing-120",
+			"comment": "Pairing: object_type set to 15",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000fa8650950738fa8deb9a721da9f7659bc945024ad15cbade98334b0077e4c884cd52e1cb9d5b5cbd932ed98b66f2f618e000000a84d422bd11bbe419c6ef48f81928761a0fae1474776d82a1d57547e3d96a05f4320796cab8735799a5c0705b87d1ef2ef26b171db628352c748d2c69119dd5b77120b4ddf24a7c13b7fc350393beec06f94dcf15002ee54ec4792d53e280bfa437f18eb22e89625cccf46743bc3086bccaab59db6f0f9a1694c7dc718e4af47d0716e31d75bc105404234ce4e3f89ce52083d5b4b477c61fcc438a44f096c5f895f4beba788e6850d",
+				"keys": {
+					"account_key": "533b7a28db5d38d4ad36553dc0556a2886770ec346957377ea418bd3a0113fa3",
+					"account_key_id": "d52e1cb9d5b5cbd932ed98b66f2f618e"
+				},
+				"reference": {
+					"account_id": "a8650950738fa8deb9a721da9f7659bc",
+					"pairing_id": "945024ad15cbade98334b0077e4c884c"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "extension-pairing-121",
+			"comment": "Pairing: object_type set to 16",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001001022ea58dad18e60961b700165cdc24033908f8ac81e3518ed106c7c6c73f4257eef6f20493d3512587507aaf20933838c000000a8141391d63ba396b45e1cbb4b4d02e9b2244c0ea663c7393900d85aa381c29e21a6fea770b216bd763dcec2cf135c1dd1d1fdfc87b204df22dd3909a7af429517f386aa01ef16aa70228175961f4ba9564304d1588b1c7455193644d6d8f5fb8db7b6f1b777f6f6a9ededfbb157e26e46e53d18be6380368d2a04a93a63f5c2534a9ee3a15e38014acb28c742702d777dd62392f01280119399abc7dd986cf535a9a0f3cd5340f655",
+				"keys": {
+					"account_key": "23040d0fad22657ca65155a523ef358547795db969026e8d17a342e0fa63cc21",
+					"account_key_id": "ef6f20493d3512587507aaf20933838c"
+				},
+				"reference": {
+					"account_id": "22ea58dad18e60961b700165cdc24033",
+					"pairing_id": "908f8ac81e3518ed106c7c6c73f4257e"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "extension-pairing-122",
+			"comment": "Pairing: object_type set to 17",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "53525056000100110a4aca5f997e011c0a12fcf821d8a3a5d8a34e8b3eb205ec524a9b9ba318649bcbce5d88e136ea21a38ea0c2730d7def000000a8156d6b948a8c5bbb68a13b24ad9d5efecc9bb8a1da2bd33d8ecf37198d22fd1232e732341b67e2859ba65f6a08b67e1e22c1006e020d4a0bd45704e1b8f32be00a1d5478ed2d984fb2745356276d09a7d69312811168a975fa483bbde39f5f89153b4d44d2c65456e2bc94d50cf55fe5085b10d85f2e72c4b7f8cc06cc732dcf68cee68e8b7bc2a332d242091d6f9074be47c021d109839d2d4d16b1954b2019facc6182754c0453",
+				"keys": {
+					"account_key": "2ed33f7244c87fca8911540de42454c5aa82f20e030bc2ad5337b1f5c4edca64",
+					"account_key_id": "cbce5d88e136ea21a38ea0c2730d7def"
+				},
+				"reference": {
+					"account_id": "0a4aca5f997e011c0a12fcf821d8a3a5",
+					"pairing_id": "d8a34e8b3eb205ec524a9b9ba318649b"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "extension-pairing-123",
+			"comment": "Pairing: account_id set to zero",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e000000000000000000000000000000001375a883a10629b0babf0e7353737253ec7c77bd0d741c99bb93e6e34408aea7000000a8d6636b93afde4604811e7794dfcb85da10c897779776ec0d06fad140107de179c578a259e9785c38756b76e6144595ea4a229afa4a34c228cf1e3cbcc33a05931010a2d9acb974bd3faafe0e75fecdb0abbe85303ec2adbf932e893acd09699b1d85459005b6d5d0075c6b11ad38012516ac0c47977c8cddf5151f72e1005e2d6c80cfbc48962092eb6d7d9132c86b07775f69a7206cc3db2ba58840f6518244ed84e669ad81cd8d",
+				"keys": {
+					"account_key": "0c72ea81c868ac3f36c942de5e027c5204cc01f5b413c6d05cd350f0c1134757",
+					"account_key_id": "ec7c77bd0d741c99bb93e6e34408aea7"
+				},
+				"reference": {
+					"account_id": "f564cbe2e30a6caf126f6c9935497ab4",
+					"pairing_id": "1375a883a10629b0babf0e7353737253"
+				}
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-124",
+			"comment": "Pairing: pairing_id set to zero",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e5ffb5bbe9d9625596cdcaec9ff6a95fa00000000000000000000000000000000631e79975096bdb8ed01eb1ff8f30e30000000a824952e738c0b871025b10f8998ff030f331c4160a3127e98403963a45845b3211890aec20b46f55a4d34bbda85fd77ffbb757c531ef4a690f3f335cb3529e6112fe77a1c3930f380c47d461dd30bed435e593163745fb78cf7ec36625a01229654b07475061219cfd02c515e41c453f1bb32d05701eb746754a6cd1d323d84014fb208d84835a94fe069667c7f92618aa85e07bf1bc557da7cd2af8a272b3fb33f31a6c947736eb0",
+				"keys": {
+					"account_key": "1de051410383639a75fcd9b4b18114a2aab84cee80dea2049f8bc455392cb68b",
+					"account_key_id": "631e79975096bdb8ed01eb1ff8f30e30"
+				},
+				"reference": {
+					"account_id": "5ffb5bbe9d9625596cdcaec9ff6a95fa",
+					"pairing_id": "b015e5c01d7528b67f0e5a0775e107e2"
+				}
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-125",
+			"comment": "Pairing: account_key_id set to zero",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e90afc58440ec04763c10298b541560781215d8220c30cbb933fb10f65e64232d00000000000000000000000000000000000000a8cdee8f7f117c82adfc0d0c6d8da24036f6803b2e7e25f3d194770700341ed3d8b9516e1de17d9041c91a3f1b94ced7a0ad0eb98c08816cc6d980fdf89a6df25ce720c4331ef9fe668c4c3a2081b92a667a619744f1841897ccb36e5b8dc6b9f0c5ea623e1ea435804eb987a4ceb11463f00092c7c0b79d8975f3f08785b59869fdb81ed5553b669f6187553cb1ec41c3e94321187da42f6fd3c4a3869eeb93432b323bc8d0a7fa20",
+				"keys": {
+					"account_key": "42e148c85ce9cf041800c3b89993ee1745111a884c15861df1cd65aabbdfe2d5",
+					"account_key_id": "57aab7c30c3f7d30c05189e9bba9f4ea"
+				},
+				"reference": {
+					"account_id": "90afc58440ec04763c10298b54156078",
+					"pairing_id": "1215d8220c30cbb933fb10f65e64232d"
+				}
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-126",
+			"comment": "Pairing: sealed_length set to 0",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e13fd1389b41bd756bae7f1e8c7eaa9c221e0a651229efa28ad49a9bf09f1fd705972103ed3e1d3f034667ec17b95727700000000bf37de7ba070f13878b8d94744e28309e8ead8191de24ac7ef1566d99320242e9ddc7b02b060325aa9800c469b3ae6141b54c0d32a8a36df877adb1053ce3a12553ceabd8e96d31763ef474af51f393c89bcd91cd7463810dfc6b62f75555ed9f36c8f61b1a44c59c79d622e65e70bc6bd867e4d45701687563d1b2a83e07cddc225174b907ddbe3b37642b4d4ae63211e38809960069d1064f82f34eb651996050f80f8b5dd2986",
+				"keys": {
+					"account_key": "15a515a34c673bfed3d87bb8f8096a76b14bbb58fcec777768f3c3f3d70f662c",
+					"account_key_id": "5972103ed3e1d3f034667ec17b957277"
+				},
+				"reference": {
+					"account_id": "13fd1389b41bd756bae7f1e8c7eaa9c2",
+					"pairing_id": "21e0a651229efa28ad49a9bf09f1fd70"
+				}
+			},
+			"error": "E_LIMIT"
+		},
+		{
+			"id": "extension-pairing-127",
+			"comment": "Pairing: sealed_length set to 156",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e4272510502c88813fb29d05edbf1dd64d9c25bfde063f5770c961be6e055e8b770e05a35dfb7a0be6f32a377297f24060000009c1e892ad5ff486e541b363fca1da051cf48081ff750a9478deb9902c1522b54cc6d5f71a248e70deda3437881e796b1da2344d219469bb9f493097c34b9168996ab7f6100b2fad00c1137428eeba7a5a0d97f411bdc38de2a54526ece8143c5b4a46f01ee66cb6942bd5ee7f829db2d8529e3817e17bf10deb3d55382db0ee6d0449eb3f3298886c3745c84af2e5ff4ab84dc5527a41638a3dc7f48653eaefd0353dcd091a4dfdc07",
+				"keys": {
+					"account_key": "b865d91cfc67a59372697b5e2b8ed7b4cdd236445f78cf976e62e2c32f143317",
+					"account_key_id": "70e05a35dfb7a0be6f32a377297f2406"
+				},
+				"reference": {
+					"account_id": "4272510502c88813fb29d05edbf1dd64",
+					"pairing_id": "d9c25bfde063f5770c961be6e055e8b7"
+				}
+			},
+			"error": "E_LIMIT"
+		},
+		{
+			"id": "extension-pairing-128",
+			"comment": "Pairing: sealed_length set to 413",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e27fa992e32240f46af815778dc8a1f6ab8c5f03f233c88b00ada3eed84611ab6dd483c5ba6a74e14e813a99720c890040000019d966132e49362e90770811606c8f9e94aeb34972087d8537641ec6295fabc44b3f7627d94a2947544938cede360a646e7d781b58c7283ede02279291a7be30fb6d980f1efe15115f723f754d74a6f0f700c44c7d561fa1236e35591bd4977e28fcabb803ea9ab4f7c03363622521fc2e01a80f42a858d19e0d0f4b55851edadb8ef613cd1bc46e5161c9168675a0b6cd5bc54b3754c345cc846148d6dcc4fe176faaec047d3eefd95",
+				"keys": {
+					"account_key": "5c77b45ece9c7b8be0450dd4f09e22463393c43850dc04206430f220e88cbade",
+					"account_key_id": "dd483c5ba6a74e14e813a99720c89004"
+				},
+				"reference": {
+					"account_id": "27fa992e32240f46af815778dc8a1f6a",
+					"pairing_id": "b8c5f03f233c88b00ada3eed84611ab6"
+				}
+			},
+			"error": "E_LIMIT"
+		},
+		{
+			"id": "extension-pairing-129",
+			"comment": "Pairing: sealed_length set to 4294967295",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000ef3a7ea7e23d47653e76a95a05774d28fcd5249e6097fd39e754dc6dd68fd034c35806c47caa68e860132afcf9938e660ffffffff0d257f38c29d9c854aeab5350f64eb7f5da86344721f825abb7ed5713bc0da0ff6369e4d465b1ac1e9dc2250cd19edded8ca7a0b959c21f0c24c1e4767275b4d5e5449cc8fde583890f2192643d5e2304060de48b2099cca9c144ec3f9243f5683402c8933bd2412fa1ab658afb2389e8fb67d93980cdd24632e10e0a4f59d6a028500a58e81b6382eb7c4a3b4bad4f935334e72596f982f0d6afe3b17f4753d1228d0a9e5a24b96",
+				"keys": {
+					"account_key": "9fb44540ab9df751842f25c232835e1afadfb6a2c9c5a53d3813ec8ca6c9dfcf",
+					"account_key_id": "35806c47caa68e860132afcf9938e660"
+				},
+				"reference": {
+					"account_id": "f3a7ea7e23d47653e76a95a05774d28f",
+					"pairing_id": "cd5249e6097fd39e754dc6dd68fd034c"
+				}
+			},
+			"error": "E_LIMIT"
+		},
+		{
+			"id": "extension-pairing-130",
+			"comment": "Pairing: sealed_length at its maximum of 412, in an object that is shorter. The length is allowed, so the missing bytes are the error.",
+			"section": "vault-format.md#limits",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000ed99b10e1828b626f00d161eb94ba2f2211f5c3cf9dd23e55f652ddee371fbc40c70fd85b1bc8154abf1dd2408e85da550000019c171b2538afb3c27d365deff4ee70e3ffb824ffa934f52dac93105d487bee1f33a12310bd2c49e4df2f1621b43c38833fe31383f1635ad1eb6400d856b2b2ead9796b0e163287cddf2d4f6d29ce6190a782d8b43580cc3630e671f5d90fcce62b5a3ac402ef777d167ec744f11f2e95a29617a415ed8a303168c45632124d55833617bdd068cbdac84e3c7bf839b95deba748cfd82256cd49a119b3ceb79eb2da1eecba2442a82490",
+				"keys": {
+					"account_key": "3d2b298870d03ea6f600851eee3995912e22da7397202dad827a719d56951b07",
+					"account_key_id": "c70fd85b1bc8154abf1dd2408e85da55"
+				},
+				"reference": {
+					"account_id": "d99b10e1828b626f00d161eb94ba2f22",
+					"pairing_id": "11f5c3cf9dd23e55f652ddee371fbc40"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-131",
+			"comment": "Pairing: sealed_length at its minimum of 157, in an object that is longer. The length is allowed, so the extra bytes are the error.",
+			"section": "vault-format.md#limits",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e141b4642676c88263b415f387474e420fa3bd999e6b59cc0acd57bc1f7b9836ca782b344bfee24d85deb41833c931e570000009d4900c0bd7c143b365c8b1155c2177410fbc871244fb1d6d9909307f0a7e12011103cff620460f83c389d7eecc605d6cd15b60ecce21c6aa8369756b2c3dbeee59aa35b09c039de0b8ce3e646fc61b2148a376ab0a792434e3a53d77b167bc7407b88a8a7ee281040387b26f5a249b14cca023559347f947c9d973aab035d36020a2a594a0403885fad4baa02ee293dc80e83aeff17db60de7645944ce8e2463090798af12507e7e4",
+				"keys": {
+					"account_key": "c09d2a5ab25211a1e46ba6e3837be6f5e0dc5de33130530642a9629a7b598fc8",
+					"account_key_id": "a782b344bfee24d85deb41833c931e57"
+				},
+				"reference": {
+					"account_id": "141b4642676c88263b415f387474e420",
+					"pairing_id": "fa3bd999e6b59cc0acd57bc1f7b9836c"
+				}
+			},
+			"error": "E_TRAILING"
+		},
+		{
+			"id": "extension-pairing-132",
+			"comment": "Pairing: one bit changed in the salt of sealed_pairing",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000eed5ed369a4f0f52b0469532cb3a0ff25f7563bf84be989cfffa366c06fc5e0dc256d8fd20182a0f6f227aafd868500bc000000a8434bc96c17ffd8f9d0ef911e02928c1f5a4d7fab38b44e18a241b236b8fdfe34fd0a3a231ad4e2e3e25c28f101ec2affa5b9fb37683e54b9cf0be890c94105a90b231b7461a7026ce888f327445ecdadc7f57b968ccf22a78f7caf56322047961ce78b701342494bc8fea3b6e9616b5fdbb1aae3fe6cf747a78dbd56c8a6e353ead94a3f1b0ff02d1d00fe45b79f81fb842d46a5bde6e6db847fa92fea930c56ff9fb4a0511030ab",
+				"keys": {
+					"account_key": "08a600f3b4a7f58b46a8b19da3f35739aaf520dfcac2b1cc5fec9224f9619814",
+					"account_key_id": "256d8fd20182a0f6f227aafd868500bc"
+				},
+				"reference": {
+					"account_id": "ed5ed369a4f0f52b0469532cb3a0ff25",
+					"pairing_id": "f7563bf84be989cfffa366c06fc5e0dc"
+				}
+			},
+			"error": "E_COMMITMENT"
+		},
+		{
+			"id": "extension-pairing-133",
+			"comment": "Pairing: one bit changed in the commitment of sealed_pairing",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e1dbbd0c63a74a2b88e4587b8472833b5f5b51abac53bf318d9d84ffeb01a027c95902fb345a449ad6f08630fc4f9c43a000000a8a72cb4e317ac07aae5fd31298b851a053507385eb4bffa15d7ac0b4ced06d79d7041a19e9c3c96e024f38bbaa4c1c1e7fc1d9e918f2a9f0db815b560d790438187578237d2bf0f5356e954e8c2d3b728471c14f132d66855b9e50551ae2921c4c6f7dd993df6ec26a481450aa70c49961f3b43c587afa2d1d45836f6b575b4942035f234898a70d54732fe4fa68cb0949bd73197b60104ca53a598734eb1373c8f2749c0aa79efcf",
+				"keys": {
+					"account_key": "4c625af6f9a33e4818034794c307be29ab49c14ac920f1a6664057fd637904a6",
+					"account_key_id": "95902fb345a449ad6f08630fc4f9c43a"
+				},
+				"reference": {
+					"account_id": "1dbbd0c63a74a2b88e4587b8472833b5",
+					"pairing_id": "f5b51abac53bf318d9d84ffeb01a027c"
+				}
+			},
+			"error": "E_COMMITMENT"
+		},
+		{
+			"id": "extension-pairing-134",
+			"comment": "Pairing: one bit changed in the ciphertext of sealed_pairing",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e90c856a341c9a878dc7c07df09072b96a05d8f00bb4fd111d55e7558f77672aaa4c50b4e579ce785a5560766e94ce3fb000000a8cb5089602e41eedf6980a7b41b8814f55971cee6b19144c8f9bbd173f9a93d46a839ba41c6b6d11801e7e4e1195d979a15b537ce4494e86115e3ff85a089b3c9586673f8a6ef2d31310d5d4d6674d1e56d890e03ef3b8c551187e66161eac496616822f6f7a2795c3f1a415c4b459753aa52954d2ef946ef9c9f860d92d06a95657c0de37ee4c0742155942e2aedfb663b3266b01b47d6cede82c8716aed15f7f86ea48708ca2422",
+				"keys": {
+					"account_key": "c32f2d244b3c4e6a7de5c4f3efa0244d3d99449c97541ed8d6974736efc3c09a",
+					"account_key_id": "a4c50b4e579ce785a5560766e94ce3fb"
+				},
+				"reference": {
+					"account_id": "90c856a341c9a878dc7c07df09072b96",
+					"pairing_id": "a05d8f00bb4fd111d55e7558f77672aa"
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "extension-pairing-135",
+			"comment": "Pairing: one bit changed in the tag of sealed_pairing",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e7a49e870abc2ce98d67f41e113ed5c4fcd2c97f52a9291f3ee1ae516becd4787733b6b15754b0139a2e4b0a75bf45add000000a8d38b27c772d84ec4c03329ca14bed7d3e0d918cdcb23b6f38ca3a1d1bf77004907eae9dc52d9a23ec03d9ccf2efcd975a111cfadf47c9db8158f4d8de187404560e9ff51864ccf0dc8583a616f7a03ec0d103b02bd41d143bb3854debf583a66e2f7613a65792d4bcdef47c082963c3281da16b2229350518e146d07b6198553429bdb3fd816fe8f0882284351dd6266ee912775093e959d38a27fc7573332fc9fefef0d316405e3",
+				"keys": {
+					"account_key": "f436ae8b63a384c9174033d57db41fe14949fa7bfadfe0ff6d9bb429ff6f62ec",
+					"account_key_id": "733b6b15754b0139a2e4b0a75bf45add"
+				},
+				"reference": {
+					"account_id": "7a49e870abc2ce98d67f41e113ed5c4f",
+					"pairing_id": "cd2c97f52a9291f3ee1ae516becd4787"
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "extension-pairing-136",
+			"comment": "Pairing: a wrong account_key",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000edce1d832094398ffb7f86e6c7a68fcca77fde70baa67e8fac4b2c5cd05046c41656b48d790da7d9b4dc01be64d69bf3b000000a8fb49f01425822795cd14dcbd21b01265c2c33bf040f066f684202f034a75323d0a9148f2904c33ce1ae930835bfff280dfe46544e9f966cc478884267ae7db7322ce73f1cad495390d77be7f730641ac863ce169b5fc2e6e55e15a14e0124d399e8c9d09684b365ba94870551a7bde02bba382fc794935a754e81f9c3c68c4056c8039e4983280cabef4672bf9b3faa9703fe9d2fbe68509ef85b4a2067b94077c295ff74fb92ded",
+				"keys": {
+					"account_key": "786a4e713fe0b09eb5406fd99d9314869579f9b7e6a1ff7b211671b0e6462d5e",
+					"account_key_id": "656b48d790da7d9b4dc01be64d69bf3b"
+				},
+				"reference": {
+					"account_id": "dce1d832094398ffb7f86e6c7a68fcca",
+					"pairing_id": "77fde70baa67e8fac4b2c5cd05046c41"
+				}
+			},
+			"error": "E_COMMITMENT"
+		},
+		{
+			"id": "extension-pairing-137",
+			"comment": "Pairing: one bit changed in account_id, which is only associated data",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e1c2414ea4ace8a2d970b76da40e18b917e60e04fc63d59f0d8482c8f68d6cabd467dbc0679917a64501cf035f7db0fd7000000a8620fc7f4a9c66c0fd6dbb7cfe7722110aa75d3863b981412c4cbcad01857fba888720c890648678442451a5fb012f0c44cf5cb8eddff788bcb6f69a14315fa9f015a5ebe00b6901f23901d0bc6ec3777408ee0ea95ad935df1272ed718af039b452eec78306c1e9df744831c7782f6193bab7832506263003e6672bd4432c57fb38629808a24f11ff940f60826dc8e42bdbbae6b2a4a5614a2e867ba0609fe704756ad42497712a7",
+				"keys": {
+					"account_key": "aa88c20938413b2a09fab3d2ba5eaf9452aeb389505fbfbd67b2ad2bfcbb1246",
+					"account_key_id": "467dbc0679917a64501cf035f7db0fd7"
+				},
+				"reference": {
+					"account_id": "1c2414ea4ace8a2d970b76da40e18b90",
+					"pairing_id": "7e60e04fc63d59f0d8482c8f68d6cabd"
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "extension-pairing-138",
+			"comment": "Pairing: one bit changed in pairing_id, which is only associated data",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000ec5b38b8a325b63899bcec8869191dc9d0a194d3ce75695471eccf3825bfa0f7f5512d09e41ebe6e7eecf9e97e933c94d000000a87c1eb88e7a9f848beab7224a89eead1561446aeb4bad9ba562942b5c9a0c603673c59272dfad2d8580e59b87c5fb78e68e9534ab5cde4f0780b176c9ec7955b2f0055c37209992c9df7f6f4527a71f229c2d2e5ba5ba0e1274a0a6118b9373f7f99fdfc169df8b06dd69e7a23ecbab5435e31c84d416565eea7df44edd41357c8ee07963b96f602c4d89ce2f38f95a3f4a2d16b22d1adcb3ca0f41d740e5546b01839c2f20e854b6",
+				"keys": {
+					"account_key": "39dc9e71f0a012a438830099923c82042a5290d885fa8cde480fdc2d9decbf4e",
+					"account_key_id": "5512d09e41ebe6e7eecf9e97e933c94d"
+				},
+				"reference": {
+					"account_id": "c5b38b8a325b63899bcec8869191dc9d",
+					"pairing_id": "0a194d3ce75695471eccf3825bfa0f7e"
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "extension-pairing-139",
+			"comment": "Pairing: one bit changed in account_key_id, so it names a key that the app does not have",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e27395591429b6b08257995951e14334f4d5296a7a2249c536f99fa0b28ae7fffaa8a8d694f994774458fd0065b4e8d0f000000a889dcd74f47264524d3f25cec7e92b197c8624a02fd3939cce35f3db900a1982301a1eb231f2f0a73bfcb20a279f07c5a04b9509728edf89c4ffb7c41e4541207490c998c8df4f9bca900c1f09172f0f84e708b83c8b348ba9666b84f81c680d48302feeb253d8f4fba420997b1e677be54f5557ea7c3aa0fbe1db5c177bcb798dc42a43484a55db9db4ec096bd2758cb06b792de8c8d13e3cd54f8048b7b45577c68b58b0e902e7a",
+				"keys": {
+					"account_key": "58d78a4005d2f75394fb1efde3809590bdf0b6b6e9730fcaff1bb19bc4dd9a93",
+					"account_key_id": "aa8a8d694f994774458fd0065b4e8d0e"
+				},
+				"reference": {
+					"account_id": "27395591429b6b08257995951e14334f",
+					"pairing_id": "4d5296a7a2249c536f99fa0b28ae7fff"
+				}
+			},
+			"error": "E_CONTEXT"
+		},
+		{
+			"id": "extension-pairing-140",
+			"comment": "Pairing: the reference names another account_id",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000efd697f4a1ee0fd8be50b0898dbf0f55bd6b6990641d1e83cd263bb61fc5164f3b79790a5fd605d7144f677bbc44b94cc000000a82239992c7b261b1c2a962042b8cf3d911fa994fc7e470fdb40a52fed5ef0761c78ed6dacf2bc67dcc449aa725de5c43488a59b822c3c4fc4671fc08faa2a542c4a572ebb0db9bc8d332c8ac661b894d7ae1e955d23be65033db41aa9caa74df3e7c486ab1ed043f8063e782e1a8617bd088f4266c31d70d3a4fd5de45f768839e0244dc2722b1383ecf238aca8f9899a286653b2b9b0e9f3d530e3a92298404164b45a1aef36646e",
+				"keys": {
+					"account_key": "304882c6e5b6c9de3cab8d59508d18661351260faa2ce2426425a0449c39c6d6",
+					"account_key_id": "b79790a5fd605d7144f677bbc44b94cc"
+				},
+				"reference": {
+					"account_id": "a1b6f0433d63a152276faa4479b9a5a4",
+					"pairing_id": "d6b6990641d1e83cd263bb61fc5164f3"
+				}
+			},
+			"error": "E_CONTEXT"
+		},
+		{
+			"id": "extension-pairing-141",
+			"comment": "Pairing: the reference names another pairing_id",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000ebc165798db2a3edcffc7f7de16289c2ce5e4ac611b280232524a912a7e85a1a894ab92e2221ff2dc0e90041845d73a1b000000a8bb97846bdd756893d9977ae6ba07e77cd51be5ddbb97e13573ca6e15be192d26a5fadc94d934165b629d6bb975887d0e41b566aac82a5dc1e78235152a2dc784066429d779341cde8167c1827150da2ed84630b50a96873d366bf7de7e6b6de981291f00dd9f05957d65842e3542e75499da20e8c82503e17606eb9486691a407ab975e3f71e751061560322f02191a4198977e2d4581eed2c4a0080156b9642f1bf575669d31299",
+				"keys": {
+					"account_key": "d22231c1bd5d15ead8b205bcea82eedab5aa729c776a2fe162fe46e810677592",
+					"account_key_id": "94ab92e2221ff2dc0e90041845d73a1b"
+				},
+				"reference": {
+					"account_id": "bc165798db2a3edcffc7f7de16289c2c",
+					"pairing_id": "5d66e428b3ef9bfbad1f684ef1c73ff9"
+				}
+			},
+			"error": "E_CONTEXT"
+		},
+		{
+			"id": "extension-pairing-142",
+			"comment": "Pairing: one bit changed in account_key_id, and the same key listed under the changed ID, which shows that the field is associated data",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000ec946dddf3b7c8e6a39d459724339b4f59346b74ed10ec6ce2f19c6552ea519da3ea006eff82113c07572f7c62c97bd18000000a829b2efe06ff9724a2cdd255e7ddb017237efe00672d78bd93c587929cf650fc57f287b4dc36fe2454c1321d8fb97c60835644298ede83b2f51455303020a3bfa0689a0717b3de6e9882acacf6508db3867b70569865da81f35cbb79bc4f59829ee5d0d2071c66628e7a71db645e7ad71f3a6a2a3d4f151856b2fa442b60cf69eb8ab05e3ebf09a6533d2b36cf222c87ac8b8965b13d848d40967378b3a60451d29dd58f6d01d544e",
+				"keys": {
+					"account_key": "aaa6599cc68212afaa5856571fc6d48a9bc7a20ab984c36430515a2499caa4b2",
+					"account_key_id": "3ea006eff82113c07572f7c62c97bd18"
+				},
+				"reference": {
+					"account_id": "c946dddf3b7c8e6a39d459724339b4f5",
+					"pairing_id": "9346b74ed10ec6ce2f19c6552ea519da"
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "extension-pairing-143",
+			"comment": "Pairing: the box has the purpose 5, which belongs to the device private keys",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e2106accf1b90df3df5f4a5121cfc485dbe84eb112f099854a793cac7ae786be0e354af5088f825f9d83ef3470c48c74c000000a89eef980995190f7b25c76111ee35480666d7b538a15e5758c56c30c8c564cdb0f498c1f4d6a2a5231734915dec1d8a90a08a5c27431e62c57c25445cc23dbbb561758e80b1fe17bfa80484479d50fbaed38e4d47f8309c9f388f0284f20ebad0ecc643ba0efa5bd014e53b4577a4fe3933f7ecd7ad88a569b2501c78034200de63e93e0036a8078ae5826ed7476e956f9d1248c8161c88879d36626283cdd0a1915989363dd26934",
+				"keys": {
+					"account_key": "8d7b0534c824b79bf350132461f731722a13a60d7ffca1d2d81ed8f97dc0944f",
+					"account_key_id": "e354af5088f825f9d83ef3470c48c74c"
+				},
+				"reference": {
+					"account_id": "2106accf1b90df3df5f4a5121cfc485d",
+					"pairing_id": "be84eb112f099854a793cac7ae786be0"
+				}
+			},
+			"error": "E_COMMITMENT"
+		},
+		{
+			"id": "extension-pairing-144",
+			"comment": "Pairing: the box has the purpose 7, which belongs to the manifest",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e92fb059907ff7185588e754fb501dcd91c0db35e0f77e35a774cf02067e897429c02beb892fe573903af601599ea0d1f000000a8d4f5de8b49e5585bdfe5b63f7117ac256c7bff670166128084a39fa2a6944ba9da13155889f1b10a42532588e4886fae53fc8c359c5c520c8fed5479f864220767f00a4621638542644793ea9d3c4b5f1d152627be78bbe226b836b1627790d41d9033717e0f5fe8151e2c715fb80ef3231ae5dcbf23f369c172cc048de862cbe8d767076f18ebdf3cdf7f1bc3dad1acee5d02d43e1645741200848e0627dca801e3c049ad1a617e",
+				"keys": {
+					"account_key": "df4afd62e831aada604dbe64738434c0099e5aae9460ea5b31766be42d8a45c3",
+					"account_key_id": "9c02beb892fe573903af601599ea0d1f"
+				},
+				"reference": {
+					"account_id": "92fb059907ff7185588e754fb501dcd9",
+					"pairing_id": "1c0db35e0f77e35a774cf02067e89742"
+				}
+			},
+			"error": "E_COMMITMENT"
+		},
+		{
+			"id": "extension-pairing-145",
+			"comment": "Pairing: the box has the purpose 14, which belongs to a use log segment",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e3b051177a9c3cc9244391868a220f9c1fcd1581507cdf5f421724f1ec9acbacfbb66afdeb39ea3190c675c7f2f1bea24000000a826407544506cae6459b5400e9acf384d79040f2d828790ab3583680ad9a414ac7f27855736319aaf3d13a033e89694e5e11e6c7be42630bc4af10ae8a8724b5b54676ffd03d2e86e35a7a016d4c3d17e6a98b05ab766bcb1dd6a3f9d262bb476df75fd60b8cb7680c2385fc18f0df83dca7e155ad2612bed6b91cac02335af725762e812242514dfab810d80adbcd2bf4391cf0cdcc2cfeb1f7dde63a7289b4a169c596fa853625d",
+				"keys": {
+					"account_key": "b5f8cd5c122b211a6a521352a562b2ad4e7589f097d2b7da34c96d1d634fb072",
+					"account_key_id": "bb66afdeb39ea3190c675c7f2f1bea24"
+				},
+				"reference": {
+					"account_id": "3b051177a9c3cc9244391868a220f9c1",
+					"pairing_id": "fcd1581507cdf5f421724f1ec9acbacf"
+				}
+			},
+			"error": "E_COMMITMENT"
+		},
+		{
+			"id": "extension-pairing-146",
+			"comment": "Pairing: the box has the purpose 16, which belongs to exposed versions",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000ee7ea5b98c324c3f87c071f7c743e16e99960dcf0058a8acfcd52bba419bc74def0b349d5f55c87f524688453ffc85889000000a8a3e5f78641fef0b50b0953436e8870d4e4d2ec9c4284f33e809326e7a25baea8376d94100d9c2a456ebfa070b64db3fa1e3763452c41e0fb71ceb03ced2f949d6357b6a25267037296917a6743e475e7b713d32fdc02447282f70222fdb5b541910594330f10415682f5702b8e083c50273e4c4b12c3ca359849752dceba531dde76bb671844acaeae7270ffa310005894223ec299d93a8d554ee32e00dce37cee463ca0e9faf6c5",
+				"keys": {
+					"account_key": "c6ba25b1b18fe579f698a5be4a68886d550a49588558abbdceb75de642013214",
+					"account_key_id": "f0b349d5f55c87f524688453ffc85889"
+				},
+				"reference": {
+					"account_id": "e7ea5b98c324c3f87c071f7c743e16e9",
+					"pairing_id": "9960dcf0058a8acfcd52bba419bc74de"
+				}
+			},
+			"error": "E_COMMITMENT"
+		},
+		{
+			"id": "extension-pairing-147",
+			"comment": "Pairing: the associated data of the box has the format version 2. The header is right.",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e4623506f4a592a22f89fc718feb99d49c6ac0a902afe2ae8ce55e3eaf229124744889097319a25192329c5f46376cee7000000a898510d27e0a68b12a0e2de7fe059258a0857b91609c039a562deed93b64e2a1e64ab46e12d7a40e2596efb8aa7642cc0e7759573a3094f52622e8d2a6b21d5c779c1462bc0d866f7e13fb6ae5970a65335a61195872d4b3c7b3e44c5812995b2af41ea18500bb653015f39e6bd3e4003c8670980df0ed2db37ea40edf4b82ab1a1b4e1af3f12ecc9d8176e5445eb52226f4e4ae0cfe2a69027fce52e9ed3346b5403e74428f00ea6",
+				"keys": {
+					"account_key": "fcb4f08deafeb4f9747322a9f7badcf920b2b8f7cde1e7933ecfde6f49107921",
+					"account_key_id": "44889097319a25192329c5f46376cee7"
+				},
+				"reference": {
+					"account_id": "4623506f4a592a22f89fc718feb99d49",
+					"pairing_id": "c6ac0a902afe2ae8ce55e3eaf2291247"
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "extension-pairing-148",
+			"comment": "Pairing: the associated data of the box has the object type 4. The header is right.",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e33cf7e4fbf40d9656d06330cbb391b9de88236e271221bc5fcbc287b2f777220324dda55806276daf377bd6451a22a04000000a835010235fcb2aea3cbf51983667d34ca9535bce8cef98238eb11b023b24635438a77ede1bf7831a3b8d2997a3e25db0384718634d3d2d05576e9d2ae9317471cf6daa5670a912b94158aeeb034366859c2cea4b26ac87535cba1e0cf62e445de0f1ddd2c886d08071da2f3b6e978b9bbbc0647067afb71591fd59dd985837d6ea9b5c9264602516a194b8c65a5833a3a746c06237e91df151e1dcfc90a53ff521cadb8e5215c0e12",
+				"keys": {
+					"account_key": "25deff41f616a05f1907af0682c5604634031a0e08cd743c9b3aad2109a231f6",
+					"account_key_id": "324dda55806276daf377bd6451a22a04"
+				},
+				"reference": {
+					"account_id": "33cf7e4fbf40d9656d06330cbb391b9d",
+					"pairing_id": "e88236e271221bc5fcbc287b2f777220"
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "extension-pairing-149",
+			"comment": "Pairing: the associated data of the box has a sealed_length that is one higher. The header is right.",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000eedb69299813a5fdc208e98badcc95478892186cd629a58ba8c8c8ec440f3559564cf4e36cc7965c30836feb478b70d6a000000a885bc6d464088d1f08c384c2bb1c5edc696d4aafafc7e4b488d96042975adbc5cf1cc84756881b8db217882cd032e0e382cb36a1cb88081962b05f7547a58a5336b01de2f42c20b68fda94a33ace783d3b8945d74d41f7020cec204548af5acd9a9e436b216ff97198dcce02b88d626e5c72fca508dc80f4c9c4a05422d5b319bb80d1ab8d1cc7ff2d966b7ee715b585767f04bb475792853e64a77a1d677bf26b997b9411005d8ec",
+				"keys": {
+					"account_key": "1b93ae59e22f5c46e2d55d8caa02502ba41fd1c385da8902e62d5310ae9ee188",
+					"account_key_id": "64cf4e36cc7965c30836feb478b70d6a"
+				},
+				"reference": {
+					"account_id": "edb69299813a5fdc208e98badcc95478",
+					"pairing_id": "892186cd629a58ba8c8c8ec440f35595"
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "extension-pairing-150",
+			"comment": "Pairing: the associated data of the box lacks the object header",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000ea6a59fe0e67445dc3b12831d7dc2bb6ec624abce58cacba17fba9d61d400e2d4493315ce99e7822d176b6efda5de24dc000000a888c5057088a0817e81ae1969e6b8a94558cc62002c1a2f2f535e26d84bc7ab2ff21a9d8e679872361abaa2cd1a4ea31f7e7191de48116697bef0129553512ac1f884da99426a87b08c872c79fb6ec5d0c1568ae16bc130ca010efac2739311821238e2709d2c9f101a28c688a63cb0473a3dbc378072cb49becc1d2997e669dffef220500eaa552e70fc213ea8f404314b5cb471393369d000d542aef0ed624612a591e288a4189a",
+				"keys": {
+					"account_key": "e39944d57ad395b7c635b483ef9cb64c83cd4396db353d76f01bf6d14f29a99a",
+					"account_key_id": "493315ce99e7822d176b6efda5de24dc"
+				},
+				"reference": {
+					"account_id": "a6a59fe0e67445dc3b12831d7dc2bb6e",
+					"pairing_id": "c624abce58cacba17fba9d61d400e2d4"
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "extension-pairing-151",
+			"comment": "Pairing: the box of another pairing of the same account, with the same content",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e1f2ecc19fff1b88ce623893a6751d43dc89f6b0be852a06fbdb8be9ed4fcf65037fe3afa41cda8dd82a0c61a3f83c063000000a86e50e3eedc85e89ca45b8c0c9027ae9d5c0470f547fead08f2b683047712507569ba90077eaa9043b5766391c66464bf184623189b74fa988f311bee06832239ba51775ae82a4364a8e005f8de82c94ab639912bfe6bfdc68a68fd14e8d50cff711f9c9635ccea128fca36db5a52ca58f91f3d7ff1b527a814ff4782d23a1b78b288f3fccee72a3bd9f260838d4bcf12caba6dcfb804477370fdf946be0e615ee866d15f7f7e6898",
+				"keys": {
+					"account_key": "411eb5a51f91db26d0e1fc34ed2d975fc8f6b3f696c494275c2a564eb90f7362",
+					"account_key_id": "37fe3afa41cda8dd82a0c61a3f83c063"
+				},
+				"reference": {
+					"account_id": "1f2ecc19fff1b88ce623893a6751d43d",
+					"pairing_id": "c89f6b0be852a06fbdb8be9ed4fcf650"
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "extension-pairing-152",
+			"comment": "Pairing: the content has one extra byte",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000ea20495b301991d448d377eb341bd3f1378189ec3d99de4d3ae71f4727d6b4fc6cda38ed15b8e23a3e6b342e1881f3103000000a9e3c708e0bb28339667667178a55f0acc2dcda4ff419e9c803f1b50f15d8b1d3faa49236ec4e92022d7cc3c3e2a496cf852edd1885cbe01822970bbfa5ac16deea5637d055d1cf38e968c558e27d80bc45e310c82338b2407e317b01b2d4b8b8c83faf6affb7f0ec1cbf788ae1816ed35d9ac3815c09d4f8e33775e59337f39e767a30cb25a39015dcebbe1149fd61a400184a2dcd15e9f9c357dad6bc684241bcb6fadfef6fc9792a1",
+				"keys": {
+					"account_key": "88efbbc825d060b6e4e82f8283c4450d355cdb82cafc4c7af61c5eecb5c9b9b5",
+					"account_key_id": "cda38ed15b8e23a3e6b342e1881f3103"
+				},
+				"reference": {
+					"account_id": "a20495b301991d448d377eb341bd3f13",
+					"pairing_id": "78189ec3d99de4d3ae71f4727d6b4fc6"
+				}
+			},
+			"error": "E_TRAILING"
+		},
+		{
+			"id": "extension-pairing-153",
+			"comment": "Pairing: the content lacks its last byte",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e85f9e536b33d60891540f802361b2c8513194b520ff1dbdf26202920365682afab2f28035ffcdbfb8e8f3022ab13901a000000a7b47187fb5c1a3a5878f1146ec6a3b4f219c6f9b8c8bc134d95a90c3e926545a23f082a03172c7b7a9ee44cb32234e84754b8caa21b270cd21e0b1ea429763f3a4787e8082bcfab937d70a45d5079e21b27adada6e4fbf65d49dbce39f216f5fb77607ee7e78a00e585d54942a1dfb9f5e8a3ab75c057cfadfb7c38d31981a770a160acb1992617985efea52cadd6478e84ff6c0168c042c6643b5db915b94becbf8bd7659d750c",
+				"keys": {
+					"account_key": "78d1e899157cf973dead3191cce8def390d2067141684cfbbcb5a817142c363a",
+					"account_key_id": "ab2f28035ffcdbfb8e8f3022ab13901a"
+				},
+				"reference": {
+					"account_id": "85f9e536b33d60891540f802361b2c85",
+					"pairing_id": "13194b520ff1dbdf26202920365682af"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-154",
+			"comment": "Pairing: the content ends right after signing_seed",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e713aa6ffe1bd86afccbdabd71a7a317ecf1909d9c4f41d97615e743d53fe12c43bdb4a02353718ab9dbc624d38d42111000000a02c92a26ba5bcdf020921cd90a4f5ac1c1cedd3872d0f8b42bb9e3f93b555532c73b1fb777240ed201ccc35865c942ac793f4779e1475ac699bbf689b0e65bc323b3e640f5075410a249a3d035253048fd0cf286e4bf1e6281593d1cbaed77c657145afb964d17d3833d194507462c4278bdba6189c5c27e10c20a3566e2449d176aafe21bcb14a6af35c99083fd009df5c42276682118ca7effc4f17d4aeeac2",
+				"keys": {
+					"account_key": "b464c2b706cb5cf5fb0eeb2b976e148bfe592b1e840a86d1c757f76bf23545f2",
+					"account_key_id": "3bdb4a02353718ab9dbc624d38d42111"
+				},
+				"reference": {
+					"account_id": "713aa6ffe1bd86afccbdabd71a7a317e",
+					"pairing_id": "cf1909d9c4f41d97615e743d53fe12c4"
+				}
+			},
+			"error": "E_TRUNCATED"
+		},
+		{
+			"id": "extension-pairing-155",
+			"comment": "Pairing: an empty name, so sealed_length is 156",
+			"section": "vault-format.md#limits",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000ef00e5d24f34e4dbab362d650596518f34a5460a845e1ac9857c2c0e868d98d8873ca2f79b466097260d764488b1a31120000009ca2a2ca810a8557994871ef66444a0a43e87eaa54f02486f64e43c592aac1beaf30d4a9a90bc0597897d0bde6f6ba4701c20145b62c3a78e9afaaeb71c57a012efe81d428eb4a531ff1ce1a91a23167d43b05273e0d270983d6e22b2a089b31780b85e473d6f02baa55486f4b465ea553c89f9583313fbe4c065d9c2405e453d897019926391091c14f34b0df55b9df211a3cb3785e36f58a3cd16949",
+				"keys": {
+					"account_key": "04f875f1c23fe52dcd84cf4ea1cd51773de75f49c525989db7407704ba71bd00",
+					"account_key_id": "73ca2f79b466097260d764488b1a3112"
+				},
+				"reference": {
+					"account_id": "f00e5d24f34e4dbab362d650596518f3",
+					"pairing_id": "4a5460a845e1ac9857c2c0e868d98d88"
+				}
+			},
+			"error": "E_LIMIT"
+		},
+		{
+			"id": "extension-pairing-156",
+			"comment": "Pairing: a name of 257 bytes, so sealed_length is 413",
+			"section": "vault-format.md#limits",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000edb9b3166ea7d7aa1f337834af7f057dfc63c807f8ebf97ea6301c9eb4a2c5a9c540ead8613df19aaa60b9de93d9223e80000019dd22a300116ed73643cb71d3893298ea822dc52ea24c831ab1b66284408f1f8631641cf14c67c4272e0ba3cc70263d0e5d98b20cd1ffcd6cee6fabd0ad30a893891fa2f2beb8ed50545ad5711528e05541f4faf6035eff5a0b8addab39009c1248b1cbad1de69278a2b28b4233a04b99f7bf87bd7462c2d1e6d8671ebd0a675f138c8248f62e9d7d51f1b442beae4cf6047e79f3f0459a28f090ed068baa89e5a56d555608111878da3220037cb5d67fefc3722208b5333195e44b3edd2d1bef9b75f9f1d952dbe6365cdcb6c921418462fb787b632604f4e35865e014a8205748e42ce857014b1f21af31627c106517bced9bc81261f398a7ef1c447e47e9981a99a397cb2f693778972dd4918025fe930a02f1df8fbc0107c1dd876c29c45424388a70d17773629329a37d41010b4548e7e5f3453c0eeb503f28d4bced1290ac946cd07b6c00977830a5f572e3d031359b2bd42b1a5b1a4185397f651986694679032553968668705464fcbfbf6354f5f0c0a67b89655406ce56221ef28d6a6f73817a5cf735a21ce8b9bdbd69cc0dee5c85430cfbcff256d9bf6b614",
+				"keys": {
+					"account_key": "fb622d8fb413d8f987c00d268d2c8de07a90740fa5253b648e81be58737599d8",
+					"account_key_id": "540ead8613df19aaa60b9de93d9223e8"
+				},
+				"reference": {
+					"account_id": "db9b3166ea7d7aa1f337834af7f057df",
+					"pairing_id": "c63c807f8ebf97ea6301c9eb4a2c5a9c"
+				}
+			},
+			"error": "E_LIMIT"
+		},
+		{
+			"id": "extension-pairing-157",
+			"comment": "Pairing: the length of the name is 0, and sealed_length is allowed",
+			"section": "vault-format.md#limits",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000ee55c6fe601b3fc36008246c224a11d7d42f476354cd53c59456ccc5ddedd93a074dbb2cbc67d1578e4d9de216c058839000000a8a1e50eef8cdc4db1af94cd0bf9cff3c7268fa9d2a932fd071e7401abc45097dc13dd808d2e25f6fa24f7012b610b638c62645d6c0dd6c8872165ca87db82002ef1352723e25e1c5d743426240164f40e8b779df81d0a06fe31416b36ef806ede5e3daedf0733229da1abd101f320ea945a8b871a269ecd1a9c04b406e7c9338bc77adcaccf85fa3563d676478a99f378df4b76cd178d5127768b90e70b3a19df2fc38d966fa9a951",
+				"keys": {
+					"account_key": "0bb3db92d292402857faf73d973eb0842fd73fa77bc0d879036f8262fd72d759",
+					"account_key_id": "74dbb2cbc67d1578e4d9de216c058839"
+				},
+				"reference": {
+					"account_id": "e55c6fe601b3fc36008246c224a11d7d",
+					"pairing_id": "42f476354cd53c59456ccc5ddedd93a0"
+				}
+			},
+			"error": "E_LIMIT"
+		},
+		{
+			"id": "extension-pairing-158",
+			"comment": "Pairing: the length of the name is 257, and sealed_length is allowed",
+			"section": "vault-format.md#limits",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000ecc545a60b0feeda1585714dcb86afa7f66159c7040414e18e43ac72a3b39887371adf63014ed1fc0709d2726f25133a1000000a84cf3903967980454610033831f484f32b49cead9c8e42c414a86528cb9faaeb21491017458927bc1d28b08d8b65b32f9d5d175a2d48101a8dd077b020b66c836512eea1b96fc0c13915f9bff98722afacf7cd99a5775e833dc72286bdf6c77c2143cb6c996a5bb94b95ca8d823189f6546bb39ebe607180d09ae4b52c75e3213a2d6934ae6905de380fe349dde09251806ae4c764e67218e4074d0fac9f2a7824a2ab0b4b32d65ab",
+				"keys": {
+					"account_key": "32e07e546ee71f8be17590e9aed1d3561a712ec63742d3c7022adc0c7d9cc2c5",
+					"account_key_id": "71adf63014ed1fc0709d2726f25133a1"
+				},
+				"reference": {
+					"account_id": "cc545a60b0feeda1585714dcb86afa7f",
+					"pairing_id": "66159c7040414e18e43ac72a3b398873"
+				}
+			},
+			"error": "E_LIMIT"
+		},
+		{
+			"id": "extension-pairing-159",
+			"comment": "Pairing: a name that is not UTF-8",
+			"section": "vault-format.md#encoding",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000ea5cb79aa442d73be6ce5cc5adf446563ebe4eca6c6c96715ba716718074cd64bf688dd80cdbe8c4093262d8fbb7cd6d4000000a17b3ce75f277aff6d9b1c95e689b6d3f34d4933b9d4e85365e088beb5ab1872d46451a56ef228b70b49a4c1916de5fb00eb11123f68c8de65a2655eea9372507656041b11e1de3366c245c7246277a34066025e3b7dae068da96706a6928505050329fa1389337f3ceac058e52b815f9a5f6425a561de9d02706dbce48a49430c24463279179fb577e511e8d5c9a4c9cee6e696b312c38b550537e48829bab2b60e",
+				"keys": {
+					"account_key": "4d7da5912b168408b9893fb7864f082de06a838fa97806e093f9e589ce208fba",
+					"account_key_id": "f688dd80cdbe8c4093262d8fbb7cd6d4"
+				},
+				"reference": {
+					"account_id": "a5cb79aa442d73be6ce5cc5adf446563",
+					"pairing_id": "ebe4eca6c6c96715ba716718074cd64b"
+				}
+			},
+			"error": "E_UTF8"
+		},
+		{
+			"id": "extension-pairing-160",
+			"comment": "Pairing: extension_key is the identity, which breaks K4",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000edcc230686a5da5c3e6b59fef18b92d2a943762883945fe48a141bffbaef5acfa4ab84f3c2b6d059a75d7940d06791c2f000000a8103a4a8455f4526249349813202c76c72cfaa6725c0666b8752767b62189ed3c48f95bb683a9fbc78fe28a2c8a4f931526622da871207cbeae29fcb99dd84fcee9a9ba87e58799bcd4926615523573d0f3b00e5dd163a4cda5d6f2a73000f44805f3c9b05f855aa5b7dde224735c85e2daca727d4f5df3b3740f7c88fa7521aaaf59638fb891630f19bd1d8004e87c2b4ca3db936be806a97c16f86626c198ba7ad29b3b91fedbf3",
+				"keys": {
+					"account_key": "d40203eebae246ed29c383cfb061c31219673d830c295b78aeefd0f580f2e05a",
+					"account_key_id": "4ab84f3c2b6d059a75d7940d06791c2f"
+				},
+				"reference": {
+					"account_id": "dcc230686a5da5c3e6b59fef18b92d2a",
+					"pairing_id": "943762883945fe48a141bffbaef5acfa"
+				}
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-161",
+			"comment": "Pairing: extension_key is y = 2, which breaks K3",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e23237f5157ac01afdb7904a712dc824528bcd92186edbc8f7f3cc07bc6bdf3e9ff8a9444e3380b92a1213ceaa9de24ed000000a807ed38cfc0eb1e26909c20a197c1241756ccd141d0cb8708736498d66de3daca09d6cad090a8c8d81abab723ad33e1466f401a06c08d40bc5018766d6b5a8b3209def307846de05a4b89957128a39bba4cd871039a0bfc99ee95961d51a28a77545e3f0a33a8de3c567f21e1bbb7285a9343f58097b6857e16fde9d67b4675298fce7e7fa4cbc9ab392db559bd07830c35b438f0401325390e0d8dbe106dc53bee97013cd4cecd02",
+				"keys": {
+					"account_key": "62646757b6309329fd7076684be8c67afa37474e6958ca899d9d13662b808433",
+					"account_key_id": "ff8a9444e3380b92a1213ceaa9de24ed"
+				},
+				"reference": {
+					"account_id": "23237f5157ac01afdb7904a712dc8245",
+					"pairing_id": "28bcd92186edbc8f7f3cc07bc6bdf3e9"
+				}
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-162",
+			"comment": "Pairing: extension_key is y = p + 3, which breaks K2",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e3ca00803f61a8acf57de02639ec20927b0d8f8f2e7e8bd0797365a8ed348167a6e2be948b75ba9c65b3eae93278d4952000000a8426e125d52986fed2cd0ba0e94edc05d973a9169238db6aa41a98e2697fbf670f10a1fccd39f16a1f00ad2a312de0b9acca4f38a13252cbb7464d481691c45e3d03ff21c7aff5b9b336cdcac367da37f1f1cc228d1d0fd22786a537642d73eca2c18e2ae880d851c1eb52b08bb60fcab64f147df6c6a15f9c98ace8a955f79a67b12239378ef509bd55a91318753ecf91ad916762b8008b02bcaa04e9f22203f3e7022d1e3a814d6",
+				"keys": {
+					"account_key": "0c52e4692859e176d310e85497ae08bc1226e4b5c50c863db953f821b5044a1b",
+					"account_key_id": "6e2be948b75ba9c65b3eae93278d4952"
+				},
+				"reference": {
+					"account_id": "3ca00803f61a8acf57de02639ec20927",
+					"pairing_id": "b0d8f8f2e7e8bd0797365a8ed348167a"
+				}
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-163",
+			"comment": "Pairing: created_at is 2^53",
+			"section": "vault-format.md#type-14-pairing",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000ed99c9df8e657aaddfaab9c09b1b873a3d33ed57ffcc5f6d483b635e3d8c8c0ffef83eea269a20a12605a4c3334c0e265000000a8a2b17d8a1f1c443cd30dd2019cc4992ddf334aba9e648b41a771049f0d282a98bacc09dd144cf3742f6eec98ceb89f7f0cbdfd61c0d46b540cb151fb2ff2a9c6f58beb30ccf7fba2480c1fcc2475a2b39cbef1224df5894bb88cd3e2fe76c184953f2dc239b52b831a0ff67028e253bc8f25cd8dfe4c566025fab2960c16751d4758eb2c3eb4216b6850303b7f86716a03730d409414f4aee4c5463223136c12034bedd049442367",
+				"keys": {
+					"account_key": "0c4c7f0bc5ee503b4612ba2dcb0abc24e3e2a39d51305349f77de349a2a2b209",
+					"account_key_id": "ef83eea269a20a12605a4c3334c0e265"
+				},
+				"reference": {
+					"account_id": "d99c9df8e657aaddfaab9c09b1b873a3",
+					"pairing_id": "d33ed57ffcc5f6d483b635e3d8c8c0ff"
+				}
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-164",
+			"comment": "Pairing: a wrong magic and format version 2. The magic comes first.",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250570002000e8fca312f000beb6282786ffa8538bb324c31bf85e8b885390751fb7b24547dafc90c24d18974246e6d69b3e2af4baea9000000a8eaf2ec2003ff749ac208ab0b1e0528da1965bd1b002f4639af2b262fcc97aa708a77dc6ec19603b05f8df6f18cdd8d9e4ad42c5c253ee3dc0732f091d2d1c790013249b23fcbfa04fdc4b00bdaae004ce0bb1cd1fd4a126a430161a20674a795e2073ffa1a4753334e90d4f6ddae45cf5c0ca8f7834ff05fff9ef35b1c70d7b737f78a9fe03481d8e214adf8c3e6c8d0b9922fc93d93f2d4f65e21153f39ea6e63a980c5d5a4d491",
+				"keys": {
+					"account_key": "f4d8f4046a9fb90dca5e9f451542a8b8fb26b5b34b3f60e3404bd98f100492df",
+					"account_key_id": "c90c24d18974246e6d69b3e2af4baea9"
+				},
+				"reference": {
+					"account_id": "8fca312f000beb6282786ffa8538bb32",
+					"pairing_id": "4c31bf85e8b885390751fb7b24547daf"
+				}
+			},
+			"error": "E_MAGIC"
+		},
+		{
+			"id": "extension-pairing-165",
+			"comment": "Pairing: format version 2 and object type 4. The version comes first.",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "5352505600020004209007b6bef158fd304eeaaf7ff92c83f18ecfe96bcc79e27e5264f1f159c62ef40b2f67fb52ccd66d9b3960f8f0bbd8000000a876b2dc2441abd74891eedce35febd03464c6c74fbb4344e25dfb7515b9c81ccc3d2ec7f6854d6e31bbb5d5428c107e5d27921a15d1f81df083c5a2191dba31d3c238c62328792d8cca1c683a0218beb740a8cfced78ef05d58efe78baf2e1c5199899a33e8a84db45a6b24c1dc0abe1a18c755125d28c8e6593f9fcf0a500df73730cbbd66bfcbe748efc8a2d8e63ebf60145c563a17e98027f826892f6ed032624e6384e9c41dcb",
+				"keys": {
+					"account_key": "3825100851d838f7c1dc13776fc34f09204db76795b065121d2fd66f0b4c6d1e",
+					"account_key_id": "f40b2f67fb52ccd66d9b3960f8f0bbd8"
+				},
+				"reference": {
+					"account_id": "209007b6bef158fd304eeaaf7ff92c83",
+					"pairing_id": "f18ecfe96bcc79e27e5264f1f159c62e"
+				}
+			},
+			"error": "E_VERSION"
+		},
+		{
+			"id": "extension-pairing-166",
+			"comment": "Pairing: object type 4 and an all-zero account_id. The type comes first.",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "5352505600010004000000000000000000000000000000000bfaf52a84a055a6dc1130d1f8091ae74b310f27381d06b4996d139f8eea569a000000a85f517d6becf89fbb383586c3e3a59ea1400838000d4e912e2185f21d5de06adf4093386d572c8d903a047e4a5f676da389f32e72d3eba252c858d131b7524966960aeab689b7fff8f1b01d43d429005b68de66e30b84098d9c1eea5c88530ce81e7d8e5f742ecc03b3b9cb63ebb1926e60059d160bb99021bb56ff304de90f1d78d14407974aa7b4eae49d1dc95fa488743bcefa3f4596a4878c7057fdd43416e90188e154ab7260",
+				"keys": {
+					"account_key": "d133d24682034d3e925b3e647f48bea68e091f2ed68d70336656346241de25aa",
+					"account_key_id": "4b310f27381d06b4996d139f8eea569a"
+				},
+				"reference": {
+					"account_id": "50a20cc57e9498fdec60e128ab156f80",
+					"pairing_id": "0bfaf52a84a055a6dc1130d1f8091ae7"
+				}
+			},
+			"error": "E_TYPE"
+		},
+		{
+			"id": "extension-pairing-167",
+			"comment": "Pairing: an all-zero account_key_id and a sealed_length of 413. The ID comes first.",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e17fd59623a9ff7294f87fa3f4f42515b4c21eece5b3ba988b4ea77fbcba81568000000000000000000000000000000000000019dbb81dd2962a2e389f9ae2e3e45b40b17ff854d9ea36d0521687c00e9e978f9a0a607b15b9c5d1285c43cfa89a4a2e1862377c952134401544c92b66a9ea7dd2aca65bdcd57d967e28c9237413c80e26452c0b9223143427f803918b1ca5a131b8cbb3c65e467c740486f351ad259e12cd73b7ceffd86ec40f99c449c08274b4667798c25bbcaf37e8357045260186211dd56a16776c5e05d018e012772dace6ca08ddf8437987c6b",
+				"keys": {
+					"account_key": "b88d9d44abe898933a333820c1a220d92c2204e75ab4c328e4f8710904b4f246",
+					"account_key_id": "358d50d6ff7daef6ad8ec47ac47cc92f"
+				},
+				"reference": {
+					"account_id": "17fd59623a9ff7294f87fa3f4f42515b",
+					"pairing_id": "4c21eece5b3ba988b4ea77fbcba81568"
+				}
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-168",
+			"comment": "Pairing: a sealed_length of 413, and the end of the input. The limit comes before the space.",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000ef34400cc76d59d9a1b33cd1a03d5bd7a6f46eb4d93dbea7889a85dbbb96e1e3599f4f0fb9bb66438fbc4cee8bd2ab6270000019d",
+				"keys": {
+					"account_key": "f132d2de65e911637588b2e5cc50ad29bf1f2e63daa7160153b1f6079c42e817",
+					"account_key_id": "99f4f0fb9bb66438fbc4cee8bd2ab627"
+				},
+				"reference": {
+					"account_id": "f34400cc76d59d9a1b33cd1a03d5bd7a",
+					"pairing_id": "6f46eb4d93dbea7889a85dbbb96e1e35"
+				}
+			},
+			"error": "E_LIMIT"
+		},
+		{
+			"id": "extension-pairing-169",
+			"comment": "Pairing: an account_key_id that the app does not have, and one extra byte. The extra byte comes first.",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000eee942b74fcb46ec223d85ad86f9ae84552edd75fe1e901b8feef24f5c1305f5992943ca58b345f210c57df9133086c3e000000a8ec285a78a3456cf778085f09901bda83981e7acd5807217b738e4e01ef85143ec53fd27d6576ad3a11828a02d5019f641ca3709ecaae923daf24aac30b34e86369e5799a0803ffca39d00b9a816cc795c34388781cb713a321d14c8a8c6d80520e62efe41b17c7e92996c78a91dd63741e9e4f0dffec40eb4be0277c70b98c083b78fc88d9a5cbe3a1f8ca74bc524723f7f2d1ca040f2e7561b933243934287884a876144afafeab00",
+				"keys": {
+					"account_key": "bfcda35a381fc4f420e7fb3b5ab616769f842198d8140c1acd999092a0537dd2",
+					"account_key_id": "92943ca58b345f210c57df9133086c3f"
+				},
+				"reference": {
+					"account_id": "ee942b74fcb46ec223d85ad86f9ae845",
+					"pairing_id": "52edd75fe1e901b8feef24f5c1305f59"
+				}
+			},
+			"error": "E_TRAILING"
+		},
+		{
+			"id": "extension-pairing-170",
+			"comment": "Pairing: an account_key_id that the app does not have, and one bit changed in the salt. The key comes first.",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e74c26f2804554675d4729c1972041618c16baf91186df966a21d0c764de55fc20d19d89b35a04d83ee8e482074a79fbc000000a8a260ae39bb2336208c2da9c9a8ef79ef8de7c46ac964701b4a1a4c31200be4cf46523eea9ff85772b7d4f508c6e36cd29a37cf3a6b972ea6da71c6c6366ae20f4697b8e7546aecea2dbf67481f7957e61f804c9374795cc0d7a037ceac3f80f4f970cebc8be1ee63bd2838da8f6f6b1cc6d4096fb224b5bc55ef30a1b1032cd0114362abb98f2328db34ca3c67a2353d7327c53a8ec3e94d734937ab7266e565ced65e0fbca8304f",
+				"keys": {
+					"account_key": "6d43bae66f3caf90a193f81f151464b95f0da57e42b51986f866f93828c33c2c",
+					"account_key_id": "0d19d89b35a04d83ee8e482074a79fbd"
+				},
+				"reference": {
+					"account_id": "74c26f2804554675d4729c1972041618",
+					"pairing_id": "c16baf91186df966a21d0c764de55fc2"
+				}
+			},
+			"error": "E_CONTEXT"
+		},
+		{
+			"id": "extension-pairing-171",
+			"comment": "Pairing: one bit changed in the commitment and in the tag. The commitment comes first.",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e67187f64629ba9f0e649630ec23a43a623c4ca5c884d18aa1bff076562296dff380cc7f5978a064f574a244f3036deed000000a8b059c58b2516edc863061c6828c8860a657d8936646ef6712f8eebe8f437c34c6bc273459a1b5d7635c184f1f67cf82093062f2a32761e3de318ba0ad2ff82b2be8f743b805297a16ae1add35473a5b3d2978d9b58af44cd154ac56aad326b8faceb6351c0ef72319a9c275693f9db457f73cefd7f48ca5b5931b7ea217bc749045c9936c66bfb36985a75a3b37c72c733498e578cd5c86041cf55dad1efa34b62b3c6d44bd7fba9",
+				"keys": {
+					"account_key": "957e72cd96fec1b01076662172140f56984940bf661e57d67c5d3149618ec014",
+					"account_key_id": "380cc7f5978a064f574a244f3036deed"
+				},
+				"reference": {
+					"account_id": "67187f64629ba9f0e649630ec23a43a6",
+					"pairing_id": "23c4ca5c884d18aa1bff076562296dff"
+				}
+			},
+			"error": "E_COMMITMENT"
+		},
+		{
+			"id": "extension-pairing-172",
+			"comment": "Pairing: one bit changed in the tag, and a reference to another pairing. The tag comes first.",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e2cf955e5457dd14bd668bd68acc4c34e0cb283404a06fdaa9a36f629f88aadbc2f96b008aacf071d9e3eefcdd22968bd000000a8140d9b56e3d57262dbc18ad5e3b24d08fc480b49586f00c0b9f6a76ce918865b182be618c027afd31cce643c967f96c47197f1cf3b7126bbb392bd81c4ff3979e19de7f3846ea77a272c3d71a3e5e8277a4a66df6d7b895f97b1f9593720c05a4a520686dabfd051f4757d2d843f94f932e70e26ce95e3e6fd1e012fcebcc29df59183f4e62224643909fb968a2d7f0ab25eb19743abbe034ce9db0acb97906ad57c88b2cfcd8662",
+				"keys": {
+					"account_key": "74a6448ca8232dcaedf91eb9952f6de5776bbf55456455b3a6a613a06494f3a2",
+					"account_key_id": "2f96b008aacf071d9e3eefcdd22968bd"
+				},
+				"reference": {
+					"account_id": "2cf955e5457dd14bd668bd68acc4c34e",
+					"pairing_id": "4f24597b125ad55fbefb7ac63016af50"
+				}
+			},
+			"error": "E_AUTH"
+		},
+		{
+			"id": "extension-pairing-173",
+			"comment": "Pairing: the identity as the extension_key, and a reference to another pairing. The content comes first.",
+			"section": "vault-format.md#decoder-rules",
+			"operation": "open_object",
+			"input": {
+				"structure": "Pairing",
+				"bytes": "535250560001000e5f80892ecd633bfadbfcd6ae3b0e3cee401cadeddb860ebe138686ad67a7d7b05a28e0e9e1aceae800fd2ae51401c064000000a8411c820f38a38bdcb1238cd0cc5072a8d9d74b8508472bf533c193b5c7ecb744a5ec76f08c07ed46818169978b5291aa442f762d482e739168886e67c7aea2abb3d38dde9691b1194ce0886d838c58e9332dfb2d344f4d671964807a368559d46eb6c04fb8e0a7b2466a5458f80e1bfba21b43fe60b1e21f9bc14dd90e4e5e74495fc5254019e325c5ff9f1626a5322dc56b92485b786b3825974c2ac81d966c6ce51272eb80bf08",
+				"keys": {
+					"account_key": "59163ed312469b5c349fb3f8dc7c39b2791dd20fdd68392059343a2fc1835821",
+					"account_key_id": "5a28e0e9e1aceae800fd2ae51401c064"
+				},
+				"reference": {
+					"account_id": "5f80892ecd633bfadbfcd6ae3b0e3cee",
+					"pairing_id": "0ed1a9c6dd803126fc52fe52176efe3e"
+				}
+			},
+			"error": "E_VALUE"
+		},
+		{
+			"id": "extension-pairing-174",
+			"comment": "Purpose 15, with the associated data and the content of a pairing",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "seal",
+			"input": {
+				"key": "7bb46379d557baf5534c737d65cb81077fd11cd9437c0e49cdee4726ff5db1cd",
+				"purpose": 15,
+				"aad": "535250560001000ed659148637fdf571170c37d547266b8736553f2c9f148c42fc54e425fbb954658e3e9b50805e6d77c8fa8074970856d7000000a8",
+				"plaintext": "0000000c546573742062726f7773657272a13734ecd7f304c783347d59f28e9ede2bc339e59d7ccc40b022982b3c26970509959e418e2c73e779e130b9fc3e2dd0ba3fe746baa55aadbc05327a839ecd0000019b76daa800",
+				"seal_salt": "18ef98ece1e1f6fd9bcfe5ee280da71ae521d615d99ef1cb3870a8a3dd51b1a5"
+			},
+			"output": {
+				"prk": "b3cb0f3a1fb9cd8be90c303a9f2d079703890e7f99f893884ed9a8e28b060d94",
+				"okm": "79dfefbbdc67bd173b5c006448b6c138d6b520d674111037d1d0a6506b5772128a242b98cc8e99356fd49040",
+				"commitment": "d0ecf2c8a42408134aa3cd628dc74a3005dbdc9d2ac34463f6e856eec431b3bb",
+				"sealed": "18ef98ece1e1f6fd9bcfe5ee280da71ae521d615d99ef1cb3870a8a3dd51b1a5d0ecf2c8a42408134aa3cd628dc74a3005dbdc9d2ac34463f6e856eec431b3bb2ce4bed1184579868640f3f1253c45c474e4c437b5e0389c66c3f3d808b5ddadc2bc109bde23ad66a6332e4cfffc7524d91529ae14a25d815eaed8e84a133424f832fd5b7b5b1edd36ecee948714e390abd339f66a6b03de1c56fdb65ebb37d51d1a4ddc6574703c"
+			}
+		},
+		{
+			"id": "extension-pairing-175",
+			"comment": "Purpose 15, with the associated data and the content of a pairing",
+			"section": "vault-format.md#sealed-boxes",
+			"operation": "open",
+			"input": {
+				"key": "dcf6c2794664d95b7a41ee4852fde0dd45de8740eaf72461fc267242f958ed0f",
+				"purpose": 15,
+				"aad": "535250560001000ecb15e8424ae74792312543c497362bd0ca5bc0aea503fdbe20da8b456183ea81930f26a7927de109724b5d8839a0e839000000a8",
+				"sealed": "1d215a8960dddcfa231f1cd6328b488ff8b1e5556ea7fc68056fd1dceb9ad62d743c356d34139e97d841183507369acfc8904bda3d50073a9376b1d644d73ef2c5cfd2e7184fc80835e0680d068170e58e698197f98ab2a9afd5f25471084f7f777da71e0f80511d5c0144ee932c2f73059d0b095b05b614b0dbb714f761a7d420703eaf229640252deed2c90040b89304b9f60b53b23c5c4109f2a23a0bbd681b094c60b0f5cafc"
+			},
+			"output": {
+				"plaintext": "0000000c546573742062726f7773657284ce6fbd836aaa5947430fa1bef0b812ef9219578c2d57047c9d56e737eb9ce9ba8adf15e680d628800afc5c63135099bda937b2bdfc45945a4ca1524d6f8a6e0000019b76daa800"
+			}
+		}
+	]
+}

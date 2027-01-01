@@ -311,6 +311,7 @@ The app makes the signing seed in step 3, before the person has confirmed anythi
 - The app lists every pairing with its name, its day, and its last use since the app started. It MUST NOT write to the disk for a last use, because each write is a full commit.
 - The person can remove a pairing without the master password. The app ends the session and wipes the signing seed at once, and the commit removes the object. If the commit fails, the pairing is still on the disk and comes back at the next unlock. The app MUST say so, and the next commit that works removes it.
 - A pairing belongs to one device. It never syncs, and it is not in a backup file.
+- Someone who replaces the whole account with an [old copy](../threat-model.md#devices) also brings back a pairing that the person removed. The app cannot notice this (T20).
 
 ### Session
 

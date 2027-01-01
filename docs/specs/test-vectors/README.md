@@ -8,7 +8,7 @@ Three files belong to the sync protocol:
 - [`operation-header.json`](operation-header.json): the 131 bytes of an [operation header](../sync-protocol.md#operation-structure)
 - [`head-statement.json`](head-statement.json): the 98 bytes of a [head statement](../sync-protocol.md#head-statements)
 
-The vault format has 14 files, one for each of these groups in the [plan](#plan): `account`, `device-key`, `head`, `item`, `item-version`, `kdf`, `keyset`, `manifest`, `padding`, `password`, `sealed-box`, `secret-key`, `secret-key-file`, and `vault-key`. [How the vault vectors were made](#how-the-vault-vectors-were-made) says where they come from and what they leave out. The groups `backup`, `change-set`, `key-package`, `labelled-value`, `sync-record`, and `sync-state` do not exist yet, because nothing implements them.
+The vault format has 17 files, one for each of these groups in the [plan](#plan): `account`, `account-pairing`, `device-key`, `extension-pairing`, `head`, `item`, `item-version`, `kdf`, `keyset`, `manifest`, `manifest-agent-extension`, `padding`, `password`, `sealed-box`, `secret-key`, `secret-key-file`, and `vault-key`. [How the vault vectors were made](#how-the-vault-vectors-were-made) says where they come from and what they leave out. The groups `backup`, `change-set`, `key-package`, `labelled-value`, `sync-record`, and `sync-state` do not exist yet, because nothing implements them.
 
 This page defines the file format and lists the cases that the files must cover. The key words "MUST", "MUST NOT", and "SHOULD" have the meaning that the vault format gives them.
 
@@ -196,30 +196,32 @@ The secret scan in `scripts/check` takes these keys for real ones. [`.gitleaks.t
 
 ## How the vault vectors were made
 
-A Python script wrote the 14 files. It implements the vault format from the text of the specification, with its own encoders and strict decoders. Its author did not read the BLOOD code. The primitives come from OpenSSL, and the vault core uses AWS-LC and the reference Argon2 library, so the two share no cryptographic code. [R-007](../../empirical-research.md#r-007-do-two-independent-implementations-of-the-vault-format-agree) records the comparison.
+A Python script wrote the 17 files. It implements the vault format from the text of the specification, with its own encoders and strict decoders. Its author did not read the BLOOD code. The primitives come from OpenSSL, and the vault core uses AWS-LC and the reference Argon2 library, so the two share no cryptographic code. [R-007](../../empirical-research.md#r-007-do-two-independent-implementations-of-the-vault-format-agree) records the comparison.
 
-The script has two versions. The second one adds the [website field](../vault-format.md#website), kind 3, for [issue #53](https://github.com/seirei-app/seirei-pass/issues/53). Its author did not read the BLOOD code either. It has its own check of a canonical origin, written from the [URL standard](https://url.spec.whatwg.org/), and uses no URL library.
+The script has three versions. The second one adds the [website field](../vault-format.md#website), kind 3, for [issue #53](https://github.com/seirei-app/seirei-pass/issues/53). Its author did not read the BLOOD code either. It has its own check of a canonical origin, written from the [URL standard](https://url.spec.whatwg.org/), and uses no URL library.
 
 The second version changes only `item-version.json`. The website cases are at the end, from `item-version-127`. One older case changed, `item-version-023`. It used kind 3 for an unknown kind, with a value that is not a website. Kind 3 now has a meaning, so a decoder must reject that value. The case now uses kind 65535. Every other case is the same, byte for byte.
 
-The script is not in the repository, because TypeScript is the only approved exception to BLOOD. The comments on [pull request #54](https://github.com/seirei-app/seirei-pass/pull/54) contain the second version. [Pull request #34](https://github.com/seirei-app/seirei-pass/pull/34) contains the first version, with the SHA-256 `7c672f7556f373d3216d2d01165e33d01701e7acdc227e8500cf99dfe2d18c70`. To regenerate the files:
+The third version adds the [pairings](../vault-format.md#type-14-pairing) and the new fields of the [manifest](../vault-format.md#type-6-manifest), for [issue #57](https://github.com/seirei-app/seirei-pass/issues/57). Its author did not read the BLOOD code either, and wrote the key check of `extension_key` from RFC 8032 without a library. The new cases are in `account-pairing.json`, `extension-pairing.json`, and `manifest-agent-extension.json`. Each manifest now has the complete form, so `manifest.json` and `account.json` also changed. Their cases kept their IDs, their inputs, and their meaning. The other 12 files are the same, byte for byte.
 
-1. Join the code blocks of the comments on [pull request #54](https://github.com/seirei-app/seirei-pass/pull/54), in order, into `generate_vault_vectors_v2.py`. Its SHA-256 is `cb78b9272fed6e7eb3664df4897c8dcc142d28211a1424939a48b054ed092483`.
-2. Run it with an empty directory as its argument. It needs [uv](https://docs.astral.sh/uv/), and takes about a minute.
+The script is not in the repository, because TypeScript is the only approved exception to BLOOD. The comments on [pull request #PRNUM](https://github.com/seirei-app/seirei-pass/pull/PRNUM) contain the third version, and the ones on [pull request #54](https://github.com/seirei-app/seirei-pass/pull/54) the second. [Pull request #34](https://github.com/seirei-app/seirei-pass/pull/34) contains the first version, with the SHA-256 `7c672f7556f373d3216d2d01165e33d01701e7acdc227e8500cf99dfe2d18c70`. To regenerate the files:
+
+1. Join the code blocks of the comments on [pull request #PRNUM](https://github.com/seirei-app/seirei-pass/pull/PRNUM), in order, into `generate_vault_vectors_v3.py`. Its SHA-256 is `106bb1cf0f04eed7e2026d1347200c6ce3158e911dc92c88b8ffaa8caa60ff12`.
+2. Run it with an empty directory as its argument. It needs [uv](https://docs.astral.sh/uv/), and takes less than a minute.
 
    ```sh
-   uv run --python 3.14 --with cryptography==46.0.3 python generate_vault_vectors_v2.py <directory>
+   uv run --python 3.14 --with cryptography==46.0.3 python generate_vault_vectors_v3.py <directory>
    ```
 
-3. Compare the 14 files with the ones here. Every byte must be equal.
+3. Compare the 17 files with the ones here. Every byte must be equal.
 
 The files leave out these cases of the plan, because a file would be larger than 1 MiB:
 
 - A sealed box with 1 MiB of plaintext. The largest here has 4,096 bytes.
 - Padding of 262,140 bytes. The item in `account-006` has the largest padded size.
-- A manifest with the maximum number of keys, items, or sync records. The files show only that a decoder accepts each maximum count.
+- A manifest with the maximum number of keys, items, sync records, or use log segments. The files show only that a decoder accepts each maximum count. One case has all 4,096 parts of exposed versions and then one extra byte, so it fails only after the last part.
 
-`seal` and `open` cover every purpose, also those for sync and backups.
+`seal` and `open` in `sealed-box.json` cover the purposes 1 to 11, also those for sync and backups. The cases for purpose 15 are in `extension-pairing.json`. The purposes that are only [reserved](../vault-format.md#reserved-numbers) have none.
 
 ## Plan
 
@@ -304,7 +306,7 @@ A structure without a header, a list, or a sealed box skips the cases that do no
 - `item-version` needs these cases for the order of the checks: two tags in the wrong order and a trailing byte (`E_ORDER`), a second parent that is all zero (`E_VALUE`), a count of 3 tags followed by one tag of length 0 (`E_LIMIT`), and a deleted version with a title that is also cut short (`E_TRUNCATED`).
 - `head` and `secret-key-file` need a wrong checksum, which is `E_CHECKSUM`.
 - `manifest-agent-extension` needs each new list alone and all of them together, each list at its maximum count, and entries of `use_log_segments` and `exposed_versions` whose vault is not in `vaults`, which is allowed. Each part of a sort key needs a pair of entries that differ only there.
-- `manifest-agent-extension` needs a manifest of [the earlier draft](../vault-format.md#manifests-of-the-earlier-draft), which opens, and the same content with 1 and 75 more bytes, which is `E_TRUNCATED`. A `decode` of the earlier content is `E_TRUNCATED` too.
+- `manifest-agent-extension` needs a manifest of [the earlier draft](../vault-format.md#manifests-of-the-earlier-draft), which opens, and the same content with 1 and 75 more zero bytes, which is `E_TRUNCATED`. A cut of the sealed content exactly after `sync_records` is the one cut that is not an error. A `decode` of the earlier content is `E_TRUNCATED` too.
 - `extension-pairing` needs names of 1 and 256 bytes, and of 0 and 257 bytes, which are `E_LIMIT`. It needs an `extension_key` that fails each rule of the [key check](../sync-protocol.md#key-check), which is `E_VALUE`.
 - `extension-pairing` needs a `sealed_length` of 156 and 413, which is `E_LIMIT`, a box that another purpose sealed, which is `E_COMMITMENT`, and content that is valid except for a cut or an extra byte.
 

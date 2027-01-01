@@ -18,6 +18,7 @@ The doc comments state every rule and error. [`smoke/main.blood`](smoke/main.blo
 | `Field`, `Website`, `WebsiteMode` | One field of an item, and the [website](#websites) that a field of kind 3 holds | [`item_version.blood`](item_version.blood), [`website.blood`](website.blood) |
 | `Crypto` | The one interface to all cryptography, which includes signatures and X25519 agreement. `Native` implements it. | [`crypto.blood`](crypto.blood) |
 | `PageMatch`, `SearchResult` | What the [website index](#website-index) returns | [`website_index.blood`](website_index.blood) |
+| `PairingSummary`, `PairingState` | What `Account.pairings` returns about a [browser extension pairing](#browser-extension-pairings) | [`pairing.blood`](pairing.blood) |
 | `SecretKeyStore` | Where the device keeps the Secret Key. `SecretKeyStore.File` implements it. | [`secret_key_store.blood`](secret_key_store.blood) |
 
 An `Account` works like this:
@@ -27,7 +28,7 @@ An `Account` works like this:
 - `add_item`, `update_item`, `delete_item`, and `add_vault` change memory only. `save` writes all changes in one commit.
 - `with_item` lends one item to a closure. A saved item stays encrypted on the disk, and its plaintext exists only during that call. Do not copy secrets out of the closure.
 - If an object is missing or damaged, the account opens read-only, and `damage` lists the objects.
-- `lock` wipes every key, every decrypted item, and the website index, and then releases the lock. It drops edits that are not saved.
+- `lock` wipes every key, every decrypted item, every pairing, and the website index, and then releases the lock. It drops edits that are not saved.
 
 ### Websites
 
@@ -36,6 +37,22 @@ A login holds each of its websites in one field of kind 3, as the [vault format]
 - `Field.website(label, origin, mode)` makes the field. Without a `mode`, it is `SameSite`. It fails with the error of the format if the origin is not canonical, for example if it ends with a `/`.
 - `field.as_website()` lends the origin and the mode of a field that `with_item` shows. It returns `.None` for a field of another kind.
 - To add, change, or remove a website, pass the new content to `update_item`. `add_item` and `update_item` refuse a malformed website with `Rejected`, and then nothing changes.
+
+### Browser extension pairings
+
+An `Account` stores up to 16 pairings with the browser extension. [The specification](../docs/specs/browser-extension.md#pairing) has the steps of a pairing, and the [vault format](../docs/specs/vault-format.md#type-14-pairing) has the bytes.
+
+1. `start_pairing()` makes a new signing key in memory and returns its public key, which the app sends to the extension. A new call, `cancel_pairing()`, and `lock` end the attempt and wipe the key.
+2. `finish_pairing(name, extension_key)` adds the pairing in memory and returns its ID. Call it only after the person has confirmed the code and entered the master password, because it cannot check either. It always ends the attempt, also if it refuses the name or the key.
+3. `save` commits the pairing. Tell the extension that the pairing worked only if `save` succeeded. After `Failed`, or if a second `save` is `Unconfirmed` too, call `remove_pairing`. The next `save` that works then leaves nothing behind.
+
+These functions use the stored pairings:
+
+- `sign_for_pairing(pairing, message)` returns a signature. The signing seed never leaves the `Account`. It signs only a message whose label starts with `seirei-pass/extension/v1/`, so that a pairing key can never sign anything else.
+- `pairings()` lists the pairings in a `Secret`, which the caller wipes. It never holds a seed.
+- `remove_pairing(pairing)` wipes the signing seed at once and needs no master password. The pairing stays in the list as `Removed` until a `save` has worked, because it is still on the disk until then.
+
+Signing and listing never touch the disk, and they work in a read-only account. A read-only account refuses `start_pairing`, `finish_pairing`, and `remove_pairing`.
 
 ### Website index
 
@@ -65,6 +82,8 @@ A `for` loop over `fields` works only inside this package, because a `Field` can
 - **X25519 errors.** An all-zero shared secret is `Error.Auth`, the `E_AUTH` of the format. A wrong length is `Error.Backend`, because a decoder must check it before.
 - **Every flush** is `F_FULLFSYNC` on macOS. The format allows `fsync` for some of them, but `std` does not offer it there. If a filesystem cannot flush a directory, a save fails.
 - **An account with a syncing vault** does not open. An edit here could not write the outbox in the same commit, so it could get lost.
+- **An account with an object that this version does not know** does not open either, and the error is `UnsupportedVersion`. The manifest has [four such fields](../docs/specs/vault-format.md#fields-without-an-object-yet), for the use log and the exposed versions of agents, and for the limits and the websites without save offers of the extension. This package writes them empty.
+- **An account from before the pairings** opens, and it has no pairings. Opening it does not change its manifest. The next `save` writes the new form, and an older build then reports a damaged manifest.
 
 These parts follow a proposal that is still open for Guilherme. Each one is in one place, so that the answer can change it:
 
@@ -90,7 +109,7 @@ F6 is about backups, which do not exist here.
 
 | Property | Test |
 | --- | --- |
-| The bytes match an independent implementation. | [`vector_tests.blood`](vector_tests.blood) runs every case of the 14 vault groups and of `ed25519-verify` in the [test vectors](../docs/specs/test-vectors/README.md). |
+| The bytes match an independent implementation. | [`vector_tests.blood`](vector_tests.blood) runs every case of the 17 vault groups and of `ed25519-verify` in the [test vectors](../docs/specs/test-vectors/README.md). |
 | A power loss leaves the old or the new account. | [`crash_tests.blood`](crash_tests.blood) cuts the power before and after every write, flush, rename, and deletion, also during recovery. |
 | The parent of each new directory is flushed. The simulated disk cannot show this, so the test records the flushes. | [`crash_tests.blood`](crash_tests.blood) |
 | A failed call or a full disk loses no edit. | [`fault_tests.blood`](fault_tests.blood) fails each call of a save. |

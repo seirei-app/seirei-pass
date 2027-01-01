@@ -12,13 +12,16 @@ const directory = new URL("../../docs/specs/test-vectors/", import.meta.url);
 /** The vault format never reaches the server, so vault/vector_tests.blood runs these groups. */
 const vaultGroups = [
 	"account",
+	"account-pairing",
 	"device-key",
+	"extension-pairing",
 	"head",
 	"item",
 	"item-version",
 	"kdf",
 	"keyset",
 	"manifest",
+	"manifest-agent-extension",
 	"padding",
 	"password",
 	"sealed-box",
