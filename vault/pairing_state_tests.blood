@@ -174,6 +174,105 @@ test "one new pairing whose block file cannot be deleted does not stop the other
     }
 }
 
+test "a pairing signs again in a read-only account after an open that could not flush" {
+    provide { PairingDisk } {
+        let id = paired_account(["Chrome", "Brave"])?
+        {
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            let .Some(saved) = a.items[1].saved else { return std.test.fail_msg("the item is not saved") }
+            std.sys.Fs.remove(std.path.join(objects_dir(id), std.enc.hex_32(saved.hash)))?
+        }
+        Notes.set("broken", "yes")
+        let a = open_account(SIM_DIR, id)?
+        defer a.lock()
+        assert a.is_read_only() && (try a.save()) == .Err(.ReadOnly)
+        for p in listed(a) { assert !signs(a, p.0) && p.4 == .SaveUnconfirmed }
+        Notes.set("broken", "")
+        let files = snapshot(SIM_DIR)?
+        assert (try a.save()) == .Err(.ReadOnly)
+        for p in listed(a) { std.test.assert_msg(signs(a, p.0) && p.4 == .Saved, "${p.1} is ${p.4}") }
+        assert snapshot(SIM_DIR)? == files
+    }
+}
+
+test "a block file that cannot be made does not stop a later save" {
+    provide { PairingDisk, OddBlocks } {
+        let id = paired_account(["Chrome", "Brave"])?
+        let item: Id<ItemTag> = Id { raw: [0u8; 16] }
+        let (chrome, late) = (Id<PairingTag> { raw: [0u8; 16] }, Id<PairingTag> { raw: [0u8; 16] })
+        {
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            chrome = pairing_named(a, "Chrome")?
+            Notes.set("nocreate", block_name(chrome))
+            assert (try a.remove_pairing(chrome)) == .Err(.NotRecorded)
+            item = add(mut a, a.vaults()[0].id, "News", "second")?
+            late = a.add_late()?
+            // The new head is visible, but the old one can come back with the pairing.
+            Notes.set("broken", "yes")
+            let result = try a.save()
+            std.test.assert_msg(result == .Err(.Unconfirmed), "$result")
+            assert shown(a, chrome) == "PairingState.RemovalUnconfirmed" && !signs(a, chrome) && !a.has_unsaved_changes()
+            // The durable head without the pairing is a record too.
+            Notes.set("broken", "")
+            a.save()?
+            assert shown(a, chrome) == "not listed" && signs(a, late)
+        }
+        let _ = std.sim.Disk.run(.CutCrash { seed: 1 })?
+        let a = open_account(SIM_DIR, id)?
+        defer a.lock()
+        assert a.with_item(a.vaults()[0].id, item) { v => v.state == .Active }?
+        assert !signs(a, chrome) && signs(a, late) && orphans(a)?.is_empty()
+    }
+}
+
+test "a removed pairing stays in the list until a save works, also after an unconfirmed one" {
+    provide { PairingDisk } {
+        let id = paired_account(["Chrome", "Brave"])?
+        let a = open_account(SIM_DIR, id)?
+        defer a.lock()
+        let chrome = pairing_named(a, "Chrome")?
+        Faults.arm(Plan { at: 1, sticky: true })
+        assert (try a.remove_pairing(chrome)) == .Err(.NotRecorded)
+        Faults.arm(Plan {})
+        Notes.set("broken", "yes")
+        assert (try a.save()) == .Err(.Unconfirmed) && (try a.save()) == .Err(.Unconfirmed)
+        std.test.assert_msg(shown(a, chrome) == "PairingState.Removed", shown(a, chrome))
+        assert !a.has_unsaved_changes() && (try a.remove_pairing(chrome)) is .Ok(_)
+        Notes.set("broken", "")
+        a.save()?
+        assert shown(a, chrome) == "not listed"
+    }
+}
+
+test "a pairing that waits stays unconfirmed through an unconfirmed save" {
+    provide { PairingDisk, OddBlocks } {
+        let id = paired_account(["Chrome"])?
+        let late: Id<PairingTag> = Id { raw: [0u8; 16] }
+        {
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            late = a.add_late()?
+            // The deletion works, and reports an error.
+            Notes.set("liar", block_name(late))
+            assert (try a.save()) == .Err(.Unconfirmed)
+            Notes.set("liar", "")
+            Notes.set("stuck", block_name(late))
+            let _ = add(mut a, a.vaults()[0].id, "News", "second")?
+            Notes.set("broken", "yes")
+            assert (try a.save()) == .Err(.Unconfirmed)
+            assert shown(a, late) == "PairingState.SaveUnconfirmed"
+        }
+        Notes.set("stuck", "")
+        Notes.set("broken", "")
+        let a = open_account(SIM_DIR, id)?
+        defer a.lock()
+        // This time it took effect, so a certain state would have been wrong.
+        assert signs(a, late)
+    }
+}
+
 priv const STAGES: [Stage; 6] = [.Unsaved, .Blocked, .Releasing, .Saved, .Unrecorded, .Removed]
 
 // The random sessions in `pairing_model_tests.blood` compare the same table with the disk.
