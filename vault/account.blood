@@ -811,8 +811,8 @@ priv fn Account.add_pairing(mut a: Account, move seed: std.crypto.Secret<[u8; 32
 /// The pairings that could be read, also the ones that are not saved yet. The caller must wipe the result.
 ///
 /// The state of a pairing is its own result, whatever `save` returned. Tell the extension that a new pairing
-/// works only if it is `Saved`. A removed pairing stays in the list until a save works. An open also lists
-/// a pairing as `Removed` if its first save did not finish before the account was locked.
+/// works only if it is `Saved`. A removed pairing stays in the list until the head without it is durable. An
+/// open also lists a pairing as `Removed` if its first save did not finish before the account was locked.
 pub fn Account.pairings(a: Account) -> std.crypto.Secret<PairingList> { list_pairings(a.pairings) }
 
 priv fn Account.find_pairing(a: Account, pairing: Id<PairingTag>) -> u64 fails { EditError } {
@@ -840,7 +840,7 @@ pub fn Account.sign_for_pairing(a: Account, pairing: Id<PairingTag>, message: [u
 ///
 /// If this succeeds, the pairing never signs again, also if no later save works and the account is locked.
 /// To make sure of that, it writes to the disk right away, except for an `Unsaved` pairing, which the disk
-/// already blocks or does not know. After `NotRecorded`, only this open account knows about the removal.
+/// already blocks or does not know. After `NotRecorded`, the pairing can come back.
 ///
 /// The next save that works deletes the object.
 pub fn Account.remove_pairing(mut a: Account, pairing: Id<PairingTag>) needs { std.sys.Fs } fails { EditError } {
