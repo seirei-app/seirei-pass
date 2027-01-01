@@ -1,0 +1,329 @@
+/// The titles and websites of an open account, in memory only: `browser-extension.md`, "Index of
+/// websites". Loops use indexes, because a type that holds private text has no `clone`.
+namespace seirei.vault
+
+/// The most results of one query.
+pub const MAX_RESULTS: u64 = 20
+
+/// `Account.build_index` has not read every item yet, so an answer could be incomplete.
+@derive(Copy, Eq, Show)
+pub struct IndexNotReady {}
+
+/// An active item that is missing in the index, because the build could not read it.
+@derive(Copy, Eq, Show)
+pub struct UnreadItem { pub vault_id: Id<VaultTag>, pub item_id: Id<ItemTag>, pub error: EditError }
+
+/// A login that belongs to a page.
+pub struct PageMatch {
+    pub vault_id: Id<VaultTag>
+    pub item_id: Id<ItemTag>
+    pub kind: MatchKind
+    pub title: Vec<u8>
+    /// The website of the login that matched.
+    pub saved_origin: Vec<u8>
+    priv guard: NotCloned
+}
+
+/// At most `MAX_RESULTS`, the best first. Each item is there once.
+pub struct PageMatches { pub matches: Vec<PageMatch>, priv guard: NotCloned }
+
+impl std.crypto.Wipe for PageMatches {
+    fn wipe_in_place(mut x: Self) {
+        for i in 0..x.matches.len() {
+            wipe_bytes(mut x.matches[i].title)
+            wipe_bytes(mut x.matches[i].saved_origin)
+        }
+    }
+    fn wipe_blank() -> Self { PageMatches { matches: [], guard: not_cloned() } }
+    fn wipe_transfer(mut src: Self, mut dst: Self) {
+        std.crypto.Wipe.wipe_in_place(mut dst)
+        dst = std.mem.replace(mut src, std.crypto.Wipe.wipe_blank())
+    }
+}
+impl std.crypto.SecretStruct for PageMatches {}
+
+/// An item whose title or host contains a searched text.
+pub struct SearchResult {
+    pub vault_id: Id<VaultTag>
+    pub item_id: Id<ItemTag>
+    pub title: Vec<u8>
+    /// Without duplicates, in the order of the item.
+    pub saved_hosts: Vec<Vec<u8>>
+    priv guard: NotCloned
+}
+
+/// At most `MAX_RESULTS`, the best first.
+pub struct SearchResults { pub results: Vec<SearchResult>, priv guard: NotCloned }
+
+impl std.crypto.Wipe for SearchResults {
+    fn wipe_in_place(mut x: Self) {
+        for i in 0..x.results.len() {
+            wipe_bytes(mut x.results[i].title)
+            for j in 0..x.results[i].saved_hosts.len() { wipe_bytes(mut x.results[i].saved_hosts[j]) }
+        }
+    }
+    fn wipe_blank() -> Self { SearchResults { results: [], guard: not_cloned() } }
+    fn wipe_transfer(mut src: Self, mut dst: Self) {
+        std.crypto.Wipe.wipe_in_place(mut dst)
+        dst = std.mem.replace(mut src, std.crypto.Wipe.wipe_blank())
+    }
+}
+impl std.crypto.SecretStruct for SearchResults {}
+
+priv struct IndexedWebsite { priv mode: WebsiteMode, priv origin: Origin }
+
+/// The private text of one item in the index.
+priv struct IndexedText {
+    priv title: Vec<u8>
+    /// The title as `fold_text` gives it.
+    priv folded_title: Vec<u8>
+    priv websites: Vec<IndexedWebsite>
+    priv guard: NotCloned
+}
+
+impl std.crypto.Wipe for IndexedText {
+    fn wipe_in_place(mut x: Self) {
+        wipe_bytes(mut x.title)
+        wipe_bytes(mut x.folded_title)
+        for i in 0..x.websites.len() { x.websites[i].origin.wipe() }
+    }
+    fn wipe_blank() -> Self { IndexedText { title: [], folded_title: [], websites: [], guard: not_cloned() } }
+    fn wipe_transfer(mut src: Self, mut dst: Self) {
+        std.crypto.Wipe.wipe_in_place(mut dst)
+        dst = std.mem.replace(mut src, std.crypto.Wipe.wipe_blank())
+    }
+}
+impl std.crypto.SecretStruct for IndexedText {}
+
+priv linear struct IndexEntry {
+    priv vault_id: Id<VaultTag>
+    priv item_id: Id<ItemTag>
+    priv text: std.crypto.Secret<IndexedText>
+}
+
+@derive(Copy, Eq)
+priv enum IndexState {
+    /// Edits do not touch the index.
+    NotBuilt,
+    /// `pending` lists the items that were not read yet. None of them has an entry.
+    Building,
+    Ready,
+}
+
+priv linear struct WebsiteIndex {
+    priv state: IndexState
+    priv pending: Vec<(Id<VaultTag>, Id<ItemTag>)>
+    /// The items that the build could not read. They have no entry either.
+    priv unread: Vec<UnreadItem>
+    priv entries: Vec<IndexEntry>
+}
+
+priv fn new_index() -> WebsiteIndex {
+    WebsiteIndex { state: .NotBuilt, pending: [], unread: [], entries: Vec.new_linear() }
+}
+
+priv fn wipe_index(move x: WebsiteIndex) {
+    let WebsiteIndex { entries, .. } = x
+    Vec.drain_with(move entries) { move entry => wipe_entry(move entry) }
+}
+
+priv fn wipe_entry(move entry: IndexEntry) {
+    let IndexEntry { vault_id: _, item_id: _, text } = entry
+    text.wipe()
+}
+
+/// What the index holds of an item, or `.None` if the item does not belong there.
+priv fn index_text(v: ItemVersion, websites_of: fn(ItemContent) -> Vec<Website>) -> Option<std.crypto.Secret<IndexedText>> {
+    if !is_indexed(v.content.item_type, v.state) { return .None }
+    .Some(std.crypto.Secret.init_with<IndexedText>(std.crypto.Wipe.wipe_blank()) { mut t: IndexedText =>
+        t.title = std.slice.to_vec(v.content.title)
+        t.folded_title = fold_text(v.content.title)
+        let websites = websites_of(v.content)
+        t.websites = Vec.with_capacity(websites.len())
+        for i in 0..websites.len() {
+            // The format does not allow another text, and a page could not match it.
+            if Origin.parse(websites[i].origin) is .Some(origin) {
+                t.websites.push(IndexedWebsite { mode: websites[i].mode, origin: move origin })
+            }
+            wipe_bytes(mut websites[i].origin)
+        }
+    })
+}
+
+/// Vault settings and device names are not logins. An item of an unknown type still has a title.
+priv fn is_indexed(item_type: u16, state: ItemState) -> bool {
+    state == .Active && item_type != ITEM_TYPE_VAULT_SETTINGS && item_type != ITEM_TYPE_DEVICE_NAME
+}
+
+/// Replaces what the index holds of an item, and wipes the old entry. `.None` removes the item.
+priv fn replace_entry(
+    mut x: WebsiteIndex,
+    vault: Id<VaultTag>,
+    item: Id<ItemTag>,
+    move text: Option<std.crypto.Secret<IndexedText>>,
+) {
+    x.pending.retain { p => p.0 != vault || p.1 != item }
+    x.unread.retain { u => u.vault_id != vault || u.item_id != item }
+    for i in 0..x.entries.len() {
+        if x.entries[i].item_id != item || x.entries[i].vault_id != vault { continue }
+        match move (try x.entries.swap_remove(i)) { .Ok(old) => wipe_entry(move old), .Err(_) => {} }
+        break
+    }
+    add_entry(mut x, vault, item, move text)
+}
+
+/// `item` must have no entry yet.
+priv fn add_entry(mut x: WebsiteIndex, vault: Id<VaultTag>, item: Id<ItemTag>, move text: Option<std.crypto.Secret<IndexedText>>) {
+    match move text {
+        .Some(t) => x.entries.push_linear(IndexEntry { vault_id: vault, item_id: item, text: move t }),
+        .None => {},
+    }
+}
+
+/// Text in the form that search compares: simple case folding between canonical decomposition and
+/// composition. A letter and its accent are one character then, so the letter alone does not find it.
+/// `text` must be UTF-8. The caller must wipe the result.
+priv fn fold_text(text: [u8]) -> Vec<u8> {
+    // No canonical decomposition is longer than 4 characters, so `chars` never grows.
+    let chars: Vec<u32> = Vec.with_capacity(4 * text.len())
+    defer std.mem.volatile_zero_slice(mut chars)
+    let at: u64 = 0
+    while at < text.len() { push_decomposed(mut chars, next_char(text, mut at)) }
+    // Before the folding, because U+0345 is a mark that folds to a letter.
+    order_marks(mut chars)
+    for i in 0..chars.len() {
+        let folded: u32 = std.text.fold_char(std.text.Char(chars[i]))
+        chars[i] = folded
+    }
+    let count = compose_in_place(mut chars)
+    let len: u64 = 0
+    for i in 0..count { len += utf8_len(chars[i]) }
+    let out: Vec<u8> = Vec.with_capacity(len)
+    for i in 0..count { push_utf8(mut out, chars[i]) }
+    out
+}
+
+/// An entry that is a result, by its number.
+@derive(Copy)
+priv struct Candidate<R> { priv rank: R, priv entry: u64 }
+
+/// Puts `found` into `best`, which is in the order of results and keeps at most `MAX_RESULTS`. It
+/// copies no text.
+priv fn keep_best<R: std.Copy + std.Ord>(x: WebsiteIndex, mut best: Vec<Candidate<R>>, found: Candidate<R>) {
+    if best.len() == MAX_RESULTS && !is_before(x, found, best[MAX_RESULTS - 1]) { return }
+    let lo: u64 = 0
+    let hi = best.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if is_before(x, best[mid], found) { lo = mid + 1 } else { hi = mid }
+    }
+    // `lo` is never past the end, so the insertion always succeeds.
+    best.insert(lo, found) catch { NotFound { .. } => return }
+    best.truncate(MAX_RESULTS)
+}
+
+/// The order of results: rank, folded title, vault ID, item ID.
+priv fn is_before<R: std.Copy + std.Ord>(x: WebsiteIndex, a: Candidate<R>, b: Candidate<R>) -> bool {
+    let by_rank = a.rank.cmp(b.rank)
+    if by_rank != .Equal { return by_rank == .Less }
+    let by_title = x.entries[a.entry].text.with_secret { t => compare_title(t, x.entries[b.entry]) }
+    if by_title != .Equal { return by_title == .Less }
+    let by_vault = x.entries[a.entry].vault_id.cmp(x.entries[b.entry].vault_id)
+    if by_vault != .Equal { return by_vault == .Less }
+    x.entries[a.entry].item_id.cmp(x.entries[b.entry].item_id) == .Less
+}
+
+priv fn compare_title(a: IndexedText, b: IndexEntry) -> Ordering {
+    b.text.with_secret { t => std.bytes.cmp(a.folded_title, t.folded_title) }
+}
+
+/// The website of an item that matches `page` best, and how. The first one wins a tie.
+priv fn best_website(t: IndexedText, page: Origin, shortcut: bool) -> Option<(MatchKind, u64)> {
+    let best: Option<(MatchKind, u64)> = .None
+    for i in 0..t.websites.len() {
+        let .Some(kind) = match_website(t.websites[i].origin, t.websites[i].mode, page) else { continue }
+        if kind == .ShortcutOnly && !shortcut { continue }
+        if best is .Some((other, _)) && !(kind < other) { continue }
+        best = .Some((kind, i))
+    }
+    best
+}
+
+priv fn matches_of(x: WebsiteIndex, page: Origin, shortcut: bool) -> std.crypto.Secret<PageMatches> {
+    let best: Vec<Candidate<MatchKind>> = []
+    for entry in 0..x.entries.len() {
+        let found = x.entries[entry].text.with_secret { t => best_website(t, page, shortcut) }
+        if found is .Some((rank, _)) { keep_best(x, mut best, Candidate { rank, entry }) }
+    }
+    std.crypto.Secret.init_with<PageMatches>(std.crypto.Wipe.wipe_blank()) { mut out: PageMatches =>
+        out.matches = Vec.with_capacity(best.len())
+        for c in best {
+            if page_match(x.entries[c.entry], page, shortcut) is .Some(found) { out.matches.push(move found) }
+        }
+    }
+}
+
+priv fn page_match(e: IndexEntry, page: Origin, shortcut: bool) -> Option<PageMatch> {
+    e.text.with_secret { t =>
+        match best_website(t, page, shortcut) {
+            .Some((kind, i)) => .Some(PageMatch {
+                vault_id: e.vault_id, item_id: e.item_id, kind, title: std.slice.to_vec(t.title),
+                saved_origin: std.slice.to_vec(t.websites[i].origin.text), guard: not_cloned(),
+            }),
+            .None => .None,
+        }
+    }
+}
+
+/// Where a searched text is. Results are in this order.
+@derive(Copy, Eq, Ord)
+priv enum SearchRank { TitleStart, TitlePart, HostOnly }
+
+/// `needle` is a result of `fold_text`.
+priv fn search_rank(t: IndexedText, needle: [u8]) -> Option<SearchRank> {
+    let at = std.bytes.find(t.folded_title, 0, t.folded_title.len(), needle)
+    if at == 0 && !t.folded_title.is_empty() { return .Some(.TitleStart) }
+    if at < t.folded_title.len() { return .Some(.TitlePart) }
+    for i in 0..t.websites.len() {
+        let host = t.websites[i].origin.host()
+        if std.bytes.find(host, 0, host.len(), needle) < host.len() { return .Some(.HostOnly) }
+    }
+    .None
+}
+
+/// The folded text to look for, or `.None` if nothing can match `text`. The caller must wipe it.
+priv fn search_needle(text: [u8]) -> Option<Vec<u8>> {
+    let trimmed = std.bytes.trim_ascii(text)
+    if trimmed.is_empty() || trimmed.len() > MAX_TITLE_LEN || !trimmed.is_valid_utf8() { return .None }
+    .Some(fold_text(trimmed))
+}
+
+priv fn results_of(x: WebsiteIndex, needle: [u8]) -> std.crypto.Secret<SearchResults> {
+    let best: Vec<Candidate<SearchRank>> = []
+    for entry in 0..x.entries.len() {
+        let found = x.entries[entry].text.with_secret { t => search_rank(t, needle) }
+        if found is .Some(rank) { keep_best(x, mut best, Candidate { rank, entry }) }
+    }
+    std.crypto.Secret.init_with<SearchResults>(std.crypto.Wipe.wipe_blank()) { mut out: SearchResults =>
+        out.results = Vec.with_capacity(best.len())
+        for c in best { out.results.push(search_result(x.entries[c.entry])) }
+    }
+}
+
+priv fn search_result(e: IndexEntry) -> SearchResult {
+    e.text.with_secret { t =>
+        SearchResult {
+            vault_id: e.vault_id, item_id: e.item_id, title: std.slice.to_vec(t.title), saved_hosts: saved_hosts(t),
+            guard: not_cloned(),
+        }
+    }
+}
+
+priv fn saved_hosts(t: IndexedText) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = Vec.with_capacity(t.websites.len())
+    for i in 0..t.websites.len() {
+        let host = t.websites[i].origin.host()
+        if !std.slice.any(out, { known => known == host }) { out.push(std.slice.to_vec(host)) }
+    }
+    out
+}

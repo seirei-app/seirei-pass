@@ -16,6 +16,7 @@ The doc comments state every rule and error. [`smoke/main.blood`](smoke/main.blo
 | `Password`, `SecretKey` | The two secrets. The caller wipes them. | [`password.blood`](password.blood), [`secret_key.blood`](secret_key.blood) |
 | `ItemContent`, `ItemVersion` | What an item holds | [`item_version.blood`](item_version.blood) |
 | `Crypto` | The one interface to all cryptography, which includes signatures and X25519 agreement. `Native` implements it. | [`crypto.blood`](crypto.blood) |
+| `PageMatch`, `SearchResult` | What the [website index](#website-index) returns | [`website_index.blood`](website_index.blood) |
 | `SecretKeyStore` | Where the device keeps the Secret Key. `SecretKeyStore.File` implements it. | [`secret_key_store.blood`](secret_key_store.blood) |
 
 An `Account` works like this:
@@ -25,7 +26,21 @@ An `Account` works like this:
 - `add_item`, `update_item`, `delete_item`, and `add_vault` change memory only. `save` writes all changes in one commit.
 - `with_item` lends one item to a closure. A saved item stays encrypted on the disk, and its plaintext exists only during that call. Do not copy secrets out of the closure.
 - If an object is missing or damaged, the account opens read-only, and `damage` lists the objects.
-- `lock` wipes every key and every decrypted item, and then releases the lock. It drops edits that are not saved.
+- `lock` wipes every key, every decrypted item, and the website index, and then releases the lock. It drops edits that are not saved.
+
+### Website index
+
+`Account` can hold an index of the titles and websites of all active items, so that the browser extension gets an answer without opening every item. [The specification](../docs/specs/browser-extension.md#index-of-websites) has the rules.
+
+- After an unlock, call `build_index(max_items)` until it returns 0. Each call reads at most `max_items` more items, so an app can run it on a worker thread and release its own lock on the account between two calls. An app that never calls it has no index and pays nothing for it.
+- `match_page(origin, shortcut)` returns at most 20 logins for a page. `search_items(text)` returns at most 20 items whose title or saved host contains the text. Neither can open an item, because neither has access to the disk or to cryptography. To show usernames, open the returned items with `with_item`.
+- Before the build is complete, both fail with `IndexNotReady`. They never return a part of the results. A page or a text that can never match gives an empty result at any time.
+- The index leaves out an item that the build could not read, and `unread_items` lists it. Call `build_index` again to try once more.
+- `add_item`, `update_item`, and `delete_item` update the index at once, also during the build. `save` does not change it, whatever its result is.
+- The results are in a `Secret`. The caller wipes them.
+- **No stored item has a website yet.** The format has no field for one (XV-1), so `match_page` finds nothing in a real account, and a search finds only titles. [`stored_websites`](website.blood) is the one function that will read the new field.
+
+The [Public Suffix List](https://publicsuffix.org/) in [`public_suffix_list/`](public_suffix_list/public_suffix_list.dat) says which hosts belong to one site. It is a fixed copy, and nothing downloads it at runtime. That file and [`public_suffix_rules.blood`](public_suffix_rules.blood), which [`scripts/public-suffix-rules`](../scripts/public-suffix-rules) makes from it, are under the [Mozilla Public License 2.0](https://mozilla.org/MPL/2.0/), not under the license of this repository. To update the list, replace the file, run the script, and commit both.
 
 Two results of a save need care:
 
@@ -73,6 +88,9 @@ F6 is about backups, which do not exist here.
 | Damage never passes unnoticed. | [`account_tests.blood`](account_tests.blood) flips one bit in every byte of every file, cuts each file at every length, and extends it. |
 | Decoders accept only what an encoder writes. | [`property_tests.blood`](property_tests.blood) uses generated, damaged, and random bytes. |
 | Wrong secrets, links, modes, and edits follow the rules. | [`account_tests.blood`](account_tests.blood), [`rules_tests.blood`](rules_tests.blood) |
+| Websites match as the rules say, and two sites never match. (BX-01) | [`match_reference_tests.blood`](match_reference_tests.blood) compares 100,000 generated origins and matches with a [second implementation](../scripts/website-match-cases), which uses the URL parser of Node. [`website_tests.blood`](website_tests.blood) has the cases of the specification. |
+| The index answers within the limit of EB-23. | [`index_measurement_tests.blood`](index_measurement_tests.blood) prints the times of a small account. [R-015](../docs/empirical-research.md#r-015-does-the-website-index-answer-within-5-ms) has the numbers for 5,000 logins. |
+| The index gives the same results as a pass through all items, after every edit and every result of a save. (BX-24) | [`website_index_tests.blood`](website_index_tests.blood) runs random sequences of edits. |
 | AES-256-GCM, Ed25519, X25519, and Argon2id are correct. | [`wycheproof_tests.blood`](wycheproof_tests.blood), the vectors of RFC 8032 and RFC 7748 in [`crypto_tests.blood`](crypto_tests.blood), and the RFC 9106 vector in [`argon2_rfc/`](argon2_rfc/rfc9106_tests.blood) |
 | `Native` makes its own Ed25519 checks. | [`crypto_tests.blood`](crypto_tests.blood) puts a provider behind it that accepts every signature. |
 

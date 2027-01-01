@@ -3,7 +3,7 @@
 Package {
     name: "seirei.vault"
     caps: [.Clock, .Fs, .Random]
-    test_caps: [.Clock, .Env, .Fs, .Random, .Stdio]
+    test_caps: [.Clock, .Env, .Fs, .Random, .Scheduler, .Stdio]
     deps: [
         Dep { name: "crypto", source: .Blood },
         Dep { name: "crypto.awslc", source: .Blood, allow_ffi: true, caps: [.Random] },

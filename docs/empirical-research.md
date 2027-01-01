@@ -40,6 +40,7 @@ An entry has one of these statuses: `Open`, `Decided`, `Inconclusive`, or `Super
 | [R-012](#r-012-what-do-the-answers-to-ex-1-to-ex-19-need-from-browsers-and-operating-systems) | 2026-12-31 | What do the answers to EX-1 to EX-19 need from browsers and operating systems? | Decided | Host folders for each browser, copies that the app marks, and a search in memory. Arc no longer exists. Guilherme answered EX-20 to EX-29, see R-013. |
 | [R-013](#r-013-can-one-submit-listener-notice-a-login) | 2026-12-31 | Can one submit listener notice a login? | Decided | Yes, for a form that the person sends. It misses pages without a form, and a stopped worker can lose the report. |
 | [R-014](#r-014-does-blood-0029-change-what-the-vault-core-relies-on) | 2026-12-31 | Does BLOOD 0.0.29 change what the vault core relies on? | Decided | No change for the vault format. The seven limits of R-010 remain. `crypto.awslc` now checks Ed25519 keys. |
+| [R-015](#r-015-does-the-website-index-answer-within-5-ms) | 2027-01-01 | Does the website index answer within 5 ms? | Decided | Yes, with at most 0.3 ms at p95 on a Linux computer. EB-23 is still not measured on its reference computer. |
 
 ## Entries
 
@@ -899,6 +900,60 @@ Use BLOOD 0.0.29. The vault format does not change. The app still runs its own [
 #### Revisit when
 
 The project moves to another BLOOD release.
+
+### R-015: Does the website index answer within 5 ms?
+
+- Status: Decided
+- Date: 2027-01-01
+- Author: Claude Opus 5.6, for Guilherme
+- Related: [issue #51](https://github.com/seirei-app/seirei-pass/issues/51), [index of websites](specs/browser-extension.md#index-of-websites), [EB-23](specs/browser-extension.md#performance-budgets), [R-011](#r-011-what-makes-a-password-manager-extension-slow-and-which-limits-can-ours-keep), [R-012](#r-012-what-do-the-answers-to-ex-1-to-ex-19-need-from-browsers-and-operating-systems)
+
+#### Question
+
+Can an index that is a plain list of wiped entries, and that each query reads from the start to the end, keep the 5 ms of EB-23 with 5,000 logins? A lookup table by site would be faster, but it would hold more copies of private text.
+
+#### Deciding result
+
+If p95 is at most 5 ms for each kind of query, keep the list. If one kind is slower, look for a faster structure that is wiped in the same way, or report the number.
+
+#### Method
+
+- [`index_measurement_tests.blood`](../vault/index_measurement_tests.blood) makes an account with 8 vaults and 5,000 generated logins on the real disk, saves it, and locks it. It then opens the account and builds the index 5 times. Each login has a title and two websites. One website has a site of its own, and all logins share the site of the other one.
+- The format cannot store a website yet, so the test reads each one from a labelled text field of the item. The rest is the code of the app.
+- Each kind of query ran 1,000 times after each build. The pages were all different. The time includes the wipe of the result. The test checks the number of results of every query.
+- The command was `SEIREI_INDEX_LOGINS=5000 blood test --release vault -k "the index answers" --show-output`, with BLOOD 0.0.29.
+- The computer was `arch-vm`: Arch Linux, x86_64, a virtual machine with 8 threads of an AMD EPYC 9354P. Its load average was 1.1 at the start. An earlier series with a load average of 4.3 gave at most 0.28 ms at p95, and its slowest query took 3.2 ms.
+
+#### Evidence
+
+Measured. Each cell has the lowest and the highest value of the 5 rounds.
+
+| Query | p50 | p95 | Slowest of all |
+| --- | --- | --- | --- |
+| `match`, one login | 0.10 to 0.14 ms | 0.13 to 0.15 ms | 0.7 ms |
+| `match`, no login | 0.11 to 0.14 ms | 0.13 to 0.17 ms | 0.3 ms |
+| `match`, all logins | 0.17 to 0.23 ms | 0.22 to 0.25 ms | 0.3 ms |
+| `search`, no item | 0.17 to 0.20 ms | 0.22 to 0.26 ms | 0.4 ms |
+| `search`, one item | 0.15 to 0.18 ms | 0.22 to 0.25 ms | 2.0 ms |
+| `search`, all items | 0.09 to 0.10 ms | 0.15 to 0.16 ms | 0.8 ms |
+
+- **Measured: the build.** All 5,000 items took 124 to 147 ms, in steps of 64 items. A step took 1.5 to 2.0 ms at p50 and 2.3 to 2.6 ms at p95. The slowest one took 2.9 ms. The app can use the account between two steps.
+- **Inferred: the limit is the walk through all entries.** A query that finds nothing costs about as much as one that finds one login, and it copies no text.
+
+#### Limits
+
+- **This is not the measurement of EB-23.** Its reference computer is Guilherme's MacBook, and it also needs the field for websites (XV-1).
+- It does not include opening the matching items for their usernames, the encryption, or the browser.
+- Real titles can be longer. Nobody measured titles of 1,024 bytes, or many websites for each login.
+- The build finds each item with a walk through the list of items, as `with_item` always did. Its time therefore grows faster than the number of items. Nobody measured it near the limit of 100,000 items.
+
+#### Decision
+
+Keep the plain list. Each entry is in its own `Secret`, and no second table holds a copy of a host or a site. The only changed copy is the folded title. We rejected a table by site, because the list needs a small part of the limit.
+
+#### Revisit when
+
+XV-1 exists, EB-23 is measured on the reference computer, or accounts have many more than 5,000 logins.
 
 ## Template
 
