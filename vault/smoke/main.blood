@@ -183,23 +183,6 @@ priv fn websites_work(accounts: str, id: seirei.vault.Id<seirei.vault.AccountTag
     all_right
 }
 
-/// Opens the account, and first repairs the one byte of the head that an older version of this program
-/// left changed.
-priv fn open_earlier(accounts: str, id: seirei.vault.Id<seirei.vault.AccountTag>, password: seirei.vault.Password) -> seirei.vault.Account
-    needs { seirei.vault.Crypto, seirei.vault.SecretKeyStore, std.sys.Fs, std.sys.Stdio }
-    fails { seirei.vault.OpenError, std.sys.IoError } {
-    match move (try seirei.vault.Account.open(accounts, id, password, .None)) {
-        .Ok(a) => return a,
-        .Err(e) => { if !(e is .Damaged { part: .Head, error: .Checksum }) { fail e.clone() } },
-    }
-    let head = std.path.join(std.path.join(accounts, id.hex()), "head")
-    let bytes = std.sys.Fs.read(head)?
-    change_middle_byte(mut bytes)
-    std.sys.Fs.write(head, bytes)?
-    std.sys.Stdio.eprintln("The earlier run left its changed byte in the head. It is put back.")
-    seirei.vault.Account.open(accounts, id, password, .None)?
-}
-
 /// Called twice, it gives the same bytes again.
 priv fn change_middle_byte(mut bytes: Vec<u8>) {
     let middle = bytes.len() / 2
@@ -238,7 +221,7 @@ priv fn earlier_account_works(accounts: str) -> bool
     let content = login("test only later login", [("https://later.example.com", .SameSite)])?
     defer content.wipe()
 
-    let earlier = open_earlier(accounts, id, password)?
+    let earlier = seirei.vault.Account.open(accounts, id, password, .None)?
     let has_item = has_first_item(earlier) catch { e => { earlier.lock(); fail e } }
     if !has_item || !earlier.damage().is_empty() {
         earlier.lock()

@@ -78,7 +78,7 @@ F6 is about backups, which do not exist here.
 
 ## Limits
 
-- Wiping a secret does not prove that no copy remains. The format lists the [limits of BLOOD](../docs/specs/vault-format.md#secrets-in-memory). No test looks at memory after a lock.
+- Wiping a secret does not prove that no copy remains. The format lists the [limits of BLOOD](../docs/specs/vault-format.md#secrets-in-memory). On Linux, a test searches the memory of its own process after a lock, and finds no planted title or website. It is a debug build, and it cannot see registers. On macOS it checks nothing and says so.
 - `open` does not check or repair the modes of existing files and directories.
 - `std` replaces `F_FULLFSYNC` with `fsync` on a filesystem that lacks it, and does not report this.
 - The checks for symbolic links look at each directory before its use. They do not stop a process of the same user that swaps a directory at the right moment. The [threat model](../docs/threat-model.md#malware-with-the-users-privileges) excludes such a process.
@@ -98,6 +98,8 @@ F6 is about backups, which do not exist here.
 | Decoders accept only what an encoder writes. | [`property_tests.blood`](property_tests.blood) uses generated, damaged, and random bytes. |
 | Wrong secrets, links, modes, and edits follow the rules. | [`account_tests.blood`](account_tests.blood), [`rules_tests.blood`](rules_tests.blood) |
 | Websites match as the rules say, and two sites never match. (BX-01) | [`match_reference_tests.blood`](match_reference_tests.blood) compares 100,000 generated origins and matches with a [second implementation](../scripts/website-match-cases), which uses the URL parser of Node. [`website_tests.blood`](website_tests.blood) has the cases of the specification. |
+| A website field holds exactly one canonical origin and one mode, and every other value has the error of the format. | [`website_field_tests.blood`](website_field_tests.blood) checks each rule byte by byte, and [`property_tests.blood`](property_tests.blood) uses generated, damaged, and random values. |
+| After a lock, no title and no website is in memory. (BX-24) | [`website_index_tests.blood`](website_index_tests.blood) searches the memory of the process for planted text, before and after `Account.lock`. |
 | The index answers within the limit of EB-23. | [`index_measurement_tests.blood`](index_measurement_tests.blood) prints the times of a small account. [R-015](../docs/empirical-research.md#r-015-does-the-website-index-answer-within-5-ms) has the numbers for 5,000 logins. |
 | The index gives the same results as a pass through all items, after every edit and every result of a save. (BX-24) | [`website_index_tests.blood`](website_index_tests.blood) runs random sequences of edits. |
 | AES-256-GCM, Ed25519, X25519, and Argon2id are correct. | [`wycheproof_tests.blood`](wycheproof_tests.blood), the vectors of RFC 8032 and RFC 7748 in [`crypto_tests.blood`](crypto_tests.blood), and the RFC 9106 vector in [`argon2_rfc/`](argon2_rfc/rfc9106_tests.blood) |
