@@ -14,9 +14,10 @@ fail() {
 
 # Extension code without a measurement must never pass.
 # This finds the usual ways to write an extension, with or without a framework. It cannot find all.
+# The name of a test vector can have the word, because the vault stores the pairings of the extension.
 words='manifest_?version|content_?scripts?\b|defineContentScript|defineManifest|connectNative|web_accessible_resources|chrome\.(runtime|scripting|action)|browser\.(runtime|scripting|action)'
 code=$({
-  git ls-files | grep -iE '(^|/)[^/]*extension[^/]*(/|$)' || true
+  git ls-files | grep -iE '(^|/)[^/]*extension[^/]*(/|$)' | grep -vxE 'docs/specs/test-vectors/[a-z0-9-]+\.json' || true
   git grep -lIiE "$words" -- . ':(exclude,glob)docs/**/*.md' || true
 } | sort -u | grep -vxE 'docs/specs/browser-extension\.md|scripts/checks/extension-budget' || true)
 [ -z "$code" ] || fail "Extension code is tracked, but nothing measures it. Replace the placeholder scripts/checks/extension-budget with the check that $spec specifies:

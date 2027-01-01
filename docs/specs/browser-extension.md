@@ -844,7 +844,7 @@ The exact limits take seconds. The page loads take about 13 rounds x 5 pages x 3
 
 ### Until the extension exists
 
-`scripts/checks/extension-budget` is a placeholder today. It prints `NOT MEASURED` and the list of the limits, and checks only that this table has every row. It fails as soon as the repository contains a folder with `extension` in its name, or a file that uses a typical word of extension code, such as `manifest_version` or `chrome.runtime`. Only Markdown files in `docs/` may contain them. This finds the usual ways to write an extension and not every possible one. The first pull request with extension code must bring the real check with it.
+`scripts/checks/extension-budget` is a placeholder today. It prints `NOT MEASURED` and the list of the limits, and checks only that this table has every row. It fails as soon as the repository contains a folder with `extension` in its name, or a file that uses a typical word of extension code, such as `manifest_version` or `chrome.runtime`. Only Markdown files in `docs/` may contain them. The name of a JSON file in `docs/specs/test-vectors/` may contain `extension`, because such a file holds data and no code. This finds the usual ways to write an extension and not every possible one. The first pull request with extension code must bring the real check with it.
 
 ## Threats and mitigations
 
