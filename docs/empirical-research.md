@@ -43,7 +43,7 @@ An entry has one of these statuses: `Open`, `Decided`, `Inconclusive`, or `Super
 | [R-015](#r-015-does-the-website-index-answer-within-5-ms) | 2027-01-01 | Does the website index answer within 5 ms? | Decided | Yes, with at most 0.3 ms at p95 on a Linux computer. EB-23 is still not measured on its reference computer. |
 | [R-016](#r-016-do-stored-websites-keep-the-index-within-5-ms) | 2027-01-01 | Do stored websites keep the index within 5 ms? | Decided | Yes, with at most 0.3 ms at p95 on the same Linux computer. Nothing changes. |
 | [R-017](#r-017-does-blood-0030-change-the-cryptography-the-vault-format-or-the-wiping) | 2027-01-01 | Does BLOOD 0.0.30 change the cryptography, the vault format, or the wiping? | Decided | No. Both versions build the same release program, byte for byte. The app keeps its own Ed25519 checks. |
-| [R-018](#r-018-can-a-pairing-that-was-reported-as-failed-or-removed-sign-again) | 2027-01-01 | Can a pairing that was reported as failed or removed sign again? | Decided | Not on the simulated disk, since a block file is on the disk first. One failure has no answer, and the app reports it as unknown. |
+| [R-018](#r-018-can-a-pairing-that-was-reported-as-failed-or-removed-sign-again) | 2027-01-01 | Can a pairing that was reported as failed or removed sign again? | Decided | Not on the simulated disk, since a block file is on the disk first. Some failures have no answer, and the app reports them as unknown. |
 
 ## Entries
 
@@ -1083,7 +1083,8 @@ We ran the vault core on the simulated disk of BLOOD, `std.sim.SimFs`, on `arch-
 - **Measured: yes, without a record.** At commit `969a7ac`, a pairing signed again after two saves that ended as `Unconfirmed`, and after one that ended as `Lost`. An independent review found this.
 - **Measured: also with a record that nobody flushed.** At commit `bbf607e`, an open found a block file that was not on stable storage yet, and the app relied on it. After 8 of 16 simulated power losses, the pairing signed again. The random sessions found the same failure. A second review found it first.
 - **Measured: not since commit `81b882d`.** Every test passes there, with 3,200 random sessions in the tests and 12,000 others in a private run.
-- **Inferred: one case has no answer.** The state of the disk is the same if the last step worked and if it worked but reported an error. If the disk then refuses everything, no program can record which one it was.
+- **Measured: three other parts of the code disagreed about the same pairing.** At commit `4da7ff3`, a blocked pairing still signed in the session that added it, a removal that the disk refused was listed as removed, and one block file that stayed stopped the cleanup and later edits. A third review found this. One table now decides all of it, and the random sessions compare the list with the next open.
+- **Inferred: some results stay unknown.** The state of the disk is the same if the last step worked and if it worked but reported an error. If the disk then refuses everything, no program can record which one it was. The same is true if the deletion of a block file works and its flush fails.
 
 #### Limits
 
@@ -1093,7 +1094,7 @@ We ran the vault core on the simulated disk of BLOOD, `std.sim.SimFs`, on `arch-
 
 #### Decision
 
-Each new pairing starts blocked on the disk, and a removal blocks the pairing before the app reports it. We rejected two alternatives. A second commit that activates a pairing has the same problem in its own last step. A secret that only the extension holds would solve it for a new pairing, but not for a removal, and it would change the pairing protocol.
+Each new pairing starts blocked on the disk, and a removal blocks the pairing before the app reports it. Only a pairing whose save has finished signs, and a result that the disk did not confirm has a state of its own. We rejected two alternatives. A second commit that activates a pairing has the same problem in its own last step. A secret that only the extension holds would solve it for a new pairing, but not for a removal, and it would change the pairing protocol.
 
 #### Revisit when
 

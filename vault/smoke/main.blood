@@ -268,13 +268,17 @@ priv fn pairings_work(accounts: str, id: seirei.vault.Id<seirei.vault.AccountTag
         seirei.vault.EditError, seirei.vault.Error, seirei.vault.OpenError, seirei.vault.SaveError, std.os.Errno, std.sys.IoError,
     } {
     let made: Vec<Paired> = []
+    let right = true
     {
         let a = seirei.vault.Account.open(accounts, id, password, .None)?
         defer a.lock()
         for name in ["test only Chrome", "test only Brave"] { made.push(pair(mut a, name)?) }
+        right = check(!signs(a, made[0]) && !signs(a, made[1]), "Two new pairings do not sign before the save.") && right
         a.save()?
+        right = check(signs(a, made[0]) && signs(a, made[1]), "They sign after it.") && right
     }
     let (chrome, brave) = (made[0], made[1])
+    right = refused_removal_is_unconfirmed(accounts, id, password, chrome)? && right
     {
         let a = seirei.vault.Account.open(accounts, id, password, .None)?
         defer a.lock()
@@ -339,7 +343,38 @@ priv fn pairings_work(accounts: str, id: seirei.vault.Id<seirei.vault.AccountTag
     if !check(gone, "The removed pairing is gone and cannot sign.") { return false }
     let deleted = !std.sys.Fs.exists(first)? && pairing_file(accounts, id, chrome.id)? is .None
     if !check(deleted, "Its object file does not exist any more.") { return false }
-    check(signs(a, brave), "The other pairing still signs.")
+    check(signs(a, brave), "The other pairing still signs.") && right
+}
+
+/// Puts a symbolic link in the place of the block file, so that the system refuses to make the file. Returns
+/// whether the list then says that the removal is not confirmed.
+priv fn refused_removal_is_unconfirmed(accounts: str, id: seirei.vault.Id<seirei.vault.AccountTag>, password: seirei.vault.Password, p: Paired)
+    -> bool needs { seirei.vault.Crypto, seirei.vault.SecretKeyStore, std.sys.Fs, std.sys.Stdio }
+    fails { seirei.vault.OpenError, std.sys.IoError } {
+    let block = std.path.join(std.path.join(std.path.join(accounts, id.hex()), "objects"), "blocked-${p.id.hex()}")
+    let right = true
+    {
+        let a = seirei.vault.Account.open(accounts, id, password, .None)?
+        defer a.lock()
+        std.sys.Fs.symlink("nowhere", block)?
+        std.sys.Stdio.eprintln("The system refuses to record the removal of the first pairing:")
+        let refused = (try a.remove_pairing(p.id)) is .Err(_) && !signs(a, p)
+        let list = a.pairings()
+        defer list.wipe()
+        let shown = list.with_secret { l =>
+            for i in 0..l.pairings.len() {
+                let .Some(x) = l.pairings.get_view(i) else { break }
+                if x.id == p.id { return "${x.state}" }
+            }
+            "not listed"
+        }
+        std.sys.Stdio.eprintln("  ${p.id}, $shown")
+        right = check(refused && shown == "PairingState.RemovalUnconfirmed", "It does not sign, and the list does not say that it is removed.")
+    }
+    std.sys.Fs.remove(block)?
+    let a = seirei.vault.Account.open(accounts, id, password, .None)?
+    defer a.lock()
+    check(signs(a, p), "Without the link and after another open, it signs again, so the removal was not certain.") && right
 }
 
 /// Whether the account has the item that the first usage saved, with its value.

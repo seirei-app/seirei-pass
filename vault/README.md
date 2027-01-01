@@ -44,14 +44,17 @@ An `Account` stores up to 16 pairings with the browser extension. [The specifica
 
 1. `start_pairing()` makes a new signing key in memory and returns its public key, which the app sends to the extension. A new call, `cancel_pairing()`, and `lock` end the attempt and wipe the key.
 2. `finish_pairing(name, extension_key)` adds the pairing in memory and returns its ID. Call it only after the person has confirmed the code and entered the master password, because it cannot check either. It always ends the attempt, also if it refuses the name or the key.
-3. `save` commits the pairing. Tell the extension that the pairing worked only if `save` succeeded. After any other error, or if a second `save` is `Unconfirmed` too, call `remove_pairing`, and report a failure only if that succeeds. The pairing then never signs again, also if the account is locked before the disk works. The next `save` that works leaves nothing behind.
+3. `save` commits the pairing. Then look at its state in `pairings()`, because one `save` can finish some pairings and not others:
+   - `Saved`: tell the extension that the pairing works. It signs from now on, and not before.
+   - Anything else: call `save` once more after `Unconfirmed`. If the pairing is still not `Saved`, call `remove_pairing`, and report a failure only if that succeeds. The pairing then never signs again, also if the account is locked before the disk works. The next `save` that works leaves nothing behind.
+   - If `remove_pairing` fails too, the result is unknown. Say so.
 
 These functions use the stored pairings:
 
-- `sign_for_pairing(pairing, message)` returns a signature. The signing seed never leaves the `Account`. It signs only a [labelled value](../docs/specs/vault-format.md#labelled-values) whose label starts with `seirei-pass/extension/v1/` and has more after it, so that a pairing key can never sign anything else.
-- `pairings()` lists the pairings in a `Secret`, which the caller wipes. It never holds a seed.
-- `remove_pairing(pairing)` wipes the signing seed at once and needs no master password. It also [blocks](../docs/specs/vault-format.md#blocked-pairings) the pairing on the disk right away. If it succeeds, no later open lets the pairing sign. After `NotRecorded`, only this open account knows about the removal, so do not report it as done. Call `remove_pairing` or `save` again. `lock` tries once more too.
-- A removed pairing stays in the list as `Removed` until a `save` has worked, also after another open. If the account is locked before the first `save` of a pairing has finished, the next open usually lists it as `Removed` too. It is `Saved` there if only the answer of the disk to the last step was missing. To be sure that a pairing never signs, call `remove_pairing`.
+- `sign_for_pairing(pairing, message)` returns a signature if the pairing is `Saved`, and `NotActive` in every other state. The signing seed never leaves the `Account`. It signs only a [labelled value](../docs/specs/vault-format.md#labelled-values) whose label starts with `seirei-pass/extension/v1/` and has more after it, so that a pairing key can never sign anything else.
+- `pairings()` lists the pairings in a `Secret`, which the caller wipes. It never holds a seed. The [state](../docs/specs/vault-format.md#results-of-a-pairing) of each one says what the next open finds. `SaveUnconfirmed` and `RemovalUnconfirmed` mean that nobody knows.
+- `remove_pairing(pairing)` wipes the signing seed at once and needs no master password. It also [blocks](../docs/specs/vault-format.md#blocked-pairings) the pairing on the disk right away. If it succeeds, no later open lets the pairing sign. After `NotRecorded`, only this open account knows about the removal, and the state is `RemovalUnconfirmed`, so do not report it as done. Call `remove_pairing` again. A `save` that works records it too, but in a read-only account `save` returns `ReadOnly`. `lock` tries once more in any case.
+- A removed pairing stays in the list as `Removed` until a `save` has worked, also after another open. An `Unsaved` pairing that a head already names is `Removed` after the next open too. If an open cannot flush the disk, every pairing is unconfirmed and none signs. Call `save`, which tries again.
 
 Signing and listing never touch the disk. They and `remove_pairing` work in a read-only account, which refuses `start_pairing` and `finish_pairing`.
 
@@ -72,7 +75,7 @@ The [Public Suffix List](https://publicsuffix.org/) in [`public_suffix_list/`](p
 Two results of a save need care:
 
 - After `Failed`, the edits that were not saved did not reach the disk. They are still in memory.
-- After `Unconfirmed`, the new state is visible, but a power loss can undo it. Call `save` again. If `create` ends this way, the account may exist in the accounts directory.
+- After `Unconfirmed`, every edit is written, but the save has not finished. Either a power loss can undo the new state, or the new state is durable and a new [pairing](#browser-extension-pairings) still waits. Call `save` again. If `create` ends this way, the account may exist in the accounts directory.
 
 A `for` loop over `fields` works only inside this package, because a `Field` cannot be cloned. Use an index or `view_of()`.
 
@@ -84,7 +87,7 @@ A `for` loop over `fields` works only inside this package, because a `Field` can
 - **Every flush** is `F_FULLFSYNC` on macOS. The format allows `fsync` for some of them, but `std` does not offer it there. If a filesystem cannot flush a directory, a save fails.
 - **An account with a syncing vault** does not open. An edit here could not write the outbox in the same commit, so it could get lost.
 - **An account with an object that this version does not know** does not open either, and the error is `UnsupportedVersion`. The manifest has [four such fields](../docs/specs/vault-format.md#fields-without-an-object-yet), for the use log and the exposed versions of agents, and for the limits and the websites without save offers of the extension. This package writes them empty.
-- **An account from before the pairings** opens, and it has no pairings. Opening it does not change its manifest. The next `save` writes the new form, and an older build then reports a damaged manifest.
+- **An account from before the pairings** opens, and it has no pairings. Opening it does not change its manifest. The first `save` with an edit writes the new form, and an older build then reports a damaged manifest.
 
 These parts follow a proposal that is still open for Guilherme. Each one is in one place, so that the answer can change it:
 
@@ -123,6 +126,7 @@ F6 is about backups, which do not exist here.
 | Pairings follow the rules, also after a failed or unconfirmed save, in a read-only account, and next to damaged ones. | [`pairing_tests.blood`](pairing_tests.blood) uses the public API. The crash and fault tests add and remove a pairing in each save. (BX-22) |
 | A pairing that was reported as failed or removed never signs after another open, whatever call of the disk fails, and also if the account is locked before the disk works again. Every later cleanup finishes. (BX-22) | [`pairing_recovery_tests.blood`](pairing_recovery_tests.blood) fails each call, with and without a power loss. [`pairing_model_tests.blood`](pairing_model_tests.blood) runs 3,200 random sessions, and compares each open with what the account reported. |
 | A manifest with a field that this package does not know stops the open, and no file changes. An account from before the pairings opens and keeps its content. | [`pairing_tests.blood`](pairing_tests.blood) |
+| Signing, the list, and the next open agree about every pairing in every stage. | [`pairing_state_tests.blood`](pairing_state_tests.blood) checks the one table that decides this, and [`pairing_model_tests.blood`](pairing_model_tests.blood) compares the list with the next open. |
 | No signing seed stays in memory after a removal, an ended attempt, or a lock. | [`pairing_tests.blood`](pairing_tests.blood) searches the memory of the process for planted seeds. |
 | The index answers within the limit of EB-23. | [`index_measurement_tests.blood`](index_measurement_tests.blood) prints the times of a small account. [R-016](../docs/empirical-research.md#r-016-do-stored-websites-keep-the-index-within-5-ms) has the numbers for 5,000 logins. |
 | The index gives the same results as a pass through all items, after every edit and every result of a save. (BX-24) | [`website_index_tests.blood`](website_index_tests.blood) runs random sequences of edits. |
