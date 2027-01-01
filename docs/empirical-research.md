@@ -42,6 +42,7 @@ An entry has one of these statuses: `Open`, `Decided`, `Inconclusive`, or `Super
 | [R-014](#r-014-does-blood-0029-change-what-the-vault-core-relies-on) | 2026-12-31 | Does BLOOD 0.0.29 change what the vault core relies on? | Decided | No change for the vault format. The seven limits of R-010 remain. `crypto.awslc` now checks Ed25519 keys. |
 | [R-015](#r-015-does-the-website-index-answer-within-5-ms) | 2027-01-01 | Does the website index answer within 5 ms? | Decided | Yes, with at most 0.3 ms at p95 on a Linux computer. EB-23 is still not measured on its reference computer. |
 | [R-016](#r-016-do-stored-websites-keep-the-index-within-5-ms) | 2027-01-01 | Do stored websites keep the index within 5 ms? | Decided | Yes, with at most 0.3 ms at p95 on the same Linux computer. Nothing changes. |
+| [R-017](#r-017-does-blood-0030-change-the-cryptography-the-vault-format-or-the-wiping) | 2027-01-01 | Does BLOOD 0.0.30 change the cryptography, the vault format, or the wiping? | Decided | No. Both versions build the same release program, byte for byte. The app keeps its own Ed25519 checks. |
 
 ## Entries
 
@@ -1002,6 +1003,59 @@ Keep the plain list.
 #### Revisit when
 
 EB-23 is measured on the reference computer, or accounts have many more than 5,000 logins.
+
+### R-017: Does BLOOD 0.0.30 change the cryptography, the vault format, or the wiping?
+
+- Status: Decided
+- Date: 2027-01-01
+- Author: Claude Opus 5.6, for Guilherme
+- Related: [issue #55](https://github.com/seirei-app/seirei-pass/issues/55), [R-010](#r-010-what-does-blood-0028-not-do-for-the-vault-core), [R-014](#r-014-does-blood-0029-change-what-the-vault-core-relies-on), [signature validation](specs/vault-format.md#signature-validation), [secrets in memory](specs/vault-format.md#secrets-in-memory)
+
+#### Question
+
+[R-014](#r-014-does-blood-0029-change-what-the-vault-core-relies-on) asks for another look with each BLOOD release. Does 0.0.30 change a result of the cryptography, the files of a vault, or what a wipe leaves in memory? Can the app drop one of its own Ed25519 checks?
+
+#### Deciding result
+
+Use 0.0.30 if the results are the same, or if we can explain each difference and it weakens nothing. Drop an Ed25519 check only if both BLOOD providers reject every vector that the check rejects.
+
+#### Method
+
+Everything ran on `arch-vm`, on Linux x86_64 with btrfs.
+
+- We compared the source at tags `v0.0.29` and `v0.0.30`.
+- We built [`vault/smoke`](../vault/smoke/main.blood) from commit `64a8938` of `main` with each version, and compared the programs. We repeated both builds with empty caches, because the two versions use the same cache format.
+- We ran the checks for [`crypto/`](../scripts/checks/crypto-vectors) and [`vault/`](../scripts/checks/vault) with each version.
+- The throwaway program of R-014, built with each version, ran [`ed25519-verify.json`](specs/test-vectors/ed25519-verify.json) through `crypto.Unaudited` and `crypto.awslc`. It also opened an account that `vault/smoke` wrote, and copies of it with one changed bit in each file, in all four combinations of writer and reader.
+- We compiled small changes to the vault core and the crypto binding with both versions, to see which limits of R-010 and R-014 remain.
+
+#### Evidence
+
+- **Sourced: the libraries are the same.** The directories `std`, `pkg/crypto`, `pkg/regex`, and `pkg/verify` have the same Git tree in both tags. They contain the Ed25519 code, `Secret`, the wipe functions, the memory allocator, and the pinned AWS-LC archives. In `package.lock`, the content hash of each package did not change.
+- **Measured: the release programs are the same.** Both versions build a `vault/smoke` with the SHA-256 `6fe158b00d9442b2f09d226b323e66ea75caf7d8981dcaeffa3c55e3f966aca9`, also with empty caches. Each wipe in that program is therefore the same machine code.
+- **Measured: Ed25519 did not change.** 52 vectors have a 32-byte key and a 64-byte signature. Each provider gives the same verdict for all of them in both versions. Each still accepts one that the rule rejects, `ed-06-1`, where `R` is the identity.
+- **Measured: the vault files did not change.** Each version opens and changes the account that the other wrote. For the damaged copies, all four combinations give the same results.
+- **Measured: the memory search finds the same.** In both versions, no planted title or website is left after a lock.
+- **Sourced: the ownership check is stricter.** 0.0.29 accepted code that replaced a borrowed local while a borrow into it was still in use. 0.0.30 rejects that code. Measured: it accepts all code of this project without a change, so the project had no such case that the new check finds.
+- **Sourced: the other fixes do not reach this project.** It does not use `pkg/grammar`, `pkg/grpc`, `pkg/tar`, or `pkg/walk`. The fix for constants concerns incremental development builds.
+- **Measured: the limits remain.** The three limits of R-010 about the language, and the two that R-014 added, are the same. The four about files are in `std`, which did not change.
+- **Measured: 0.0.30 no longer selects 0.0.29 from a pin.** `blood check` fails in a checkout that pins 0.0.29. With `BLOOD_TOOLCHAIN=0.0.29` it works, and `scripts/check` of that checkout still accepts only 0.0.29.
+
+While we checked the wipes, we found that the memory test could miss two of them. We removed the wipe of the folded search text, and then the wipe of the page's origin. The old test passed both times. The allocator writes over the start of a freed block, where the text was, and the next query reuses the block. The test now puts other text before each mark, and searches the memory after each query. It fails for each removed wipe.
+
+#### Limits
+
+- Nothing ran on macOS or Linux arm64 with 0.0.30. On both, BLOOD now needs a newer Clang, and on macOS it links in another way.
+- The comparison of the programs covers the code that `vault/smoke` uses, on x86_64. The tests are debug builds.
+- The memory search cannot see registers, and it does not search the release build.
+
+#### Decision
+
+Use BLOOD 0.0.30. The vault format does not change. The app keeps all of its [Ed25519 checks](specs/sync-protocol.md#how-to-implement-the-rule-on-each-platform). Both providers still accept `R` as the identity, and no result supports a change to the other checks. We found no security regression.
+
+#### Revisit when
+
+The project moves to another BLOOD release, or runs on macOS or Linux arm64 with 0.0.30.
 
 ## Template
 

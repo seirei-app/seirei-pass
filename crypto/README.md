@@ -41,7 +41,7 @@ This package is a member of the workspace in [`workspace.blood`](../workspace.bl
 
 [`package.blood`](package.blood) pins the prebuilt archives of [`anomalyco/awslc` v5.19.0-1](https://github.com/anomalyco/awslc/tree/v5.19.0-1) by URL and SHA-256. BLOOD downloads the archive for the host and checks its hash before it unpacks it. The archives contain AWS-LC v5.19.0, commit `99ba05918ab9a80159d7404f8aefc2c21fb668ed`. The `metadata.json` file in each archive records the compiler and the build flags.
 
-They are the same archives that `crypto.awslc` pins in BLOOD 0.0.29. An app that uses both packages therefore links one copy of AWS-LC.
+They are the same archives that `crypto.awslc` pins in BLOOD 0.0.30. An app that uses both packages therefore links one copy of AWS-LC.
 
 The archives also have a GitHub build attestation, which shows that the `anomalyco/awslc` release workflow built them. BLOOD does not check it. To check it yourself:
 
@@ -75,7 +75,7 @@ gh attestation verify awslc-5.19.0-1-macos-arm64.tar.gz --repo anomalyco/awslc
 These tests do not cover:
 
 - **Timing.** The tests check only the result of `constant_time_equal`, not how long it takes.
-- **Linux arm64.** The tests have passed on macOS arm64 with BLOOD 0.0.28, and on Linux x86_64 with BLOOD 0.0.28 and 0.0.29. They have not run on Linux arm64. Its archive is pinned and contains every symbol.
+- **Linux arm64.** The tests have passed on macOS arm64 with BLOOD 0.0.28, and on Linux x86_64 with BLOOD 0.0.28, 0.0.29, and 0.0.30. They have not run on Linux arm64. Its archive is pinned and contains every symbol.
 - **HPKE**, which the app must build from these primitives and AES-256-GCM.
 - **The Ed25519 key check** (K1 to K4 in the [sync protocol](../docs/specs/sync-protocol.md#key-check)). This package does not provide it. The vault core does, in [`Crypto`](../vault/crypto.blood), with `std.crypto.ed25519_public_key_valid`.
 - **`Error.Backend`.** Valid input cannot cause it, so no test reaches it.

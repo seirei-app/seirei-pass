@@ -242,13 +242,13 @@ A `MutationObserver` MAY run only while the menu is open, and only on the menu's
 
 The app listens on a socket that only its user can open. For each connection, it MUST check that the peer has the same user ID. Where the operating system allows it, the app SHOULD also check the code signature of the host and of the browser that started it, as [1Password does](https://support.1password.com/1password-browser-connection-security/) for browsers on macOS and Windows.
 
-**BLOOD helps here.** The host is written in BLOOD, like the app. A throwaway host in BLOOD 0.0.28 had 354 KB. In a direct test it answered its first request about 4 ms after its start at the median, and the same program in Node needed 39 ms or more. We found these parts and gaps in the source at tag [`v0.0.29`](https://github.com/anomalyco/blood/tree/v0.0.29):
+**BLOOD helps here.** The host is written in BLOOD, like the app. A throwaway host in BLOOD 0.0.28 had 354 KB. In a direct test it answered its first request about 4 ms after its start at the median, and the same program in Node needed 39 ms or more. We found these parts and gaps in the source at tag [`v0.0.30`](https://github.com/anomalyco/blood/tree/v0.0.30):
 
 | Need | What exists |
 | --- | --- |
-| Socket for one user, and the peer's user ID | [`std.sys.Unix`](https://github.com/anomalyco/blood/blob/v0.0.29/std/sys/unix.blood) has `listen_with_mode` and `peer`, on Linux and macOS. On Windows every call fails, so Windows needs another way. |
-| Parse a host, and convert an international name | [`std.url`](https://github.com/anomalyco/blood/tree/v0.0.29/std/url) |
-| AES-256-GCM and Ed25519 | [`crypto.awslc`](https://github.com/anomalyco/blood/blob/v0.0.29/pkg/crypto/awslc/README.md). X25519 and HKDF are in our own [`crypto/`](../../crypto/README.md). The app reaches all of them through the vault core's [`Crypto`](../../vault/crypto.blood) interface, which has every operation that [pairing](#pairing) and sessions need. |
+| Socket for one user, and the peer's user ID | [`std.sys.Unix`](https://github.com/anomalyco/blood/blob/v0.0.30/std/sys/unix.blood) has `listen_with_mode` and `peer`, on Linux and macOS. On Windows every call fails, so Windows needs another way. |
+| Parse a host, and convert an international name | [`std.url`](https://github.com/anomalyco/blood/tree/v0.0.30/std/url) |
+| AES-256-GCM and Ed25519 | [`crypto.awslc`](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/crypto/awslc/README.md). X25519 and HKDF are in our own [`crypto/`](../../crypto/README.md). The app reaches all of them through the vault core's [`Crypto`](../../vault/crypto.blood) interface, which has every operation that [pairing](#pairing) and sessions need. |
 | Public Suffix List | Not found. The [vault core](../../vault/README.md) has its own copy and matcher. |
 | Code signature of another process | Not found |
 
@@ -588,7 +588,7 @@ These rules cover the copy:
 
 A copy replaces what the person had on the clipboard before. That is the cost of EX-8.
 
-BLOOD 0.0.29 can write text to the clipboard, but [without either mark](https://github.com/anomalyco/blood/blob/v0.0.29/pkg/ui/mac/shell_mac.m), so the app needs its own binding.
+BLOOD 0.0.30 can write text to the clipboard, but [without either mark](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/ui/mac/shell_mac.m), so the app needs its own binding.
 
 ### Popup
 

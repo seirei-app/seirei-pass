@@ -21,7 +21,7 @@ Package {
             "anomaly_awslc_X25519",
             "anomaly_awslc_X25519_public_from_private",
         ]
-        // The same archives as `crypto.awslc` in BLOOD 0.0.29, so an app that uses both
+        // The same archives as `crypto.awslc` in BLOOD 0.0.30, so an app that uses both
         // links one copy of AWS-LC.
         archives: [
             Archive {

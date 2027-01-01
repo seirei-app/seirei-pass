@@ -51,7 +51,9 @@ Which of these BLOOD can support is an [open question](project-goals.md#blood). 
 
 ### Where merge checks run
 
-Merge checks run on a contributor's computer, not on a hosted service. Before you merge a pull request:
+Merge checks run on a contributor's computer, not on a hosted service. They need the exact BLOOD version that [`workspace.blood`](../workspace.blood) pins. `blood toolchain install <version>` installs it next to other versions. BLOOD 0.0.30 needs Clang 16 or later on x86_64. On macOS arm64 and Linux arm64, it needs Apple Clang 17 or later, or Clang 18 or later.
+
+Before you merge a pull request:
 
 1. Bring the branch up to date with `main`, and commit your work.
 2. Push the branch, open the pull request, and fill in its [Verification section](#prove-that-a-change-works).
@@ -117,6 +119,7 @@ Run the same commands on `main` and on the branch, each in its own temporary wor
 - A failure on `main` shows the bug only if a check of the behavior fails there. A broken build or a timeout is inconclusive.
 - If the behavior does not exist on `main` yet, write `Not on main:` and what is missing. The result on the branch is then enough.
 - After each push, run the proof again and update the head commit.
+- If `main` pins an older BLOOD than the branch, set `BLOOD_TOOLCHAIN` to the version that `main` pins, and only for the commands on `main`. BLOOD 0.0.30 does not select an older version from a pin.
 
 `scripts/prove <scenario>` will do this with one command. It does not exist yet. Until it does, run the commands by hand.
 
