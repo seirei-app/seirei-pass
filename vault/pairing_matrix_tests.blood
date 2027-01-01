@@ -121,6 +121,8 @@ priv fn run_line(first: str, mode: str, second: str, at_open: str, after: str, c
         if read_only {
             let .Some(saved) = a.items[1].saved else { return std.test.fail_msg("the item is not saved") }
             std.sys.Fs.remove(std.path.join(objects_dir(id), std.enc.hex_32(saved.hash)))?
+            // Files that a cleanup would delete.
+            for name in ["a".repeat(64), "$BLOCK_PREFIX${"b".repeat(32)}"] { std.sys.Fs.write(std.path.join(objects_dir(id), name), b"x")? }
         }
     }
     Notes.set("deletions", "")
