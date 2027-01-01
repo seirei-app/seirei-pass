@@ -160,7 +160,7 @@ These structures also need `keys` and a `reference`. A reference that does not m
 
 `decode` of a `ManifestContent` does not check the rules between its lists. `open_object` of a `Manifest` does. `decode` accepts only the complete form, and `open_object` and `check_account` also accept [the earlier draft](../vault-format.md#manifests-of-the-earlier-draft). The value of such a manifest has empty lists and zero hashes in the missing fields.
 
-In `check_account`, `files` maps each path inside the account directory to its bytes. The error is the first one that [opening the account](../vault-format.md#opening-an-account) meets. A missing file is `E_HASH`. The case fails also where the app would ask for the Secret Key or open the account as read-only. The value has the fields `account_id`, `sequence`, `vaults`, and `pairings`. Each pairing has `pairing_id` and the fields of `PairingContent`, in the order of the manifest. A [blocked](../vault-format.md#blocked-pairings) pairing is not in the list. No case has a manifest with an entry in a [field without an object](../vault-format.md#fields-without-an-object-yet), because the result changes when the object exists.
+In `check_account`, `files` maps each path inside the account directory to its bytes. A runner that writes `files` to a disk needs one that tells uppercase from lowercase, because `account-pairing-024` has a name in uppercase. `files` cannot express a directory or a link, so an implementation needs its own test for a block file of these kinds. The error is the first one that [opening the account](../vault-format.md#opening-an-account) meets. A missing file is `E_HASH`. The case fails also where the app would ask for the Secret Key or open the account as read-only. The value has the fields `account_id`, `sequence`, `vaults`, and `pairings`. Each pairing has `pairing_id` and the fields of `PairingContent`, in the order of the manifest. A [blocked](../vault-format.md#blocked-pairings) pairing is not in the list. No case has a manifest with an entry in a [field without an object](../vault-format.md#fields-without-an-object-yet), because the result changes when the object exists.
 
 ### Sync structures
 
@@ -198,19 +198,21 @@ The secret scan in `scripts/check` takes these keys for real ones. [`.gitleaks.t
 
 A Python script wrote the 17 files. It implements the vault format from the text of the specification, with its own encoders and strict decoders. Its author did not read the BLOOD code. The primitives come from OpenSSL, and the vault core uses AWS-LC and the reference Argon2 library, so the two share no cryptographic code. [R-007](../../empirical-research.md#r-007-do-two-independent-implementations-of-the-vault-format-agree) records the comparison.
 
-The script has three versions. The second one adds the [website field](../vault-format.md#website), kind 3, for [issue #53](https://github.com/seirei-app/seirei-pass/issues/53). Its author did not read the BLOOD code either. It has its own check of a canonical origin, written from the [URL standard](https://url.spec.whatwg.org/), and uses no URL library.
+The script has four versions. The second one adds the [website field](../vault-format.md#website), kind 3, for [issue #53](https://github.com/seirei-app/seirei-pass/issues/53). Its author did not read the BLOOD code either. It has its own check of a canonical origin, written from the [URL standard](https://url.spec.whatwg.org/), and uses no URL library.
 
 The second version changes only `item-version.json`. The website cases are at the end, from `item-version-127`. One older case changed, `item-version-023`. It used kind 3 for an unknown kind, with a value that is not a website. Kind 3 now has a meaning, so a decoder must reject that value. The case now uses kind 65535. Every other case is the same, byte for byte.
 
 The third version adds the [pairings](../vault-format.md#type-14-pairing) and the new fields of the [manifest](../vault-format.md#type-6-manifest), for [issue #57](https://github.com/seirei-app/seirei-pass/issues/57). Its author did not read the BLOOD code either, and wrote the key check of `extension_key` from RFC 8032 without a library. The new cases are in `account-pairing.json`, `extension-pairing.json`, and `manifest-agent-extension.json`. Each manifest now has the complete form, so `manifest.json` and `account.json` also changed. Their cases kept their IDs, their inputs, and their meaning. The other 12 files are the same, byte for byte.
 
-The script is not in the repository, because TypeScript is the only approved exception to BLOOD. The comments on [pull request #58](https://github.com/seirei-app/seirei-pass/pull/58) contain the third version, and the ones on [pull request #54](https://github.com/seirei-app/seirei-pass/pull/54) the second. [Pull request #34](https://github.com/seirei-app/seirei-pass/pull/34) contains the first version, with the SHA-256 `7c672f7556f373d3216d2d01165e33d01701e7acdc227e8500cf99dfe2d18c70`. To regenerate the files:
+The fourth version adds the [block files](../vault-format.md#blocked-pairings) of pairings. Its author worked from the specification alone, too. It adds only the cases from `account-pairing-020` on. Every other case and file is the same, byte for byte.
 
-1. Join the code blocks of the comments on [pull request #58](https://github.com/seirei-app/seirei-pass/pull/58), in order, into `generate_vault_vectors_v3.py`. Its SHA-256 is `106bb1cf0f04eed7e2026d1347200c6ce3158e911dc92c88b8ffaa8caa60ff12`.
+The script is not in the repository, because TypeScript is the only approved exception to BLOOD. The comments on [pull request #58](https://github.com/seirei-app/seirei-pass/pull/58) contain the fourth version, and the ones on [pull request #54](https://github.com/seirei-app/seirei-pass/pull/54) the second. [Pull request #34](https://github.com/seirei-app/seirei-pass/pull/34) contains the first version, with the SHA-256 `7c672f7556f373d3216d2d01165e33d01701e7acdc227e8500cf99dfe2d18c70`. To regenerate the files:
+
+1. Join the code blocks of the comments on [pull request #58](https://github.com/seirei-app/seirei-pass/pull/58), in order, into `generate_vault_vectors_v4.py`. Its SHA-256 is `8e93d01fb587f2f5c7008c533c15d367722754624135779dfab63925aa1bac62`.
 2. Run it with an empty directory as its argument. It needs [uv](https://docs.astral.sh/uv/), and takes less than a minute.
 
    ```sh
-   uv run --python 3.14 --with cryptography==46.0.3 python generate_vault_vectors_v3.py <directory>
+   uv run --python 3.14 --with cryptography==46.0.3 python generate_vault_vectors_v4.py <directory>
    ```
 
 3. Compare the 17 files with the ones here. Every byte must be equal.
