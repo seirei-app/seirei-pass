@@ -1,8 +1,7 @@
 /// Web origins: the canonical text, its parts, and the site that a host belongs to.
 namespace seirei.vault
 
-/// The limit of a saved website: `browser-extension.md`, XV-1.
-priv const MAX_ORIGIN_LEN: u64 = 300
+pub const MAX_ORIGIN_LEN: u64 = 300
 
 @derive(Copy, Eq)
 priv enum Scheme { Http, Https }
@@ -22,10 +21,33 @@ priv struct Origin {
     priv guard: NotCloned
 }
 
+/// The parts of a canonical origin, as positions in its text.
+@derive(Copy)
+priv struct OriginParts {
+    priv scheme: Scheme
+    priv port: u16
+    priv host_start: u64
+    priv host_end: u64
+    /// Whether the host is a domain and not an IP address.
+    priv is_domain: bool
+}
+
 /// `.None` unless `text` is exactly what the URL standard gives for an `http` or `https` origin.
 ///
 /// Labels that start with `xn--` are compared as text, so they are not checked any further.
 pub fn Origin.parse(text: [u8]) -> Option<Origin> {
+    let .Some(p) = split_origin(text) else { return .None }
+    let site: Option<u64> = if p.is_domain { site_of(text[p.host_start..p.host_end]) } else { .None }
+    let site_start: Option<u64> = match site { .Some(at) => .Some(p.host_start + at), .None => .None }
+    .Some(Origin {
+        text: std.slice.to_vec(text), scheme: p.scheme, port: p.port, host_start: p.host_start, host_end: p.host_end,
+        site_start, guard: not_cloned(),
+    })
+}
+
+/// `.None` unless `text` is a canonical origin. It copies nothing, and the Public Suffix List has no
+/// part in it, because a new list must not make a saved item unreadable.
+priv fn split_origin(text: [u8]) -> Option<OriginParts> {
     if text.len() > MAX_ORIGIN_LEN { return .None }
     let scheme: Scheme = if std.bytes.starts_with(text, b"https://") { .Https } else { .Http }
     if scheme == .Http && !std.bytes.starts_with(text, b"http://") { return .None }
@@ -36,7 +58,7 @@ pub fn Origin.parse(text: [u8]) -> Option<Origin> {
     if len == 0 || len > rest.len() { return .None }
     let .Some(port) = parse_port(rest[len..], scheme) else { return .None }
     let host = rest[0..len]
-    let site: Option<u64> = .None
+    let is_domain = false
     if bracketed {
         if !is_ipv6(host[1..len - 1]) { return .None }
     } else {
@@ -46,14 +68,10 @@ pub fn Origin.parse(text: [u8]) -> Option<Origin> {
         if ends_in_number(host) {
             if !is_ipv4(host) { return .None }
         } else {
-            site = site_of(host)
+            is_domain = true
         }
     }
-    let site_start: Option<u64> = match site { .Some(at) => .Some(host_start + at), .None => .None }
-    .Some(Origin {
-        text: std.slice.to_vec(text), scheme, port, host_start, host_end: host_start + len, site_start,
-        guard: not_cloned(),
-    })
+    .Some(OriginParts { scheme, port, host_start, host_end: host_start + len, is_domain })
 }
 
 pub fn Origin.host(o: Origin) -> [u8] from { o } { o.text[o.host_start..o.host_end] }

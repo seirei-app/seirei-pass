@@ -1,41 +1,33 @@
-/// The index through the account: building, queries, edits, and the lock. The format cannot store a
-/// website yet, so these tests read one from each text field with the label `test-website`.
+/// The index through the account: building, queries, edits, and the lock.
 namespace seirei.vault
 
-priv fn synthetic_websites(c: ItemContent) -> Vec<Website> {
-    let out: Vec<Website> = []
-    for i in 0..c.fields.len() {
-        if c.fields[i].label != b"test-website" { continue }
-        if website_from(c.fields[i].value) is .Some(w) { out.push(move w) }
-    }
-    out
-}
-
-priv fn login(title: str, websites: [str]) -> std.crypto.Secret<ItemContent> {
+/// Each website is a mode and an origin, as `website_from` reads them.
+priv fn login(title: str, websites: [str]) -> std.crypto.Secret<ItemContent> fails { EditError } {
     let fields = Vec.new<Field>()
-    for w in websites { fields.push(Field.new(KIND_TEXT, b"test-website", std.bytes.of_str(w))) }
+    for w in websites {
+        let .Some((mode, origin)) = website_from(w) else { fail .Rejected(.Value) }
+        fields.push(Field.website(b"Website", std.bytes.of_str(origin), mode) catch { e => fail EditError.Rejected(e) })
+    }
     let c = ItemContent.new(std.bytes.of_str(title), [], move fields)
     std.crypto.Secret.from_mut<ItemContent>(mut c)
 }
 
 priv fn add_login(mut a: Account, vault: Id<VaultTag>, title: str, websites: [str]) -> Id<ItemTag>
     needs { std.sys.Clock, std.sys.Random } fails { EditError } {
-    let content = login(title, websites)
+    let content = login(title, websites)?
     defer content.wipe()
-    add_item_with(mut a, vault, content, synthetic_websites)?
+    a.add_item(vault, content)?
 }
 
 priv fn change_login(mut a: Account, vault: Id<VaultTag>, item: Id<ItemTag>, title: str, websites: [str])
     needs { Crypto, std.sys.Clock, std.sys.Fs, std.sys.Random } fails { EditError } {
-    let content = login(title, websites)
+    let content = login(title, websites)?
     defer content.wipe()
-    update_item_with(mut a, vault, item, content, synthetic_websites)?
+    a.update_item(vault, item, content)?
 }
 
-/// Builds the whole index with the synthetic websites.
-priv fn build_all(mut a: Account) needs { Crypto, std.sys.Fs } {
-    let _ = build_index_with(mut a, MAX_ITEMS, synthetic_websites)
-}
+/// Builds the whole index.
+priv fn build_all(mut a: Account) needs { Crypto, std.sys.Fs } { let _ = a.build_index(MAX_ITEMS) }
 
 priv fn text_of(bytes: [u8]) -> str { std.bytes.to_str(bytes) ?? "?" }
 
@@ -124,7 +116,7 @@ test "an item with several websites is one result, with the website that matches
         let vault = a.vaults()[0].id
         let _ = add_login(mut a, vault, "Many", [
             "exact https://a.example.com", "same https://b.example.com", "same https://c.example.com",
-            "never https://d.example.com", "same http://c.example.com", "same https://Not.canonical", "same https://other.test",
+            "never https://d.example.com", "same http://c.example.com", "same https://other.test",
         ])?
         build_all(mut a)
         assert matches(a, "https://a.example.com", true)? == "host Many https://a.example.com"
@@ -164,7 +156,7 @@ test "a query before the index is complete fails, and a page without a canonical
             assert (try hits(a, "bank")) is .Err(_)
             assert matches(a, "https://example.com/", false)? == "" && hits(a, "  ")? == ""
             left -= 1
-            assert build_index_with(mut a, 1, synthetic_websites) == left
+            assert a.build_index(1) == left
             // An item has two sealed boxes. No settings item and no deleted item is read, and no item twice.
             assert Reads.take() == 2
         }
@@ -249,7 +241,7 @@ test "an item that the build could not read once is read by a later call or an e
         Faults.arm(Plan {})
         assert a.unread_items().len() == 3 && hits(a, "a.test")? == ""
         // The index stays complete, so queries work while the rest is read again.
-        assert build_index_with(mut a, 1, synthetic_websites) == 0
+        assert a.build_index(1) == 0
         assert a.unread_items().len() == 2 && hits(a, "a.test")?.split("; ").len() == 1
         let first = a.unread_items()[0]
         change_login(mut a, vault, first.item_id, "Edited", ["same https://a.test"])?
@@ -269,13 +261,13 @@ test "edits during and after the build are in the index at once" {
         for title in ["One", "Two", "Three", "Four"] { ids.push(add_login(mut a, vault, title, ["same https://old.test"])?) }
         a.save()?
         // The build takes the last item first, so Three and Four are read, and One and Two wait.
-        assert build_index_with(mut a, 2, synthetic_websites) == 2
+        assert a.build_index(2) == 2
         change_login(mut a, vault, ids[0], "One new", ["same https://new.test"])?
         a.delete_item(vault, ids[1])?
         change_login(mut a, vault, ids[2], "Three new", ["same https://new.test"])?
         a.delete_item(vault, ids[3])?
         let five = add_login(mut a, vault, "Five", ["same https://new.test"])?
-        assert build_index_with(mut a, 1, synthetic_websites) == 0
+        assert a.build_index(1) == 0
         let want = "host Five https://new.test; host One new https://new.test; host Three new https://new.test"
         assert matches(a, "https://new.test", false)? == want
         assert matches(a, "https://old.test", false)? == ""
@@ -304,13 +296,13 @@ test "a search looks only at titles and hosts" {
         let made = ItemContent.new(b"Plain", [b"needle-tag"], [
             Field.new(KIND_TEXT, b"username", b"needle-user"), Field.new(KIND_TEXT, b"needle-label", b"x"),
             Field.new(KIND_TEXT, b"notes", b"needle-note"), Field.new(KIND_HIDDEN_TEXT, b"password", b"needle-password"),
-            Field.new(KIND_TEXT, b"test-website", b"same https://plain.test"),
+            Field.website(b"needle-website", b"https://plain.test")?,
         ])
         let content = std.crypto.Secret.from_mut<ItemContent>(mut made)
         defer content.wipe()
         let _ = a.add_item(vault, content)?
         build_all(mut a)
-        assert hits(a, "needle")? == "" && hits(a, "plain")? == "Plain plain.test" && hits(a, "test-website")? == ""
+        assert hits(a, "needle")? == "" && hits(a, "plain")? == "Plain plain.test" && hits(a, "website")? == ""
     }
 }
 
@@ -321,8 +313,9 @@ test "text that only looks like a website never matches a page in the app" {
         defer a.lock()
         let vault = a.vaults()[0].id
         let made = ItemContent.new(b"https://example.com", [], [
-            Field.new(KIND_TEXT, b"website", b"https://example.com"), Field.new(KIND_TEXT, b"test-website", b"same https://example.com"),
+            Field.new(KIND_TEXT, b"website", b"https://example.com"), Field.new(KIND_TEXT, b"website", website_value("https://example.com", 2)),
             Field.new(KIND_HIDDEN_TEXT, b"url", b"https://example.com"),
+            Field.new(KIND_HIDDEN_TEXT, b"website", website_value("https://example.com", 2)),
         ])
         let content = std.crypto.Secret.from_mut<ItemContent>(mut made)
         defer content.wipe()
@@ -370,6 +363,149 @@ test "equal titles in every normal form fold to the same text" {
         push_utf8(mut text, c)
         let once = fold_text(text)
         std.test.assert_msg(fold_text(once) == once, "$c")
+    }
+}
+
+priv const MODE_SITES: [str; 3] = [
+    "same https://accounts.example.com", "exact https://shop.example.org:8443", "never https://news.example.net",
+]
+
+/// The logins `Same`, `Exact`, and `Never` with the websites above match these pages and no others.
+priv fn expect_each_mode(a: Account, when: str) needs { std.test.Asserts } fails { IndexNotReady } {
+    for (page, want, with_shortcut) in [
+        ("https://accounts.example.com", "host Same https://accounts.example.com", "host Same https://accounts.example.com"),
+        ("https://blog.example.com", "other Same https://accounts.example.com", "other Same https://accounts.example.com"),
+        ("http://accounts.example.com", "", ""),
+        ("https://accounts.example.com:8443", "", ""),
+        ("https://shop.example.org:8443", "host Exact https://shop.example.org:8443", "host Exact https://shop.example.org:8443"),
+        ("https://shop.example.org", "", "shortcut Exact https://shop.example.org:8443"),
+        ("https://www.example.org", "", "shortcut Exact https://shop.example.org:8443"),
+        ("https://news.example.net", "", ""),
+    ] {
+        std.test.assert_eq("$when: $page", matches(a, page, false)?, want)
+        std.test.assert_eq("$when: $page with the shortcut", matches(a, page, true)?, with_shortcut)
+    }
+    std.test.assert_eq("$when: search", hits(a, "EXAMPLE")?, "Exact shop.example.org; Never news.example.net; Same accounts.example.com")
+    std.test.assert_eq("$when: search for one host", hits(a, "shop.example")?, "Exact shop.example.org")
+}
+
+test "each mode works at once after an edit, and after the account is saved, locked, and opened again" {
+    provide { RulesDisk } {
+        std.sys.Fs.make_dir_all("/data")?
+        let id: Id<AccountTag> = Id { raw: [0u8; 16] }
+        let ids: Vec<Id<ItemTag>> = []
+        {
+            let a = create_account(SIM_DIR)?
+            defer a.lock()
+            id = a.id()
+            let vault = a.vaults()[0].id
+            build_all(mut a)
+            let titles: [str; 3] = ["Same", "Exact", "Never"]
+            for i in 0..3 { ids.push(add_login(mut a, vault, titles[i], [MODE_SITES[i].clone()])?) }
+            expect_each_mode(a, "after add")?
+            // Each login gets the website of the next one, and then its own again.
+            for i in 0..3 { change_login(mut a, vault, ids[i], titles[i], [MODE_SITES[(i + 1) % 3].clone()])? }
+            assert matches(a, "https://accounts.example.com", false)? == "host Never https://accounts.example.com"
+            for i in 0..3 { change_login(mut a, vault, ids[i], titles[i], [MODE_SITES[i].clone()])? }
+            expect_each_mode(a, "after update")?
+            a.save()?
+            expect_each_mode(a, "after save")?
+        }
+        {
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            let vault = a.vaults()[0].id
+            build_all(mut a)
+            expect_each_mode(a, "after open")?
+            // Another mode, no website, and no item.
+            change_login(mut a, vault, ids[1], "Exact", ["same https://shop.example.org:8443"])?
+            assert matches(a, "https://www.example.org", false)? == "other Exact https://shop.example.org:8443"
+            change_login(mut a, vault, ids[1], "Exact", [])?
+            a.delete_item(vault, ids[0])?
+            for page in ["https://accounts.example.com", "https://blog.example.com", "https://shop.example.org:8443"] {
+                assert matches(a, page, true)? == ""
+            }
+            assert hits(a, "example")? == "Never news.example.net" && hits(a, "exact")? == "Exact"
+            a.save()?
+        }
+        let a = open_account(SIM_DIR, id)?
+        defer a.lock()
+        build_all(mut a)
+        assert matches(a, "https://accounts.example.com", true)? == "" && matches(a, "https://shop.example.org:8443", true)? == ""
+        assert hits(a, "example")? == "Never news.example.net" && hits(a, "exact")? == "Exact"
+    }
+}
+
+test "a malformed website is refused with its error, changes nothing, and is not printed" {
+    provide { RulesDisk } {
+        std.sys.Fs.make_dir_all("/data")?
+        let a = create_account(SIM_DIR)?
+        defer a.lock()
+        let vault = a.vaults()[0].id
+        let item = add_login(mut a, vault, "Bank", ["same https://bank.test"])?
+        a.save()?
+        build_all(mut a)
+        let (before, files, clock) = (describe(a)?, snapshot(SIM_DIR)?, (a.clock.wall, a.clock.counter))
+        let long = website_value(long_origin(301), 2)
+        let cases: Vec<(Vec<u8>, Error)> = [
+            (b"", .Truncated), (website_value("", 2), .Limit), (long, .Limit), (value_of(14, b"https://\xff.test", [2]), .Utf8),
+            (website_value("https://planted.test/", 2), .Value), (website_value("https://planted.test", 4), .Value),
+            (value_of(20, b"https://planted.test", [2, 0]), .Trailing), (value_of(20, b"https://planted.test", []), .Truncated),
+        ]
+        for case in cases {
+            let made = ItemContent.new(b"Planted", [], [
+                Field.website(b"Good", b"https://planted.test")?, Field.new(KIND_WEBSITE, b"Planted", case.0.clone()),
+            ])
+            let content = std.crypto.Secret.from_mut<ItemContent>(mut made)
+            defer content.wipe()
+            let added = try a.add_item(vault, content)
+            let updated = try a.update_item(vault, item, content)
+            assert added == .Err(.Rejected(case.1)) && updated == .Err(.Rejected(case.1))
+            let printed = "$added $updated"
+            assert printed.contains("Rejected") && !std.text.ascii_lower_str(printed).contains("planted") && !printed.contains("http")
+        }
+        for origin in ["https://planted.test/", "ftp://planted.test"] {
+            let refused: str = match try Field.website(b"Planted", std.bytes.of_str(origin)) { .Ok(_) => "a field", .Err(e) => "$e ${e.code()}" }
+            assert refused.contains("E_VALUE") && !refused.contains("planted") && !refused.contains("://")
+        }
+        assert describe(a)? == before && !a.has_unsaved_changes() && (a.clock.wall, a.clock.counter) == clock
+        a.save()?
+        assert snapshot(SIM_DIR)? == files
+        assert matches(a, "https://planted.test", true)? == "" && hits(a, "planted")? == ""
+        assert matches(a, "https://bank.test", false)? == "host Bank https://bank.test"
+    }
+}
+
+test "an item with a field of a newer version is read-only, and its website still matches" {
+    provide { RulesDisk } {
+        std.sys.Fs.make_dir_all("/data")?
+        let id: Id<AccountTag> = Id { raw: [0u8; 16] }
+        let item = Id.random<ItemTag>()?
+        {
+            let a = create_account(SIM_DIR)?
+            defer a.lock()
+            id = a.id()
+            let made = ItemContent.new(b"Newer", [], [
+                Field.new(4, b"Newer", b"\xff\x00"), Field.website(b"Website", b"https://a.test")?,
+            ])
+            let content = std.crypto.Secret.from_mut<ItemContent>(mut made)
+            defer content.wipe()
+            let vault = a.vaults()[0].id
+            assert (try a.add_item(vault, content)) is .Err(.UnknownType)
+            // As a newer version of the app would save it.
+            put_new_item(mut a, vault, item, content, 0)?
+            a.save()?
+        }
+        let a = open_account(SIM_DIR, id)?
+        defer a.lock()
+        let vault = a.vaults()[0].id
+        build_all(mut a)
+        assert matches(a, "https://www.a.test", false)? == "other Newer https://a.test"
+        assert (try change_login(mut a, vault, item, "Older", ["same https://b.test"])) == .Err(.UnknownType)
+        assert matches(a, "https://b.test", false)? == "" && matches(a, "https://a.test", false)? == "host Newer https://a.test"
+        assert a.with_item(vault, item) { v => v.content.fields[0].value == b"\xff\x00" }?
+        a.delete_item(vault, item)?
+        assert matches(a, "https://a.test", true)? == ""
     }
 }
 
@@ -502,10 +638,10 @@ test "a worker thread builds the index while the main thread asks and edits" {
         scope {
             let builder = fork {
                 let left: u64 = 200
-                while left > 100 { left = shared.with_mutex { mut account => build_index_with(mut account, 1, synthetic_websites) } }
+                while left > 100 { left = shared.with_mutex { mut account => account.build_index(1) } }
                 let _ = half_built.send(left)
                 let _ = asked.recv() ?? 0
-                while left > 0 { left = shared.with_mutex { mut account => build_index_with(mut account, 1, synthetic_websites) } }
+                while left > 0 { left = shared.with_mutex { mut account => account.build_index(1) } }
             }
             assert (half_built.recv() ?? 0) == 100
             let early = shared.with_mutex { mut account => try hits(account, "login") }
@@ -590,9 +726,17 @@ priv struct Plain { priv vault: str, priv item: str, priv title: str, priv folde
 priv fn plain_content(c: ItemContent) -> (str, Vec<str>) {
     let sites: Vec<str> = []
     for i in 0..c.fields.len() {
-        if c.fields[i].label == b"test-website" { sites.push(text_of(c.fields[i].value)) }
+        if c.fields[i].kind == 3 { sites.push(plain_website(c.fields[i].value)) }
     }
     (text_of(c.title), sites)
+}
+
+/// A decoder of its own, so that an error in `decode_website` cannot hide in the reference.
+priv fn plain_website(value: [u8]) -> str {
+    let len = value[2].to_u64() * 256 + value[3].to_u64()
+    if value[0] != 0 || value[1] != 0 || value.len() != len + 5 { return "malformed" }
+    let mode = match value[len + 4] { 1 => "exact", 2 => "same", 3 => "never", _ => "malformed" }
+    "$mode ${text_of(value[4..len + 4])}"
 }
 
 /// Reads every active login through the public API.
@@ -749,7 +893,7 @@ priv fn simulate(seed: u64, steps: u64) -> Set<str>
         // One unlock.
         let a = open_account(SIM_DIR, id)?
         defer a.lock()
-        let left = build_index_with(mut a, r.below(3) * 7, synthetic_websites)
+        let left = a.build_index(r.below(3) * 7)
         loop {
             if step >= steps { break }
             step += 1
@@ -800,7 +944,7 @@ priv fn simulate(seed: u64, steps: u64) -> Set<str>
                 },
                 _ => {
                     if r.below(3) == 0 { break }
-                    left = build_index_with(mut a, r.below(20), synthetic_websites)
+                    left = a.build_index(r.below(20))
                     name = if left == 0 { "complete build" } else { "partial build" }
                 },
             }

@@ -76,7 +76,7 @@ test "the index answers every kind of query for a saved account" {
             let steps: Vec<u64> = []
             loop {
                 let step = std.perf.now_ns()
-                let left = build_index_with(mut a, 64, synthetic_websites)
+                let left = a.build_index(64)
                 steps.push(std.perf.now_ns() - step)
                 if left == 0 { break }
             }

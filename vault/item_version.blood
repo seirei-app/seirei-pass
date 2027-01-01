@@ -18,6 +18,7 @@ pub const ITEM_TYPE_VAULT_SETTINGS: u16 = 2
 pub const ITEM_TYPE_DEVICE_NAME: u16 = 3
 pub const KIND_TEXT: u16 = 1
 pub const KIND_HIDDEN_TEXT: u16 = 2
+pub const KIND_WEBSITE: u16 = 3
 
 @derive(Copy, Eq, Show)
 pub enum ItemState { Active, Deleted, Omitted }
@@ -27,11 +28,17 @@ pub enum ItemState { Active, Deleted, Omitted }
 priv struct NotCloned { priv cell: std.cell.Cell<u8> }
 priv fn not_cloned() -> NotCloned { NotCloned { cell: std.cell.Cell.new(0u8) } }
 
-/// `label` is UTF-8. `value` is too, for the kinds that this version knows.
+/// `label` is UTF-8. `value` is too for the two kinds of text, and one encoded website for
+/// `KIND_WEBSITE`, which `Field.website` makes.
 pub struct Field { pub kind: u16, pub label: Vec<u8>, pub value: Vec<u8>, priv guard: NotCloned }
 
 pub fn Field.new(kind: u16, move label: Vec<u8>, move value: Vec<u8>) -> Field {
     Field { kind, label: move label, value: move value, guard: not_cloned() }
+}
+
+priv fn wipe_field(mut f: Field) {
+    wipe_bytes(mut f.label)
+    wipe_bytes(mut f.value)
 }
 
 /// What a person can edit. Text is UTF-8 in `Vec<u8>`, because a `str` cannot be wiped.
@@ -63,10 +70,7 @@ impl std.crypto.Wipe for ItemContent {
         wipe_bytes(mut x.title)
         for i in 0..x.tags.len() { wipe_bytes(mut x.tags[i]) }
         x.tags.clear()
-        for i in 0..x.fields.len() {
-            wipe_bytes(mut x.fields[i].label)
-            wipe_bytes(mut x.fields[i].value)
-        }
+        for i in 0..x.fields.len() { wipe_field(mut x.fields[i]) }
         x.fields.clear()
     }
     fn wipe_blank() -> Self { empty_content(0) }
@@ -116,7 +120,23 @@ pub fn ItemContent.is_known(c: ItemContent) -> bool {
     true
 }
 
-priv fn is_known_kind(kind: u16) -> bool { kind == KIND_TEXT || kind == KIND_HIDDEN_TEXT }
+/// What the value of a field holds. The bytes of an unknown kind are kept as they are.
+@derive(Copy, Eq)
+priv enum ValueFormat { Text, Website, Unknown }
+
+priv fn value_format(kind: u16) -> ValueFormat {
+    match kind { KIND_TEXT | KIND_HIDDEN_TEXT => .Text, KIND_WEBSITE => .Website, _ => .Unknown }
+}
+
+priv fn is_known_kind(kind: u16) -> bool { value_format(kind) != .Unknown }
+
+priv fn check_value(kind: u16, value: [u8]) fails { Error } {
+    match value_format(kind) {
+        .Text => { if !value.is_valid_utf8() { fail .Utf8 } },
+        .Website => { let _ = decode_website(value)? },
+        .Unknown => {},
+    }
+}
 
 priv fn state_number(state: ItemState) -> u8 {
     match state { .Active => 1, .Deleted => 2, .Omitted => 3 }
@@ -208,7 +228,7 @@ priv fn read_item_version(bytes: [u8], mut v: ItemVersion) fails { Error } {
         let label = std.slice.to_vec(r.text(0, MAX_LABEL_LEN)?)
         v.content.fields.push(Field.new(kind, move label, []))
         let value = r.bytes(0, MAX_VALUE_LEN)?
-        if is_known_kind(kind) && !value.is_valid_utf8() { fail .Utf8 }
+        check_value(kind, value)?
         v.content.fields[v.content.fields.len() - 1].value = std.slice.to_vec(value)
     }
     if r.position() > MAX_ITEM_VERSION_LEN { fail .Limit }

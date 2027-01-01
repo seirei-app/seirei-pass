@@ -2,21 +2,19 @@
 namespace seirei.vault
 
 /// Reads `exact`, `same`, or `never`, a space, and an origin. Another text is no website.
-priv fn website_from(text: [u8]) -> Option<Website> {
-    let space = std.bytes.find_byte(text, 0, text.len(), ' ')
-    if space == text.len() { return .None }
-    let name = text[0..space]
-    let mode: WebsiteMode = if name == b"exact" { .ExactHost } else if name == b"same" { .SameSite } else { .Never }
-    if mode == .Never && name != b"never" { return .None }
-    .Some(Website { mode, origin: std.slice.to_vec(text[space + 1..]) })
+priv fn website_from(text: str) -> Option<(WebsiteMode, str)> {
+    let parts = text.split(" ")
+    if parts.len() != 2 { return .None }
+    let mode: WebsiteMode = match parts[0] { "exact" => .ExactHost, "same" => .SameSite, "never" => .Never, _ => return .None }
+    .Some((mode, parts[1].clone()))
 }
 
 /// How a page matches a website, as text. `none` if it does not.
 priv fn matched(website: str, page: str) -> str needs { std.test.Asserts } {
-    let .Some(w) = website_from(std.bytes.of_str(website)) else { return std.test.fail_msg_tag(website) }
-    let .Some(saved) = Origin.parse(w.origin) else { return std.test.fail_msg_tag(website) }
+    let .Some((mode, origin)) = website_from(website) else { return std.test.fail_msg_tag(website) }
+    let .Some(saved) = Origin.parse(std.bytes.of_str(origin)) else { return std.test.fail_msg_tag(website) }
     let .Some(at) = Origin.parse(std.bytes.of_str(page)) else { return std.test.fail_msg_tag(page) }
-    match match_website(saved, w.mode, at) { .Some(.SameHost) => "host", .Some(.OtherHost) => "other", .Some(.ShortcutOnly) => "shortcut", .None => "none" }
+    match match_website(saved, mode, at) { .Some(.SameHost) => "host", .Some(.OtherHost) => "other", .Some(.ShortcutOnly) => "shortcut", .None => "none" }
 }
 
 priv fn expect_matches(cases: [(str, str, str)]) needs { std.test.Asserts } {
@@ -124,11 +122,4 @@ test "a website with the mode Never matches nothing" {
         ("never https://example.com", "https://www.example.com", "none"),
         ("never http://localhost", "http://localhost", "none"),
     ])
-}
-
-test "no website is read from an item, because the format cannot store one yet" {
-    let c = ItemContent.new(b"https://example.com", [], [
-        Field.new(KIND_TEXT, b"website", b"https://example.com"), Field.new(KIND_HIDDEN_TEXT, b"url", b"same https://example.com"),
-    ])
-    assert stored_websites(c).is_empty()
 }

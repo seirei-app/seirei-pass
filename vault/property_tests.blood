@@ -39,6 +39,30 @@ priv fn draw_number(mut t: std.Tape, max: u64) -> u64 {
     match t.pick(4) { 0 => std.num.min(t.pick(3), max), 1 => max, _ => t.pick(max + 1) }
 }
 
+/// A canonical origin of at most `MAX_ORIGIN_LEN` bytes, and sometimes of exactly that many.
+priv fn draw_origin(mut t: std.Tape) -> str {
+    let host = ""
+    let kind = t.pick(6)
+    match kind {
+        0 => host.push("${t.pick(256)}.${t.pick(256)}.${t.pick(256)}.${t.pick(256)}"),
+        1 => host.push(["[::]", "[::1]", "[2001:db8::ff00:42:8329]", "[1:0:2:3:4:5:6:7]"][t.pick(4)]),
+        _ => {
+            for _ in 0..t.pick(4) {
+                for _ in 0..1 + t.pick(9) { host.push(["a", "q", "z", "0", "9", "-", "_", "xn--"][t.pick(8)]) }
+                host.push(".")
+            }
+            // A last label that is no number, so that the host is no IPv4 address.
+            host.push(["example", "test", "co.uk", "github.io", "localhost", "xn--p1ai", "test."][t.pick(7)])
+        },
+    }
+    let scheme = if t.pick(3) == 0 { "http" } else { "https" }
+    let port = ["", ":8443", ":0", ":65535"][t.pick(4)].clone()
+    if kind > 1 && t.pick(20) == 1 { host = "${"a".repeat(MAX_ORIGIN_LEN - scheme.len() - 3 - host.len() - port.len())}$host" }
+    "$scheme://$host$port"
+}
+/// The value of a website field, built here and not by the package.
+priv fn draw_website(mut t: std.Tape) -> Vec<u8> { website_value(draw_origin(mut t), (1 + t.pick(3)).to_u8()) }
+
 priv fn draw_version(mut t: std.Tape) -> std.crypto.Secret<ItemVersion> {
     let v: ItemVersion = std.crypto.Wipe.wipe_blank()
     v.item_id = draw_id<ItemTag>(mut t)
@@ -61,9 +85,9 @@ priv fn draw_version(mut t: std.Tape) -> std.crypto.Secret<ItemVersion> {
         }
         v.content.tags.sort_by { a, b => std.slice.cmp<u8>(a, b) }
         for _ in 0..t.pick(5) {
-            let kind = (1 + t.pick(4)).to_u16()
-            // Only the kinds that the app does not know can hold bytes that are not text.
-            let value = if is_known_kind(kind) { draw_text(mut t, 200) } else { draw_bytes(mut t, 200) }
+            let kind = (1 + t.pick(5)).to_u16()
+            // Only the kinds that the app does not know can hold any bytes.
+            let value = match kind { 1 | 2 => draw_text(mut t, 200), 3 => draw_website(mut t), _ => draw_bytes(mut t, 200) }
             v.content.fields.push(Field.new(kind, draw_text(mut t, MAX_LABEL_LEN), move value))
         }
     }
@@ -191,6 +215,62 @@ test "a damaged item version is refused or encodes to the same bytes" {
         }
     }
     assert accepted > 1_000 && accepted < 19_000
+}
+
+/// Whether decoding `value` fails, or gives a website whose field holds the same bytes.
+priv fn website_is_canonical(value: [u8], mut accepted: u64) -> bool {
+    let .Ok(w) = try decode_website(value) else { return true }
+    accepted += 1
+    match try Field.website(b"Website", w.origin, w.mode) { .Ok(again) => again.value == value, .Err(_) => false }
+}
+
+test "every generated website decodes to itself" {
+    verify.property(seed: 26_010, trials: 20_000) { mut t =>
+        let origin = draw_origin(mut t)
+        let mode = (1 + t.pick(3)).to_u8()
+        match try Field.website(b"Website", std.bytes.of_str(origin), mode_of(mode)) {
+            .Ok(field) => {
+                let accepted: u64 = 0
+                let same = match try field.as_website() {
+                    .Ok(.Some(w)) => w.origin == std.bytes.of_str(origin) && w.mode == mode_of(mode),
+                    _ => false,
+                }
+                same && field.value == website_value(origin, mode) && website_is_canonical(field.value, mut accepted) && accepted == 1
+            },
+            .Err(_) => false,
+        }
+    }
+}
+
+test "a damaged website is refused or encodes to the same bytes" {
+    let accepted: u64 = 0
+    verify.property(seed: 26_011, trials: 20_000) { mut t =>
+        website_is_canonical(damage_bytes(mut t, draw_website(mut t)), mut accepted)
+    }
+    std.test.assert_msg(accepted > 300 && accepted < 5_000, "$accepted accepted")
+}
+
+test "random bytes never crash the decoder of a website" {
+    let accepted: u64 = 0
+    let r = std.rand.seeded(26_012)
+    for n in 0..40_000 {
+        let bytes = std.rand.stream_bytes(r.next(), r.below(if n % 4 == 3 { 40 } else { 400 }))
+        // Three quarters have a length that fits. Of these, two thirds start as an origin, and half of
+        // those go on with bytes that a host and a port can have.
+        if n % 4 != 0 && bytes.len() > 4 {
+            let len = bytes.len() - 5
+            let header: [u8; 4] = [0, 0, (len >> 8).to_u8(), len.to_u8()]
+            let _ = std.slice.copy_bytes(mut bytes[0..4], header)
+            if n % 4 != 1 && len > 8 { let _ = std.slice.copy_bytes(mut bytes[4..12], b"https://") }
+            if n % 4 == 3 && len > 8 {
+                let set = b"abcdefghijklmnopqrstuvwxyz0123456789.-:"
+                for i in 12..bytes.len() - 1 { bytes[i] = set[bytes[i].to_u64() % set.len()] }
+                bytes[bytes.len() - 1] %= 5
+            }
+        }
+        assert website_is_canonical(bytes, mut accepted)
+    }
+    std.test.assert_msg(accepted > 300 && accepted < 10_000, "$accepted accepted")
 }
 
 test "a damaged manifest is refused or encodes to the same bytes" {

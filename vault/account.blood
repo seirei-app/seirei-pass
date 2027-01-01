@@ -467,17 +467,6 @@ pub fn Account.with_item<R: ?Discard>(a: Account, vault: Id<VaultTag>, item: Id<
 /// Adds an item in memory. The caller still has to wipe `content`.
 pub fn Account.add_item(mut a: Account, vault: Id<VaultTag>, content: std.crypto.Secret<ItemContent>) -> Id<ItemTag>
     needs { std.sys.Clock, std.sys.Random } fails { EditError } {
-    add_item_with(mut a, vault, content, stored_websites)?
-}
-
-/// The functions that end in `_with` take the reader of the websites, so that tests can have some
-/// before the format does. It is no field of the account, because a `fn` cannot move to a thread.
-priv fn add_item_with(
-    mut a: Account,
-    vault: Id<VaultTag>,
-    content: std.crypto.Secret<ItemContent>,
-    websites_of: fn(ItemContent) -> Vec<Website>,
-) -> Id<ItemTag> needs { std.sys.Clock, std.sys.Random } fails { EditError } {
     if a.is_read_only() { fail .ReadOnly }
     if a.current_key(vault) is .None { fail .NotFound }
     if a.items.len() >= MAX_ITEMS { fail .Rejected(.Limit) }
@@ -485,7 +474,7 @@ priv fn add_item_with(
     let id = Id.random<ItemTag>() catch { e => fail EditError.Rejected(e) }
     let now = now_ms()
     put_new_item(mut a, vault, id, content, now)?
-    a.index_edit(vault, id, websites_of)
+    a.index_edit(vault, id)
     id
 }
 
@@ -504,16 +493,6 @@ priv fn put_new_item(mut a: Account, vault: Id<VaultTag>, id: Id<ItemTag>, conte
 /// Replaces the content of an active item in memory. The caller still has to wipe `content`.
 pub fn Account.update_item(mut a: Account, vault: Id<VaultTag>, item: Id<ItemTag>, content: std.crypto.Secret<ItemContent>)
     needs { Crypto, std.sys.Clock, std.sys.Fs, std.sys.Random } fails { EditError } {
-    update_item_with(mut a, vault, item, content, stored_websites)?
-}
-
-priv fn update_item_with(
-    mut a: Account,
-    vault: Id<VaultTag>,
-    item: Id<ItemTag>,
-    content: std.crypto.Secret<ItemContent>,
-    websites_of: fn(ItemContent) -> Vec<Website>,
-) needs { Crypto, std.sys.Clock, std.sys.Fs, std.sys.Random } fails { EditError } {
     let (i, old) = a.editable_item(vault, item)?
     if !old.known || !content.with_secret({ c => c.item_type == old.item_type && c.is_known() }) { fail .UnknownType }
     let change = Id.random<ChangeTag>() catch { e => fail EditError.Rejected(e) }
@@ -524,7 +503,7 @@ priv fn update_item_with(
         .Err(e) => fail .Rejected(e),
     }
     a.replace_unsaved(i, time, move version)
-    a.index_edit(vault, item, websites_of)
+    a.index_edit(vault, item)
 }
 
 /// Deletes an active item in memory. Its record stays, without content, so that sync can work.
@@ -534,7 +513,7 @@ pub fn Account.delete_item(mut a: Account, vault: Id<VaultTag>, item: Id<ItemTag
     if a.items[i].saved is .None {
         // Nothing outside this process has ever seen the item.
         wipe_item_slot(a.items.swap_remove(i) catch { _ => fail EditError.NotFound })
-        a.index_edit(vault, item, stored_websites)
+        a.index_edit(vault, item)
         return
     }
     let change = Id.random<ChangeTag>() catch { e => fail EditError.Rejected(e) }
@@ -543,7 +522,7 @@ pub fn Account.delete_item(mut a: Account, vault: Id<VaultTag>, item: Id<ItemTag
         e => fail EditError.Rejected(e),
     }
     a.replace_unsaved(i, time, move version)
-    a.index_edit(vault, item, stored_websites)
+    a.index_edit(vault, item)
 }
 
 /// Puts the version that an edit just made into the index, or removes the item if it is not active
@@ -551,22 +530,17 @@ pub fn Account.delete_item(mut a: Account, vault: Id<VaultTag>, item: Id<ItemTag
 ///
 /// An undo (XC-5) and the merge of a conflict can leave the displayed version on the disk. They must
 /// call `index_text` with the version that `with_item` lends after them, and then `replace_entry`.
-priv fn Account.index_edit(
-    mut a: Account,
-    vault: Id<VaultTag>,
-    item: Id<ItemTag>,
-    websites_of: fn(ItemContent) -> Vec<Website>,
-) {
+priv fn Account.index_edit(mut a: Account, vault: Id<VaultTag>, item: Id<ItemTag>) {
     if a.index.state == .NotBuilt { return }
     let text: Option<std.crypto.Secret<IndexedText>> = match try a.find_item(vault, item) {
-        .Ok(i) => unsaved_text(a.items[i], websites_of),
+        .Ok(i) => unsaved_text(a.items[i]),
         .Err(_) => .None,
     }
     replace_entry(mut a.index, vault, item, move text)
 }
 
-priv fn unsaved_text(slot: ItemSlot, websites_of: fn(ItemContent) -> Vec<Website>) -> Option<std.crypto.Secret<IndexedText>> {
-    match slot.unsaved { .Some(secret) => secret.with_secret { v => index_text(v, websites_of) }, .None => .None }
+priv fn unsaved_text(slot: ItemSlot) -> Option<std.crypto.Secret<IndexedText>> {
+    match slot.unsaved { .Some(secret) => secret.with_secret { v => index_text(v) }, .None => .None }
 }
 
 /// Reads at most `max_items` more items into the index that `match_page` and `search_items` use, and
@@ -576,11 +550,6 @@ priv fn unsaved_text(slot: ItemSlot, websites_of: fn(ItemContent) -> Vec<Website
 /// are allowed at any time. An item that cannot be read is left out, and `unread_items` lists it. If
 /// the index is complete, a call reads up to `max_items` of those again.
 pub fn Account.build_index(mut a: Account, max_items: u64) -> u64 needs { Crypto, std.sys.Fs } {
-    build_index_with(mut a, max_items, stored_websites)
-}
-
-priv fn build_index_with(mut a: Account, max_items: u64, websites_of: fn(ItemContent) -> Vec<Website>) -> u64
-    needs { Crypto, std.sys.Fs } {
     if a.index.state == .NotBuilt {
         for vault in a.vaults() {
             for item in a.items(vault.id) {
@@ -597,7 +566,7 @@ priv fn build_index_with(mut a: Account, max_items: u64, websites_of: fn(ItemCon
     }
     for _ in 0..max_items {
         let .Some((vault, item)) = a.index.pending.try_pop() else { break }
-        match move (try a.with_item(vault, item) { v => index_text(v, websites_of) }) {
+        match move (try a.with_item(vault, item) { v => index_text(v) }) {
             .Ok(text) => add_entry(mut a.index, vault, item, move text),
             .Err(error) => a.index.unread.push(UnreadItem { vault_id: vault, item_id: item, error }),
         }

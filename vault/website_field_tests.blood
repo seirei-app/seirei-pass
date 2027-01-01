@@ -1,0 +1,224 @@
+/// The website field of `vault-format.md`, "Website", byte by byte.
+namespace seirei.vault
+
+/// The value of a website field, built here and not by the package: a length of 4 bytes, the origin,
+/// and the number of the mode.
+priv fn website_value(origin: str, mode: u8) -> Vec<u8> { value_of(origin.len(), std.bytes.of_str(origin), [mode]) }
+
+/// A value with any length, any bytes as the origin, and any bytes after it.
+priv fn value_of(len: u64, origin: [u8], rest: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = [(len >> 24).to_u8(), (len >> 16).to_u8(), (len >> 8).to_u8(), len.to_u8()]
+    for c in origin { out.push(c) }
+    for c in rest { out.push(c) }
+    out
+}
+
+/// `https://`, a host of one label, and `.test`, with `len` bytes together.
+priv fn long_origin(len: u64) -> str { "https://${"a".repeat(len - 13)}.test" }
+
+priv fn mode_of(number: u8) -> WebsiteMode { match number { 1 => .ExactHost, 2 => .SameSite, _ => .Never } }
+
+/// An active version that holds only one field.
+priv fn version_with(kind: u16, value: [u8]) -> std.crypto.Secret<ItemVersion> {
+    let v: ItemVersion = std.crypto.Wipe.wipe_blank()
+    v.item_id = Id { raw: [1u8; 16] }
+    v.change_id = Id { raw: [2u8; 16] }
+    v.content.item_type = ITEM_TYPE_GENERIC
+    v.content.fields.push(Field.new(kind, b"Website", std.slice.to_vec(value)))
+    std.crypto.Secret.from_mut<ItemVersion>(mut v)
+}
+
+/// What each reader of a value, and the encoder of an item version, say about it.
+priv fn expect_value(value: [u8], want: Result<(), Error>, name: str) needs { std.test.Asserts } {
+    let decoded: Result<(), Error> = match try decode_website(value) { .Ok(_) => .Ok(()), .Err(e) => .Err(e) }
+    std.test.assert_msg(decoded == want, "$name: decode_website")
+
+    let field = Field.new(3, b"Website", std.slice.to_vec(value))
+    let viewed: Result<(), Error> = match try field.as_website() {
+        .Ok(.Some(_)) => .Ok(()),
+        .Ok(.None) => .Err(.Backend),
+        .Err(e) => .Err(e),
+    }
+    std.test.assert_msg(viewed == want, "$name: as_website")
+
+    let version = version_with(3, value)
+    defer version.wipe()
+    // The bytes of the version, also if it breaks a rule.
+    let bytes = version.with_secret { v =>
+        let size = Writer.measure()
+        write_item_version(mut size, v)
+        let w = size.sized()
+        write_item_version(mut w, v)
+        w.finish()
+    }
+    let read: Result<(), Error> = match move (try decode_item_version(bytes)) {
+        .Ok(v) => {
+            let same = v.with_secret { x => x.content.fields[0].value == value }
+            v.wipe()
+            if same { .Ok(()) } else { .Err(.Backend) }
+        },
+        .Err(e) => .Err(e),
+    }
+    std.test.assert_msg(read == want, "$name: decode_item_version")
+    let written: Result<(), Error> = match move version.with_secret({ v => try encode_item_version(v) }) {
+        .Ok(b) => {
+            let same = b.expose_bytes() == bytes
+            b.wipe()
+            if same { .Ok(()) } else { .Err(.Backend) }
+        },
+        .Err(e) => .Err(e),
+    }
+    std.test.assert_msg(written == want, "$name: encode_item_version")
+}
+
+/// The same bytes as an origin, through `Field.website`.
+priv fn made_from(origin: [u8], mode: WebsiteMode = .SameSite) -> Result<(), Error> {
+    match try Field.website(b"Website", origin, mode) { .Ok(_) => .Ok(()), .Err(e) => .Err(e) }
+}
+
+test "a website is a length, an origin, and a mode, and nothing else" {
+    let bytes: [u8; 24] = b"\x00\x00\x00\x13https://example.com\x02"
+    let field = Field.website(b"Website", b"https://example.com")?
+    assert field.kind == 3 && field.label == b"Website" && field.value == bytes
+    assert Field.website(b"", b"https://example.com", .ExactHost)?.value[23] == 1
+    assert Field.website(b"", b"https://example.com", .SameSite)?.value[23] == 2
+    assert Field.website(b"", b"https://example.com", .Never)?.value[23] == 3
+    for origin in [
+        "https://example.com", "http://a", "https://example.com:8443", "http://localhost:3000", "https://[::1]:8443",
+        "https://10.0.0.1", "https://xn--bcher-kva.example", "https://github.io", long_origin(300),
+    ] {
+        for mode in 1u8..4 {
+            let value = website_value(origin, mode)
+            expect_value(value, .Ok(()), "$origin with the mode $mode")
+            let made = Field.website(b"Website", std.bytes.of_str(origin), mode_of(mode))?
+            assert made.value == value
+            let .Some(w) = made.as_website()? else { return std.test.fail_msg(origin) }
+            assert w.origin == std.bytes.of_str(origin) && w.mode == mode_of(mode)
+        }
+    }
+}
+
+test "the length of an origin is checked before the space that remains" {
+    let good = b"https://example.com"
+    for len in [0u64, 301, 65_536, 4_294_967_295] {
+        expect_value(value_of(len, good, [2]), .Err(.Limit), "the length $len")
+        expect_value(value_of(len, [], []), .Err(.Limit), "the length $len and nothing more")
+    }
+    expect_value(value_of(301, std.bytes.of_str(long_origin(301)), [2]), .Err(.Limit), "a whole origin of 301 bytes")
+    expect_value(value_of(300, good, [2]), .Err(.Truncated), "the length 300 and a shorter origin")
+    assert made_from([]) == .Err(.Limit) && made_from(std.bytes.of_str(long_origin(301))) == .Err(.Limit)
+}
+
+test "a value that is cut anywhere is truncated" {
+    let whole = website_value("https://example.com", 2)
+    for len in 0..whole.len() { expect_value(whole[0..len], .Err(.Truncated), "$len bytes") }
+}
+
+test "every form of malformed UTF-8 in an origin is refused as such" {
+    let cases: [[u8]; 14] = [
+        // A lone continuation byte, a missing one, and bytes that UTF-8 never has.
+        b"\x80", b"\xc3", b"\xc3(", b"\xe2\x82", b"\xf0\x9f\x92", b"\xfe", b"\xff",
+        // Longer than necessary.
+        b"\xc0\xaf", b"\xc1\x81", b"\xe0\x80\xaf", b"\xf0\x80\x80\xaf",
+        // Surrogates, and above U+10FFFF.
+        b"\xed\xa0\x80", b"\xed\xbf\xbf", b"\xf4\x90\x80\x80",
+    ]
+    for i in 0..cases.len() {
+        for (before, after) in [("https://", ".test"), ("", ""), ("https://example.com", "")] {
+            let origin = std.bytes.of_str(before)
+            for c in cases[i] { origin.push(c) }
+            for c in std.bytes.of_str(after) { origin.push(c) }
+            expect_value(value_of(origin.len(), origin, [2]), .Err(.Utf8), "case $i after '$before'")
+            assert made_from(origin) == .Err(.Utf8)
+        }
+    }
+}
+
+test "an origin that is not canonical, or has another scheme, is refused" {
+    for origin in [
+        "https://example.com/", "https://example.com/login", "https://example.com?q", "https://example.com#f",
+        "https://Example.com", "HTTPS://example.com", "https://example.com:443", "http://example.com:80",
+        "https://example.com:08443", "https://example.com:", "https://user@example.com", "https://user:secret@example.com",
+        "ftp://example.com", "file://", "file:///etc/passwd", "wss://example.com", "chrome-extension://abcdefgh", "about:blank",
+        "null", "example.com", "//example.com", "https://", " https://example.com", "https://example.com ", "https://example.com\n",
+        "\u{feff}https://example.com", "https://b\u{fc}cher.example", "https://exam%70le.com", "https://1.2.3", "https://[0::1]", "\u{0}", "x",
+    ] {
+        expect_value(website_value(origin, 2), .Err(.Value), origin)
+        std.test.assert_msg(made_from(std.bytes.of_str(origin)) == .Err(.Value), origin)
+    }
+}
+
+test "a mode other than 1, 2, and 3 is refused, and so is any byte after the mode" {
+    let origin = "https://example.com"
+    for mode in 0u8..=255 {
+        let want: Result<(), Error> = if mode >= 1 && mode <= 3 { .Ok(()) } else { .Err(.Value) }
+        expect_value(website_value(origin, mode), want, "the mode $mode")
+    }
+    for extra in [0u8, 2, 255] { expect_value(value_of(19, b"https://example.com", [2, extra]), .Err(.Trailing), "the byte $extra at the end") }
+}
+
+test "the first defect decides the error" {
+    let bad_text = b"https://\xff.test"
+    let bad_form = b"https://Example.com"
+    // The origin, then the mode, then the end.
+    expect_value(value_of(14, bad_text, [0, 0]), .Err(.Utf8), "text, mode, and end")
+    expect_value(value_of(14, bad_text, []), .Err(.Utf8), "text and no mode")
+    expect_value(value_of(19, bad_form, []), .Err(.Value), "form and no mode")
+    expect_value(value_of(19, bad_form, [2, 0]), .Err(.Value), "form and end")
+    expect_value(value_of(19, b"https://example.com", [4, 0]), .Err(.Value), "mode and end")
+    // Both are `E_VALUE`, so only the error of the text shows that the origin comes first.
+    expect_value(value_of(19, bad_form, [0]), .Err(.Value), "form and mode")
+    // The length counts before the text that it covers.
+    expect_value(value_of(0, bad_text, [2]), .Err(.Limit), "length and text")
+    expect_value(value_of(40, bad_text, [2]), .Err(.Truncated), "space and text")
+}
+
+test "a field of another kind is no website, whatever it holds" {
+    for kind in [0u16, 1, 2, 4, 259, 65_535] {
+        assert Field.new(kind, b"website", website_value("https://example.com", 2)).as_website()? is .None
+        assert Field.new(kind, b"website", b"").as_website()? is .None
+    }
+}
+
+test "a huge origin is refused in every mode" {
+    let huge: Vec<u8> = Vec.filled(67_108_864, 'a')
+    for mode in 1u8..4 { assert made_from(huge, mode_of(mode)) == .Err(.Limit) }
+}
+
+test "unknown kinds are kept byte for byte, and only they make an item unknown" {
+    for (kind, known) in [(1u16, true), (2, true), (3, true), (4, false), (5, false), (259, false), (65_535, false)] {
+        let value = website_value("https://example.com", 2)
+        let content = ItemContent.new(b"t", [], [Field.new(kind, b"Website", value)])
+        assert content.is_known() == known
+        // Bytes that no known kind allows. The encoder also decodes them and compares.
+        let version = version_with(kind, b"\xff\x00\xfe")
+        defer version.wipe()
+        let kept = match move version.with_secret({ v => try encode_item_version(v) }) {
+            .Ok(b) => {
+                b.wipe()
+                true
+            },
+            .Err(_) => false,
+        }
+        assert kept == !known
+    }
+}
+
+test "the websites of an item come only from its website fields, in display order" {
+    let c = ItemContent.new(b"https://title.test", [b"https://tag.test"], [
+        Field.new(KIND_TEXT, b"website", website_value("https://text.test", 2)),
+        Field.website(b"https://label.test", b"https://b.test", .Never)?,
+        Field.new(900, b"website", website_value("https://unknown.test", 2)),
+        Field.website(b"", b"https://a.test", .ExactHost)?,
+        Field.new(KIND_HIDDEN_TEXT, b"website", website_value("https://hidden.test", 2)),
+        Field.website(b"", b"https://b.test")?,
+    ])
+    // A newer version of the app can have other types of items.
+    for item_type in [ITEM_TYPE_GENERIC, 900] {
+        c.item_type = item_type
+        let found = stored_websites(c)
+        let lines: Vec<str> = []
+        for i in 0..found.len() { lines.push("${mode_number(found[i].mode)} ${text_of(found[i].origin.text)}") }
+        assert lines == ["3 https://b.test", "1 https://a.test", "2 https://b.test"]
+    }
+}
