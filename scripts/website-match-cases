@@ -1,0 +1,170 @@
+#!/usr/bin/env node
+// Prints generated origins and matches with the results that the matching rules of
+// docs/specs/browser-extension.md give. This is the second, independent implementation of BX-01: it
+// takes origins from Node's URL parser, and reads the Public Suffix List itself.
+// Usage: scripts/website-match-cases <seed> <number of origins> <number of matches>
+//
+// Each line has fields with a tab between them. Origins are hexadecimal, because some are not text.
+//   origin  <origin>  <site, "exact" if the host has none, or "invalid">
+//   match   <saved origin>  <mode>  <page origin>  <kind of the match, or "none">
+import { readFileSync } from "node:fs";
+import { domainToASCII } from "node:url";
+
+const [seed, originCount, matchCount] = process.argv.slice(2).map(Number);
+if (![seed, originCount, matchCount].every(Number.isSafeInteger)) {
+	console.error("Usage: scripts/website-match-cases <seed> <number of origins> <number of matches>");
+	process.exit(2);
+}
+
+const list = readFileSync(new URL("../vault/public_suffix_list/public_suffix_list.dat", import.meta.url), "utf8");
+const rules = list
+	.split("\n")
+	.map((line) => line.trim())
+	.filter((line) => line !== "" && !line.startsWith("//"));
+// Labels from the last one to the first one, as publicsuffix.org describes the algorithm.
+const rulesByLastLabel = new Map();
+for (const rule of rules) {
+	const exception = rule.startsWith("!");
+	const labels = (exception ? rule.slice(1) : rule)
+		.split(".")
+		// Alone, a label such as "001" would become an IPv4 address.
+		.map((label) => (/^[\x00-\x7f]*$/.test(label) ? label : domainToASCII(label)))
+		.reverse();
+	if (!rulesByLastLabel.has(labels[0])) rulesByLastLabel.set(labels[0], []);
+	rulesByLastLabel.get(labels[0]).push({ labels, exception });
+}
+
+function siteOf(host) {
+	if (host.startsWith("[") || /^\d+\.\d+\.\d+\.\d+$/.test(host)) return null;
+	const labels = host.split(".").reverse();
+	if (labels.includes("")) return null;
+	const matching = (rulesByLastLabel.get(labels[0]) ?? []).filter(
+		(rule) => rule.labels.length <= labels.length && rule.labels.every((label, i) => label === "*" || label === labels[i]),
+	);
+	const exception = matching.find((rule) => rule.exception);
+	const suffixLength = exception ? exception.labels.length - 1 : Math.max(1, ...matching.map((rule) => rule.labels.length));
+	return labels.length > suffixLength ? labels.slice(0, suffixLength + 1).reverse().join(".") : null;
+}
+
+// XV-1 gives an origin at most 300 bytes. The URL standard has no such limit.
+function parse(text) {
+	if (text.length > 300 || !URL.canParse(text)) return null;
+	const url = new URL(text);
+	if (url.origin !== text || !["http:", "https:"].includes(url.protocol)) return null;
+	const standard = url.protocol === "https:" ? 443 : 80;
+	const port = url.port === "" ? standard : Number(url.port);
+	return { secure: standard === 443, host: url.hostname, port, onStandardPort: port === standard, site: siteOf(url.hostname) };
+}
+
+function kindOf(saved, mode, page) {
+	if (mode === "Never") return "none";
+	if (saved.secure && !page.secure) return "none";
+	const bothStandard = saved.onStandardPort && page.onStandardPort;
+	const savedPlace = saved.host === page.host && (saved.port === page.port || bothStandard);
+	const wholeSite = saved.site !== null && saved.site === page.site && page.onStandardPort;
+	if (savedPlace) return "SameHost";
+	if (!wholeSite) return "none";
+	if (mode === "ExactHost") return "ShortcutOnly";
+	return saved.host === page.host ? "SameHost" : "OtherHost";
+}
+
+// mulberry32
+let state = seed >>> 0;
+function random() {
+	state = (state + 0x6d2b79f5) >>> 0;
+	let t = state;
+	t = Math.imul(t ^ (t >>> 15), t | 1);
+	t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+	return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const below = (n) => Math.floor(random() * n);
+const pick = (values) => values[below(values.length)];
+const chance = (p) => random() < p;
+
+// Few labels, so that equal ones are common.
+const words = ["a", "b", "www", "login", "example", "xn--mnchen-3ya", "xn--e1afmkfd", "my_host", "1", "com", "co", "0x", "x--y"];
+const unicode = ["münchen", "пример", "例え", "ÉCOLE", "straße", "Example", "bücher"];
+const oddRules = rules.filter((rule) => /^[!*]/.test(rule) || /[^\x00-\x7f]/.test(rule));
+const commonRules = ["com", "co.uk", "com.br", "github.io", "*.ck", "!www.ck", "*.kawasaki.jp", "!city.kawasaki.jp", "io", "jp"];
+
+const label = () => (chance(0.1) ? domainToASCII(pick(unicode)) : pick(words));
+function suffix() {
+	const rule = pick(chance(0.4) ? commonRules : chance(0.4) ? oddRules : rules);
+	return domainToASCII(rule.replace(/^!/, "").replace("*", pick(words)));
+}
+const hex = (max) => below(max).toString(16);
+function address() {
+	if (chance(0.5)) return [pick([10, 127, 192, 0]), pick([0, 168]), below(3), below(256)].join(".");
+	const pieces = Array.from({ length: 8 }, () => (chance(0.6) ? "0" : hex(pick([16, 65536]))));
+	return new URL(`http://[${pieces.join(":")}]`).hostname;
+}
+function host() {
+	if (chance(0.08)) return address();
+	if (chance(0.06)) return pick(["localhost", "router", "nas.home.arpa", "printer.internal", "a.b.internal"]);
+	const labels = Array.from({ length: below(4) }, label);
+	const name = [...labels, suffix()].join(".");
+	return chance(0.03) ? `${name}.` : name;
+}
+const port = () => (chance(0.7) ? "" : `:${pick([80, 443, 8080, 8443, 0, 65535, below(65536)])}`);
+const scheme = () => pick(["https", "https", "http"]);
+// The parser brings each origin into its standard form, or the draw is repeated.
+function origin(s = scheme(), h = host(), p = port()) {
+	for (;;) {
+		const text = `${s}://${h}${p}`;
+		if (URL.canParse(text) && parse(new URL(text).origin)) return new URL(text).origin;
+		h = host();
+		p = port();
+	}
+}
+
+/// A page that differs from the saved origin in one or two places.
+function near(saved) {
+	const url = new URL(saved);
+	let [s, h, p] = [url.protocol.slice(0, -1), url.hostname, url.port === "" ? "" : `:${url.port}`];
+	for (let i = 0; i < 1 + below(2); i++) {
+		const labels = h.split(".");
+		const change = below(10);
+		if (change === 0) s = scheme();
+		else if (change === 1) p = port();
+		else if (change === 2) h = `${label()}.${h}`;
+		else if (change === 3) h = labels.slice(1).join(".") || h;
+		else if (change === 4) h = [label(), ...labels.slice(1)].join(".");
+		else if (change === 5) h = `${pick(["not", "x-", "a"])}${h}`;
+		else if (change === 6) h = `${h}.${pick(["evil.test", "com", "example.com", "github.io"])}`;
+		else if (change === 7) h = [...labels.slice(0, -1), pick(["com", "net", "io", "ck", "jp", "uk"])].join(".");
+		else if (change === 8) h = [...labels.slice(0, 1), suffix()].join(".");
+		else h = h.endsWith(".") ? h.slice(0, -1) : h;
+	}
+	return origin(s, h, p);
+}
+
+/// Text that is often not an origin in its standard form.
+function damaged() {
+	const text = origin();
+	const at = below(text.length + 1);
+	const noise = ["/", ":", "@", "%", "%41", "#", "?", " ", "\t", "\n", "\0", "\x7f", "A", ".", "..", "-", "_", "0", "é", "[", "]", "\\", "|", "^", "<", "443", "!", "~", "*"];
+	const change = below(11);
+	if (change < 4) return text.slice(0, at) + pick(noise) + text.slice(at);
+	if (change === 4) return text.slice(0, at) + text.slice(at + 1);
+	if (change === 5) return text + pick(["/", ":80", ":443", ":", ":080", ":65536", "/path", "?q", "#f", ".", ":+1", ":8080"]);
+	if (change === 6) return text.slice(0, at) + text.slice(at).toUpperCase();
+	if (change === 7) return pick(["null", "", "ftp://example.com", "file://", "https://", "http:example.com", "//example.com", "https:/example.com", "https://user@example.com", "ws://example.com", "https:///example.com", "HTTPS://example.com", "about:blank"]);
+	if (change === 8) return `${scheme()}://${pick(["01.2.3.4", "1.2.3", "1.2.3.256", "0x7f.1", "1.2.3.4.", "1.2.3.4.5", "127.1", "a.1", "a.0x1f", "a.0x", "a.0xg", "a.09", "a.1b", "1", "0x", "1.2.3.04", "999.1.1.1", "xn--a.com", "xn--.com", "XN--A.com"])}`;
+	if (change === 9) return `${scheme()}://[${pick(["::", "::1", "0::1", "1::0", "1:2:3:4:5:6:7:8", "1:2:3:4:5:6:7::", "::ffff:1.2.3.4", "::FFFF", "1::2::3", "fe80::1%25eth0", "1:0:0:2:0:0:0:3", "1::2:0:0:0:3", "1:0:0:2::3", "1:0:0:2:0:0:3:4", "1::2:0:0:3:4", "00::1", "1:2:3:4:5:6:7", "1:2:3:4:5:6:7:8:9", "12345::", "::0", "1:0:2:3:4:5:6:7"])}]${chance(0.2) ? pick([".", "x", ":80", ":443", ":8443"]) : ""}`;
+	return `https://${"a".repeat(below(60))}.${"b.".repeat(100 + below(40))}com`;
+}
+
+const lines = [];
+const encode = (text) => Buffer.from(text, "utf8").toString("hex");
+while (lines.length < originCount) {
+	const text = chance(0.4) ? origin() : damaged();
+	const parsed = parse(text);
+	lines.push(["origin", encode(text), parsed ? (parsed.site ?? "exact") : "invalid"].join("\t"));
+}
+while (lines.length < originCount + matchCount) {
+	const saved = origin();
+	const mode = pick(["SameSite", "SameSite", "ExactHost", "ExactHost", "Never"]);
+	const page = chance(0.1) ? origin() : near(saved);
+	lines.push(["match", encode(saved), mode, encode(page), kindOf(parse(saved), mode, parse(page))].join("\t"));
+}
+process.stdout.write(`${lines.join("\n")}\n`);

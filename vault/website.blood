@@ -1,0 +1,38 @@
+/// Which saved websites belong to a page: `browser-extension.md`, "Which login belongs to a page".
+namespace seirei.vault
+
+/// How much of a site a saved website matches.
+@derive(Copy, Eq)
+priv enum WebsiteMode { ExactHost, SameSite, Never }
+
+/// One website of an item, as the item stores it. The origin is private, so its owner must wipe it.
+priv struct Website { priv mode: WebsiteMode, priv origin: Vec<u8> }
+
+/// How a login matches a page. Results are in this order.
+@derive(Copy, Eq, Ord, Show)
+pub enum MatchKind {
+    /// The page has the saved host.
+    SameHost,
+    /// The page has another host of the saved site.
+    OtherHost,
+    /// The login is saved for an exact host, and only "Same site" would match the page. It is a
+    /// result only if the caller asked for the shortcut.
+    ShortcutOnly,
+}
+
+/// How a page matches one saved website, or `.None` if it does not.
+priv fn match_website(saved: Origin, mode: WebsiteMode, page: Origin) -> Option<MatchKind> {
+    if mode == .Never || (saved.scheme == .Https && page.scheme == .Http) { return .None }
+    let same_host = saved.host() == page.host()
+    let same_port = saved.port == page.port || (saved.has_standard_port() && page.has_standard_port())
+    if same_host && same_port { return .Some(.SameHost) }
+    if !page.has_standard_port() || !saved.same_site(page) { return .None }
+    if mode == .ExactHost { return .Some(.ShortcutOnly) }
+    .Some(if same_host { .SameHost } else { .OtherHost })
+}
+
+/// The websites of an item, and the only place that reads them from its content.
+///
+/// It returns nothing yet, because the format has no field kind for a website (XV-1). Never guess
+/// one from a label or a text.
+priv fn stored_websites(_content: ItemContent) -> Vec<Website> { [] }

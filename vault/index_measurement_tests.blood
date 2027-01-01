@@ -1,0 +1,93 @@
+/// Measures the website index on an account that is saved and opened again on the real disk:
+/// `browser-extension.md`, EB-23. Each answer is checked. The times are only printed, because they say
+/// something only for a release build on a quiet computer:
+///
+///     SEIREI_INDEX_LOGINS=5000 blood test --release vault -k "the index answers" --show-output --timeout 600
+namespace seirei.vault
+
+priv const MEASURED_VAULTS: u64 = 8
+
+/// Prints the spread of `times`, which are in nanoseconds.
+priv fn report_times(name: str, mut times: Vec<u64>) needs { std.sys.Stdio } {
+    times.sort()
+    let (p50, p95, max) = (time_at(times, 50), time_at(times, 95), time_at(times, 100))
+    std.sys.Stdio.eprintln("$name: ${times.len()} runs, p50 $p50 us, p95 $p95 us, max $max us")
+}
+
+/// The nearest-rank percentile of sorted times, in microseconds.
+priv fn time_at(times: Vec<u64>, percent: u64) -> u64 { times[(times.len() * percent + 99) / 100 - 1] / 1_000 }
+
+/// Each time includes the wipe of the result.
+priv fn time_matches(name: str, a: Account, pages: Vec<str>, want: u64)
+    needs { std.sys.Stdio, std.test.Asserts } fails { IndexNotReady } {
+    let times: Vec<u64> = []
+    for page in pages {
+        let origin = std.bytes.of_str(page)
+        let start = std.perf.now_ns()
+        let found = a.match_page(origin, false)?
+        let count = found.with_secret { f => f.matches.len() }
+        found.wipe()
+        times.push(std.perf.now_ns() - start)
+        std.test.assert_msg(count == want, "$name: $count matches for $page")
+    }
+    report_times(name, mut times)
+}
+
+priv fn time_searches(name: str, a: Account, texts: Vec<str>, want: u64)
+    needs { std.sys.Stdio, std.test.Asserts } fails { IndexNotReady } {
+    let times: Vec<u64> = []
+    for text in texts {
+        let bytes = std.bytes.of_str(text)
+        let start = std.perf.now_ns()
+        let found = a.search_items(bytes)?
+        let count = found.with_secret { f => f.results.len() }
+        found.wipe()
+        times.push(std.perf.now_ns() - start)
+        std.test.assert_msg(count == want, "$name: $count results for $text")
+    }
+    report_times(name, mut times)
+}
+
+test "the index answers every kind of query for a saved account" {
+    provide { RealDisk, std.sys.SystemStdio, FastCrypto, SecretKeyStore.File } {
+        let logins = std.num.parse_u64(std.sys.Env.var("SEIREI_INDEX_LOGINS") ?? "200")?
+        let queries: u64 = if logins < 1_000 { 50 } else { 1_000 }
+        let tmp = std.test.TempDir.with_prefix("seirei-vault")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let dir = tmp.join("accounts")?
+        let id: Id<AccountTag> = Id { raw: [0u8; 16] }
+        {
+            let a = create_account(dir)?
+            defer a.lock()
+            id = a.id()
+            for _ in 1..MEASURED_VAULTS { let _ = a.add_vault(b"More")? }
+            let vaults = a.vaults()
+            for i in 0..logins {
+                // Each login has a site of its own, and one that all of them share.
+                let sites = ["same https://login.site$i.example", "same https://www.shared.test"]
+                let _ = add_login(mut a, vaults[i % MEASURED_VAULTS].id, "Login of service $i.", sites)?
+            }
+            a.save()?
+        }
+        for _ in 0..5 {
+            let a = open_account(dir, id)?
+            defer a.lock()
+            let start = std.perf.now_ns()
+            let steps: Vec<u64> = []
+            loop {
+                let step = std.perf.now_ns()
+                let left = build_index_with(mut a, 64, synthetic_websites)
+                steps.push(std.perf.now_ns() - step)
+                if left == 0 { break }
+            }
+            std.sys.Stdio.eprintln("build of $logins logins: ${(std.perf.now_ns() - start) / 1_000} us")
+            report_times("build, one step of 64 items", mut steps)
+            time_matches("match, one login", a, ["https://www.site${i * logins / queries}.example" for i in 0..queries], 1)?
+            time_matches("match, no login", a, ["https://www.other$i.example" for i in 0..queries], 0)?
+            time_matches("match, all logins", a, ["https://host$i.shared.test" for i in 0..queries], MAX_RESULTS)?
+            time_searches("search, no item", a, ["nothing $i" for i in 0..queries], 0)?
+            time_searches("search, one item", a, ["SERVICE ${i * logins / queries}." for i in 0..queries], 1)?
+            time_searches("search, all items", a, [(if i % 2 == 0 { "login" } else { "service" }) for i in 0..queries], MAX_RESULTS)?
+        }
+    }
+}

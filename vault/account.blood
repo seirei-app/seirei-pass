@@ -129,6 +129,7 @@ pub linear struct Account {
     priv damage: Vec<Damage>
     // The greatest timestamp of every known version.
     priv clock: Timestamp
+    priv index: WebsiteIndex
 }
 
 /// Makes a new account in a new directory of `accounts_dir`, with one vault, and commits it. The
@@ -164,6 +165,7 @@ pub fn Account.create(accounts_dir: str, password: Password, secret_key: SecretK
         confirmed: true, lost: false, keyset_hash: objects[0].hash, manifest_hash: [0u8; 32],
         device_key_hash: objects[1].hash, vaults: [],
         keys: Vec.new_linear(), items: Vec.new_linear(), damage: [], clock: Timestamp { wall: 0, counter: 0 },
+        index: new_index(),
     }
     errdefer account.lock()
     let _ = account.add_vault(vault_name) catch {
@@ -217,6 +219,7 @@ pub fn Account.open(accounts_dir: str, id: Id<AccountTag>, password: Password, m
         manifest_hash: head.manifest_hash,
         device_key_hash: manifest.device_key_hash, vaults: manifest.vaults.clone(), keys: Vec.new_linear(),
         items: Vec.new_linear(), damage: [], clock: Timestamp { wall: 0, counter: 0 },
+        index: new_index(),
     }
     account.load_objects(manifest)
     account.confirmed = (try flush_head(account.root)).is_ok()
@@ -450,7 +453,7 @@ priv fn Account.find_item(a: Account, vault: Id<VaultTag>, item: Id<ItemTag>) ->
 }
 
 /// Lends the current version of an item to `f`, and wipes it after that. Do not copy secrets out.
-pub fn Account.with_item<R>(a: Account, vault: Id<VaultTag>, item: Id<ItemTag>, f: view ItemVersion -> R from { f }) -> R
+pub fn Account.with_item<R: ?Discard>(a: Account, vault: Id<VaultTag>, item: Id<ItemTag>, f: view ItemVersion -> R from { f }) -> R
     needs { Crypto, std.sys.Fs } fails { EditError } {
     let i = a.find_item(vault, item)?
     if a.items[i].unsaved is .Some(secret) { return secret.with_secret(f) }
@@ -464,6 +467,17 @@ pub fn Account.with_item<R>(a: Account, vault: Id<VaultTag>, item: Id<ItemTag>, 
 /// Adds an item in memory. The caller still has to wipe `content`.
 pub fn Account.add_item(mut a: Account, vault: Id<VaultTag>, content: std.crypto.Secret<ItemContent>) -> Id<ItemTag>
     needs { std.sys.Clock, std.sys.Random } fails { EditError } {
+    add_item_with(mut a, vault, content, stored_websites)?
+}
+
+/// The functions that end in `_with` take the reader of the websites, so that tests can have some
+/// before the format does. It is no field of the account, because a `fn` cannot move to a thread.
+priv fn add_item_with(
+    mut a: Account,
+    vault: Id<VaultTag>,
+    content: std.crypto.Secret<ItemContent>,
+    websites_of: fn(ItemContent) -> Vec<Website>,
+) -> Id<ItemTag> needs { std.sys.Clock, std.sys.Random } fails { EditError } {
     if a.is_read_only() { fail .ReadOnly }
     if a.current_key(vault) is .None { fail .NotFound }
     if a.items.len() >= MAX_ITEMS { fail .Rejected(.Limit) }
@@ -471,6 +485,7 @@ pub fn Account.add_item(mut a: Account, vault: Id<VaultTag>, content: std.crypto
     let id = Id.random<ItemTag>() catch { e => fail EditError.Rejected(e) }
     let now = now_ms()
     put_new_item(mut a, vault, id, content, now)?
+    a.index_edit(vault, id, websites_of)
     id
 }
 
@@ -489,6 +504,16 @@ priv fn put_new_item(mut a: Account, vault: Id<VaultTag>, id: Id<ItemTag>, conte
 /// Replaces the content of an active item in memory. The caller still has to wipe `content`.
 pub fn Account.update_item(mut a: Account, vault: Id<VaultTag>, item: Id<ItemTag>, content: std.crypto.Secret<ItemContent>)
     needs { Crypto, std.sys.Clock, std.sys.Fs, std.sys.Random } fails { EditError } {
+    update_item_with(mut a, vault, item, content, stored_websites)?
+}
+
+priv fn update_item_with(
+    mut a: Account,
+    vault: Id<VaultTag>,
+    item: Id<ItemTag>,
+    content: std.crypto.Secret<ItemContent>,
+    websites_of: fn(ItemContent) -> Vec<Website>,
+) needs { Crypto, std.sys.Clock, std.sys.Fs, std.sys.Random } fails { EditError } {
     let (i, old) = a.editable_item(vault, item)?
     if !old.known || !content.with_secret({ c => c.item_type == old.item_type && c.is_known() }) { fail .UnknownType }
     let change = Id.random<ChangeTag>() catch { e => fail EditError.Rejected(e) }
@@ -499,6 +524,7 @@ pub fn Account.update_item(mut a: Account, vault: Id<VaultTag>, item: Id<ItemTag
         .Err(e) => fail .Rejected(e),
     }
     a.replace_unsaved(i, time, move version)
+    a.index_edit(vault, item, websites_of)
 }
 
 /// Deletes an active item in memory. Its record stays, without content, so that sync can work.
@@ -508,6 +534,7 @@ pub fn Account.delete_item(mut a: Account, vault: Id<VaultTag>, item: Id<ItemTag
     if a.items[i].saved is .None {
         // Nothing outside this process has ever seen the item.
         wipe_item_slot(a.items.swap_remove(i) catch { _ => fail EditError.NotFound })
+        a.index_edit(vault, item, stored_websites)
         return
     }
     let change = Id.random<ChangeTag>() catch { e => fail EditError.Rejected(e) }
@@ -516,6 +543,92 @@ pub fn Account.delete_item(mut a: Account, vault: Id<VaultTag>, item: Id<ItemTag
         e => fail EditError.Rejected(e),
     }
     a.replace_unsaved(i, time, move version)
+    a.index_edit(vault, item, stored_websites)
+}
+
+/// Puts the version that an edit just made into the index, or removes the item if it is not active
+/// any more. Every successful edit of an item must end here.
+///
+/// An undo (XC-5) and the merge of a conflict can leave the displayed version on the disk. They must
+/// call `index_text` with the version that `with_item` lends after them, and then `replace_entry`.
+priv fn Account.index_edit(
+    mut a: Account,
+    vault: Id<VaultTag>,
+    item: Id<ItemTag>,
+    websites_of: fn(ItemContent) -> Vec<Website>,
+) {
+    if a.index.state == .NotBuilt { return }
+    let text: Option<std.crypto.Secret<IndexedText>> = match try a.find_item(vault, item) {
+        .Ok(i) => unsaved_text(a.items[i], websites_of),
+        .Err(_) => .None,
+    }
+    replace_entry(mut a.index, vault, item, move text)
+}
+
+priv fn unsaved_text(slot: ItemSlot, websites_of: fn(ItemContent) -> Vec<Website>) -> Option<std.crypto.Secret<IndexedText>> {
+    match slot.unsaved { .Some(secret) => secret.with_secret { v => index_text(v, websites_of) }, .None => .None }
+}
+
+/// Reads at most `max_items` more items into the index that `match_page` and `search_items` use, and
+/// returns how many remain. 0 means that the index is complete.
+///
+/// Call it after an unlock, from a worker thread, and let go of the account between the calls. Edits
+/// are allowed at any time. An item that cannot be read is left out, and `unread_items` lists it. If
+/// the index is complete, a call reads up to `max_items` of those again.
+pub fn Account.build_index(mut a: Account, max_items: u64) -> u64 needs { Crypto, std.sys.Fs } {
+    build_index_with(mut a, max_items, stored_websites)
+}
+
+priv fn build_index_with(mut a: Account, max_items: u64, websites_of: fn(ItemContent) -> Vec<Website>) -> u64
+    needs { Crypto, std.sys.Fs } {
+    if a.index.state == .NotBuilt {
+        for vault in a.vaults() {
+            for item in a.items(vault.id) {
+                if is_indexed(item.item_type, item.state) { a.index.pending.push((vault.id, item.id)) }
+            }
+        }
+        a.index.state = .Building
+    }
+    if a.index.state == .Ready {
+        for _ in 0..max_items {
+            let .Some(u) = a.index.unread.try_pop() else { break }
+            a.index.pending.push((u.vault_id, u.item_id))
+        }
+    }
+    for _ in 0..max_items {
+        let .Some((vault, item)) = a.index.pending.try_pop() else { break }
+        match move (try a.with_item(vault, item) { v => index_text(v, websites_of) }) {
+            .Ok(text) => add_entry(mut a.index, vault, item, move text),
+            .Err(error) => a.index.unread.push(UnreadItem { vault_id: vault, item_id: item, error }),
+        }
+    }
+    if a.index.pending.is_empty() { a.index.state = .Ready }
+    a.index.pending.len()
+}
+
+/// The active items that are missing in the index, because `build_index` could not read them.
+pub fn Account.unread_items(a: Account) -> [UnreadItem] from { a } { a.index.unread }
+
+/// The logins that belong to the page with the origin `page`. The caller must wipe the result.
+///
+/// A page that has no canonical `http` or `https` origin gets an empty result. Pass `shortcut` only
+/// if the person used the shortcut, because it adds the kind `ShortcutOnly`.
+pub fn Account.match_page(a: Account, page: [u8], shortcut: bool) -> std.crypto.Secret<PageMatches> fails { IndexNotReady } {
+    let .Some(origin) = Origin.parse(page) else { return std.crypto.Secret.new<PageMatches>(std.crypto.Wipe.wipe_blank()) }
+    defer origin.wipe()
+    if a.index.state != .Ready { fail IndexNotReady {} }
+    matches_of(a.index, origin, shortcut)
+}
+
+/// The items whose title or saved host contains `text`. The caller must wipe the result.
+///
+/// It ignores case and spaces at the ends. It never looks at another part of an item. A text that is
+/// empty, not UTF-8, or longer than a title can be gets an empty result.
+pub fn Account.search_items(a: Account, text: [u8]) -> std.crypto.Secret<SearchResults> fails { IndexNotReady } {
+    let .Some(needle) = search_needle(text) else { return std.crypto.Secret.new<SearchResults>(std.crypto.Wipe.wipe_blank()) }
+    defer wipe_bytes(mut needle)
+    if a.index.state != .Ready { fail IndexNotReady {} }
+    results_of(a.index, needle)
 }
 
 /// What a new version takes over from the one that it replaces.
@@ -737,14 +850,15 @@ priv fn Account.clean_up_files(a: Account) needs { SecretKeyStore, std.sys.Fs } 
     clean_up(a.root, reached, a.secret_key_id)
 }
 
-/// Wipes every key and every decrypted item, and releases the lock. Unsaved edits are lost.
+/// Wipes every key, every decrypted item, and the index, and releases the lock. Unsaved edits are lost.
 pub fn Account.lock(move a: Account) needs { std.sys.Fs } {
-    let Account { lock_file, key, keys, items, .. } = a
+    let Account { lock_file, key, keys, items, index, .. } = a
     wipe_account_key(move key)
     Vec.drain_with(move keys) { move slot =>
         let VaultKeySlot { key, hash: _, unsaved: _ } = slot
         wipe_vault_key(move key)
     }
     Vec.drain_with(move items) { move slot => wipe_item_slot(move slot) }
+    wipe_index(move index)
     std.sys.close_quiet(move lock_file)
 }

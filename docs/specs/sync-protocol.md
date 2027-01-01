@@ -1246,7 +1246,7 @@ With an honest server, fair scheduling, and an end to new edits, every member th
 
 ## Open questions
 
-Only Guilherme can close these. The IDs `V`, `S`, and `P` refer to the [project goals](../project-goals.md#open-questions-for-guilherme), and `TM` refers to the [threat model](../threat-model.md#open-questions). This page also proposes answers to the open part of TM2 and to TM3, TM5, TM7, and TM9. They are proposals until Guilherme accepts them.
+Only Guilherme can close these. The IDs `V`, `S`, and `P` refer to the [project goals](../project-goals.md#open-questions-for-guilherme), and `TM` refers to the [threat model](../threat-model.md#open-questions). This page also proposes answers to the open part of TM2 and to TM3, TM5, and TM9. They are proposals until Guilherme accepts them. TM7 is decided: the [Ed25519 verification rule](#ed25519-verification-rule) applies.
 
 | ID | Question | What this page does until then |
 | --- | --- | --- |

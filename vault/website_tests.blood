@@ -1,0 +1,134 @@
+/// The matching rules of `browser-extension.md`, with literal expectations.
+namespace seirei.vault
+
+/// Reads `exact`, `same`, or `never`, a space, and an origin. Another text is no website.
+priv fn website_from(text: [u8]) -> Option<Website> {
+    let space = std.bytes.find_byte(text, 0, text.len(), ' ')
+    if space == text.len() { return .None }
+    let name = text[0..space]
+    let mode: WebsiteMode = if name == b"exact" { .ExactHost } else if name == b"same" { .SameSite } else { .Never }
+    if mode == .Never && name != b"never" { return .None }
+    .Some(Website { mode, origin: std.slice.to_vec(text[space + 1..]) })
+}
+
+/// How a page matches a website, as text. `none` if it does not.
+priv fn matched(website: str, page: str) -> str needs { std.test.Asserts } {
+    let .Some(w) = website_from(std.bytes.of_str(website)) else { return std.test.fail_msg_tag(website) }
+    let .Some(saved) = Origin.parse(w.origin) else { return std.test.fail_msg_tag(website) }
+    let .Some(at) = Origin.parse(std.bytes.of_str(page)) else { return std.test.fail_msg_tag(page) }
+    match match_website(saved, w.mode, at) { .Some(.SameHost) => "host", .Some(.OtherHost) => "other", .Some(.ShortcutOnly) => "shortcut", .None => "none" }
+}
+
+priv fn expect_matches(cases: [(str, str, str)]) needs { std.test.Asserts } {
+    for (website, page, want) in cases {
+        let got = matched(website, page)
+        std.test.assert_msg(got == want, "$website on $page is $got, not $want")
+    }
+}
+
+test "a same-site login matches its site on the standard port, and its own host and port" {
+    expect_matches([
+        ("same https://accounts.example.com", "https://accounts.example.com", "host"),
+        ("same https://accounts.example.com", "https://blog.example.com", "other"),
+        ("same https://accounts.example.com", "https://example.com", "other"),
+        ("same https://accounts.example.com", "https://a.b.example.com", "other"),
+        ("same https://accounts.example.com", "https://example.com:8443", "none"),
+        ("same https://accounts.example.com", "https://accounts.example.com:8443", "none"),
+        ("same https://accounts.example.com", "https://example.org", "none"),
+        ("same https://accounts.example.com", "https://example.co.uk", "none"),
+        ("same https://nas.example.com:8443", "https://nas.example.com:8443", "host"),
+        ("same https://nas.example.com:8443", "https://nas.example.com", "host"),
+        ("same https://nas.example.com:8443", "https://www.example.com", "other"),
+        ("same https://nas.example.com:8443", "https://www.example.com:8443", "none"),
+        ("same https://nas.example.com:8443", "https://nas.example.com:9443", "none"),
+    ])
+}
+
+test "an exact login matches its own host and port, and the rest of the site only with the shortcut" {
+    expect_matches([
+        ("exact https://accounts.example.com", "https://accounts.example.com", "host"),
+        ("exact https://accounts.example.com", "https://blog.example.com", "shortcut"),
+        ("exact https://accounts.example.com", "https://example.com:8443", "none"),
+        ("exact https://accounts.example.com", "https://accounts.example.com:8443", "none"),
+        ("exact https://accounts.example.com", "https://example.org", "none"),
+        ("exact https://blog.example.com", "https://blog.example.com", "host"),
+        ("exact https://nas.example.com:8443", "https://nas.example.com:8443", "host"),
+        ("exact https://nas.example.com:8443", "https://nas.example.com", "shortcut"),
+        ("exact https://nas.example.com:8443", "https://nas.example.com:9443", "none"),
+    ])
+}
+
+test "a login that was saved for https never matches http, and one for http matches both" {
+    expect_matches([
+        ("same https://example.com", "http://example.com", "none"),
+        ("same https://example.com", "http://www.example.com", "none"),
+        ("same https://example.com:8443", "http://example.com:8443", "none"),
+        ("same https://example.com:80", "http://example.com", "none"),
+        ("exact https://example.com", "http://example.com", "none"),
+        ("exact https://example.com", "http://www.example.com", "none"),
+        ("same http://example.com", "http://example.com", "host"),
+        ("same http://example.com", "https://example.com", "host"),
+        ("same http://example.com", "https://www.example.com", "other"),
+        ("same http://example.com", "http://www.example.com", "other"),
+        ("exact http://example.com", "https://example.com", "host"),
+        ("exact http://example.com", "https://www.example.com", "shortcut"),
+        ("same http://example.com:8080", "https://example.com:8080", "host"),
+        // Port 443 of `http` is not its standard port.
+        ("same http://example.com", "http://example.com:443", "none"),
+        ("same http://example.com:443", "https://example.com", "host"),
+    ])
+}
+
+test "hosts are compared by whole labels, and different sites never match" {
+    expect_matches([
+        ("same https://example.com", "https://example.com.evil.test", "none"),
+        ("same https://example.com", "https://notexample.com", "none"),
+        ("same https://example.com", "https://example.com.", "none"),
+        ("same https://example.com", "https://xn--example-9uf.com", "none"),
+        ("same https://xn--bcher-kva.example", "https://xn--bcher-kva.example", "host"),
+        ("same https://xn--bcher-kva.example", "https://www.xn--bcher-kva.example", "other"),
+        ("same https://alice.github.io", "https://bob.github.io", "none"),
+        ("same https://alice.github.io", "https://blog.alice.github.io", "other"),
+        ("same https://alice.github.io", "https://github.io", "none"),
+        ("same https://www.ck", "https://shop.www.ck", "other"),
+        ("same https://www.ck", "https://other.ck", "none"),
+        ("same https://a.shop.ck", "https://b.shop.ck", "none"),
+        ("same https://a.shop.ck", "https://x.a.shop.ck", "other"),
+    ])
+}
+
+test "a host without a site matches only itself, in every mode" {
+    expect_matches([
+        ("same https://1.2.3.4", "https://1.2.3.4", "host"),
+        ("same https://1.2.3.4", "https://9.2.3.4", "none"),
+        ("same https://1.2.3.4:8443", "https://1.2.3.4", "none"),
+        ("exact https://1.2.3.4:8443", "https://1.2.3.4", "none"),
+        ("same https://[2001:db8::1]", "https://[2001:db8::1]", "host"),
+        ("same https://[2001:db8::1]", "https://[2001:db8::2]", "none"),
+        ("same http://localhost:3000", "http://localhost:3000", "host"),
+        ("same http://localhost:3000", "http://localhost", "none"),
+        ("same http://localhost", "https://localhost", "host"),
+        ("same http://localhost", "http://app.localhost", "none"),
+        ("same https://github.io", "https://github.io", "host"),
+        ("same https://github.io", "https://alice.github.io", "none"),
+        ("same https://shop.ck", "https://shop.ck", "host"),
+        ("same https://shop.ck", "https://a.shop.ck", "none"),
+        ("same https://example.com.", "https://example.com.", "host"),
+        ("same https://example.com.", "https://www.example.com.", "none"),
+    ])
+}
+
+test "a website with the mode Never matches nothing" {
+    expect_matches([
+        ("never https://example.com", "https://example.com", "none"),
+        ("never https://example.com", "https://www.example.com", "none"),
+        ("never http://localhost", "http://localhost", "none"),
+    ])
+}
+
+test "no website is read from an item, because the format cannot store one yet" {
+    let c = ItemContent.new(b"https://example.com", [], [
+        Field.new(KIND_TEXT, b"website", b"https://example.com"), Field.new(KIND_HIDDEN_TEXT, b"url", b"same https://example.com"),
+    ])
+    assert stored_websites(c).is_empty()
+}

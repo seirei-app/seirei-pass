@@ -10,7 +10,19 @@ SEIREI_WYCHEPROOF_DIR=$(scripts/fetch-wycheproof \
   x25519_test.json 35c3f5231cf25cc640b524d403461deee9e49441d5d915a3a25b2c8ff5adbe7d)
 SEIREI_VECTORS_DIR=$PWD/docs/specs/test-vectors
 
-export BLOOD_TOOLCHAIN_AUTO=0 SEIREI_WYCHEPROOF_DIR SEIREI_VECTORS_DIR
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+scripts/public-suffix-rules > "$work/public_suffix_rules.blood"
+cmp "$work/public_suffix_rules.blood" vault/public_suffix_rules.blood || {
+  echo "Run: scripts/public-suffix-rules > vault/public_suffix_rules.blood" >&2
+  exit 1
+}
+# The second implementation of the matching rules (BX-01) writes its results here.
+SEIREI_MATCH_CASES=$work/match-cases.tsv
+scripts/website-match-cases 1 40000 60000 > "$SEIREI_MATCH_CASES"
+
+export BLOOD_TOOLCHAIN_AUTO=0 SEIREI_WYCHEPROOF_DIR SEIREI_VECTORS_DIR SEIREI_MATCH_CASES
 members=(vault vault/argon2_rfc vault/smoke)
 blood check "${members[@]}"
 blood lint "${members[@]}"
@@ -19,8 +31,6 @@ blood test "${members[@]}" --show-output --timeout 300
 
 # The tests run without optimization, and most of them on a simulated disk. This program is
 # built for release, and it saves and opens an account on this computer's disk.
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
 blood build seirei.vault_smoke.main -o "$work/smoke"
 mkdir "$work/data"
 "$work/smoke" "$work/data"

@@ -347,7 +347,7 @@ These facts come from the BLOOD v0.0.29 sources, read on 2026-12-31:
 | --- | --- | --- | --- |
 | T27 | A primitive gives wrong output or leaks a secret through timing. | Published test vectors on both the app and the server, and an independent review. S2 and S4 are open. | Test vectors do not find timing leaks or every wrong result. |
 | T28 | A nonce repeats under one key and exposes data. | The proposed XChaCha20-Poly1305 has a 192-bit nonce, which is large enough to choose at random. | A broken random generator defeats this. A cipher with a 96-bit nonce needs stricter rules. |
-| T29 | Two implementations disagree about whether a signature is valid, so devices split. | The protocol defines [one validation rule for Ed25519](https://eprint.iacr.org/2020/1244), and shared vectors cover its edge cases. The server and the vault core both implement the rule and pass these vectors. | TM7 is open, so the rule can still change. |
+| T29 | Two implementations disagree about whether a signature is valid, so devices split. | The protocol defines [one validation rule for Ed25519](https://eprint.iacr.org/2020/1244), and shared vectors cover its edge cases. The server and the vault core both implement the rule and pass these vectors. TM7 records the decision. | The vectors cover known edge cases, not every possible input. |
 | T30 | One ciphertext decrypts under two keys, which can [help an attacker guess a password](https://eprint.iacr.org/2020/1491). | `docs/specs/vault-format.md` must say whether each use needs a key-committing construction. | Neither XChaCha20-Poly1305 nor AES-GCM commits to its key. |
 
 Until S2 and S4 are answered, this model makes no claim that real passwords are safe in Seirei Pass.
@@ -396,7 +396,7 @@ Whether these methods can run on BLOOD code directly is open as B9.
 
 ## Open questions
 
-Only Guilherme can close these questions. They use the prefix `TM` so that they do not collide with the IDs in the [project goals](project-goals.md#open-questions-for-guilherme).
+Only Guilherme can close these questions, except where an entry says that a recommended default settled it. They use the prefix `TM` so that they do not collide with the IDs in the [project goals](project-goals.md#open-questions-for-guilherme).
 
 - **TM1.** What does revocation rotate? The intended design rotates the vault key. If all devices share an account key that wraps the vault keys, a revoked device can unwrap the new vault key as well. G7 then also needs a new account key, or vault keys wrapped separately for each device. New data also needs new item keys, because the revoked device may know the old ones. If the device held the Secret Key, should that change too?
 - **TM2.** Partly answered in [issue #12](https://github.com/seirei-app/seirei-pass/issues/12). Any enrolled device can enroll or revoke another after the person enters the master password on it again, and every other device shows a [notice](specs/sync-protocol.md#device-changes). A person who has lost every device restores a backup file and starts a [new log](specs/sync-protocol.md#recovery). A person who wants to leave a fork warning starts a [new log](specs/sync-protocol.md#starting-a-new-log) from a device that still works. Still open: what is the first trusted entry that a client checks the device list against? The sync protocol proposes the `genesis` operation.
@@ -404,7 +404,7 @@ Only Guilherme can close these questions. They use the prefix `TM` so that they 
 - **TM4.** Where does a device keep the Secret Key and its device key? Operating system key storage could strengthen T13, but it depends on B4 and P3.
 - **TM5.** How does a device log in to the server? OPAQUE was proposed. A signature from the device key might be enough. Recovery does not use the server, so a person with no enrolled device does not need to log in.
 - **TM6.** Which AEAD does the project use, given that BLOOD v0.0.29 has no XChaCha20-Poly1305? Does any use need key commitment? This depends on S2.
-- **TM7.** Which Ed25519 validation rule does the protocol require?
+- **TM7.** Decided on 2026-12-31: the strict [Ed25519 verification rule](specs/sync-protocol.md#ed25519-verification-rule) of the sync protocol, with the key check K1 to K4 and the signature check S1 to S6. The server and the vault core already implement it. This is a recommended default. It was taken under Guilherme's rule of that date, which settles small details of a specification with the recommended default. Guilherme did not answer this question separately.
 - **TM8.** How do devices compare log heads without trusting the server, and what does the app do after it detects a fork? The sync protocol proposes answers. Guilherme decided in [issue #25](https://github.com/seirei-app/seirei-pass/issues/25) that a [new log](specs/sync-protocol.md#starting-a-new-log) ends the frozen state. How does the app treat an honest device whose own files came from an old copy, which can look like a fork? A device restored from a backup file starts a new log and does not have this problem.
 - **TM9.** Which metadata may the server see, and should the app pad sizes?
 - **TM10.** What are the Argon2id parameters, the auto-lock delay, and the clipboard delay? Each value needs a [research log](empirical-research.md) entry. The clipboard delay also applies to the one-time codes of T63.

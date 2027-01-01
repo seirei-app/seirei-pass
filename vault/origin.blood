@@ -1,0 +1,232 @@
+/// Web origins: the canonical text, its parts, and the site that a host belongs to.
+namespace seirei.vault
+
+/// The limit of a saved website: `browser-extension.md`, XV-1.
+priv const MAX_ORIGIN_LEN: u64 = 300
+
+@derive(Copy, Eq)
+priv enum Scheme { Http, Https }
+
+/// A canonical `http` or `https` origin. The text says which website a person uses, so it cannot be
+/// printed or cloned, and its owner must call `wipe`.
+priv struct Origin {
+    priv text: Vec<u8>
+    priv scheme: Scheme
+    priv port: u16
+    /// Where the host is in `text`. An IPv6 address includes its brackets.
+    priv host_start: u64
+    priv host_end: u64
+    /// Where the site starts in `text`: the public suffix and one more label. `.None` if the host
+    /// can match only as an exact host.
+    priv site_start: Option<u64>
+    priv guard: NotCloned
+}
+
+/// `.None` unless `text` is exactly what the URL standard gives for an `http` or `https` origin.
+///
+/// Labels that start with `xn--` are compared as text, so they are not checked any further.
+pub fn Origin.parse(text: [u8]) -> Option<Origin> {
+    if text.len() > MAX_ORIGIN_LEN { return .None }
+    let scheme: Scheme = if std.bytes.starts_with(text, b"https://") { .Https } else { .Http }
+    if scheme == .Http && !std.bytes.starts_with(text, b"http://") { return .None }
+    let host_start: u64 = if scheme == .Https { 8 } else { 7 }
+    let rest = text[host_start..]
+    let bracketed = !rest.is_empty() && rest[0] == '['
+    let len = if bracketed { index_of(rest, ']') + 1 } else { index_of(rest, ':') }
+    if len == 0 || len > rest.len() { return .None }
+    let .Some(port) = parse_port(rest[len..], scheme) else { return .None }
+    let host = rest[0..len]
+    let site: Option<u64> = .None
+    if bracketed {
+        if !is_ipv6(host[1..len - 1]) { return .None }
+    } else {
+        for c in host {
+            if !is_domain_byte(c) { return .None }
+        }
+        if ends_in_number(host) {
+            if !is_ipv4(host) { return .None }
+        } else {
+            site = site_of(host)
+        }
+    }
+    let site_start: Option<u64> = match site { .Some(at) => .Some(host_start + at), .None => .None }
+    .Some(Origin {
+        text: std.slice.to_vec(text), scheme, port, host_start, host_end: host_start + len, site_start,
+        guard: not_cloned(),
+    })
+}
+
+pub fn Origin.host(o: Origin) -> [u8] from { o } { o.text[o.host_start..o.host_end] }
+
+/// Whether the port is the default of the scheme.
+pub fn Origin.has_standard_port(o: Origin) -> bool { o.port == standard_port(o.scheme) }
+
+/// Whether both hosts have a site, and it is the same one.
+pub fn Origin.same_site(a: Origin, b: Origin) -> bool {
+    let .Some(x) = a.site_start else { return false }
+    let .Some(y) = b.site_start else { return false }
+    a.text[x..a.host_end] == b.text[y..b.host_end]
+}
+
+/// Wipes the text. Nothing may match against the origin after that.
+pub fn Origin.wipe(mut o: Origin) {
+    wipe_bytes(mut o.text)
+    o.host_start = 0
+    o.host_end = 0
+    o.site_start = .None
+}
+
+priv fn standard_port(scheme: Scheme) -> u16 { match scheme { .Http => 80, .Https => 443 } }
+
+/// Where the first `byte` is, or the length of `text`.
+priv fn index_of(text: [u8], byte: u8) -> u64 { std.bytes.find_byte(text, 0, text.len(), byte) }
+
+priv fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+/// Decimal without a leading zero, at most `max`.
+priv fn parse_number(text: [u8], max: u64) -> Option<u64> {
+    if text.is_empty() || text.len() > 5 || (text.len() > 1 && text[0] == '0') { return .None }
+    let n: u64 = 0
+    for c in text {
+        if !is_digit(c) { return .None }
+        n = 10 * n + (c - '0').to_u64()
+    }
+    if n > max { .None } else { .Some(n) }
+}
+
+/// `text` is what follows the host: nothing, or `:` and a port that is not the default.
+priv fn parse_port(text: [u8], scheme: Scheme) -> Option<u16> {
+    if text.is_empty() { return .Some(standard_port(scheme)) }
+    if text[0] != ':' { return .None }
+    let .Some(n) = parse_number(text[1..], 65_535) else { return .None }
+    if n.to_u16() == standard_port(scheme) { .None } else { .Some(n.to_u16()) }
+}
+
+/// Whether a canonical domain can contain `c`: ASCII, and neither uppercase nor a forbidden domain
+/// code point of the URL standard.
+priv fn is_domain_byte(c: u8) -> bool {
+    if c <= ' ' || c >= 0x7f || (c >= 'A' && c <= 'Z') { return false }
+    match c { '#' | '%' | '/' | ':' | '<' | '>' | '?' | '@' | '[' | '\\' | ']' | '^' | '|' => false, _ => true }
+}
+
+/// Whether the URL standard parses `host` as an IPv4 address because of its last label.
+priv fn ends_in_number(host: [u8]) -> bool {
+    let end = if host[host.len() - 1] == '.' { host.len() - 1 } else { host.len() }
+    let start = end
+    while start > 0 && host[start - 1] != '.' { start -= 1 }
+    let label = host[start..end]
+    if label.is_empty() { return false }
+    let hex = std.bytes.starts_with(label, b"0x")
+    for c in (if hex { label[2..] } else { label }) {
+        if !is_digit(c) && !(hex && c >= 'a' && c <= 'f') { return false }
+    }
+    true
+}
+
+priv fn is_ipv4(host: [u8]) -> bool {
+    let rest = host
+    for _ in 0..3 {
+        let dot = index_of(rest, '.')
+        if dot == rest.len() || parse_number(rest[0..dot], 255) is .None { return false }
+        rest = rest[dot + 1..]
+    }
+    parse_number(rest, 255) is .Some(_)
+}
+
+/// Whether `text`, without brackets, is how the URL standard writes an IPv6 address.
+priv fn is_ipv6(text: [u8]) -> bool {
+    let pieces: [u16; 8] = [0u16; 8]
+    let count: u64 = 0
+    // How many pieces are before the `::`.
+    let gap: Option<u64> = .None
+    let at: u64 = 0
+    if std.bytes.starts_with(text, b"::") {
+        gap = .Some(0)
+        at = 2
+    }
+    while at < text.len() {
+        if count == 8 { return false }
+        let start = at
+        let piece: u16 = 0
+        while at < text.len() && at < start + 4 && is_lower_hex_digit(text[at]) {
+            piece = (piece << 4) | hex_value(text[at])
+            at += 1
+        }
+        if at == start || (at > start + 1 && text[start] == '0') { return false }
+        pieces[count] = piece
+        count += 1
+        if at == text.len() { break }
+        if text[at] != ':' || at + 1 == text.len() { return false }
+        at += 1
+        if text[at] == ':' {
+            if gap is .Some(_) { return false }
+            gap = .Some(count)
+            at += 1
+        }
+    }
+    let .Some(before) = gap else { return count == 8 && longest_zero_run(pieces).1 < 2 }
+    if count > 6 { return false }
+    let zeros = 8 - count
+    let full: [u16; 8] = [0u16; 8]
+    for i in 0..count { full[if i < before { i } else { i + zeros }] = pieces[i] }
+    longest_zero_run(full) == (before, zeros)
+}
+
+priv fn is_lower_hex_digit(c: u8) -> bool { is_digit(c) || (c >= 'a' && c <= 'f') }
+
+priv fn hex_value(c: u8) -> u16 { (if is_digit(c) { c - '0' } else { c - 'a' + 10 }).to_u16() }
+
+/// Where the first longest run of zeros starts, and its length.
+priv fn longest_zero_run(pieces: [u16; 8]) -> (u64, u64) {
+    let best: (u64, u64) = (0, 0)
+    let start: u64 = 0
+    for i in 0..8 {
+        if pieces[i] != 0 { start = i + 1 }
+        if i + 1 - start > best.1 { best = (start, i + 1 - start) }
+    }
+    best
+}
+
+/// Where the public suffix of `host` and one more label start, as publicsuffix.org defines it.
+/// `.None` for one label, a public suffix, and a host with an empty label.
+priv fn site_of(host: [u8]) -> Option<u64> {
+    let site: Option<u64> = .None
+    let has_suffix = false
+    let previous: Option<u64> = .None
+    let start: u64 = 0
+    loop {
+        let name = host[start..]
+        let len = index_of(name, '.')
+        if len == 0 { return .None }
+        // An exception wins over every rule, and its suffix is the name without the first label.
+        if table_has(EXCEPTIONS, name) { return .Some(start) }
+        let is_last = len == name.len()
+        // The longest rule wins, and without one the last label is the suffix.
+        if !has_suffix && (is_last || table_has(RULES, name) || table_has(WILDCARDS, name[len + 1..])) {
+            has_suffix = true
+            site = previous
+        }
+        if is_last { return site }
+        previous = .Some(start)
+        start += len + 1
+    }
+}
+
+/// Binary search in one of the tables of `public_suffix_rules.blood`.
+priv fn table_has(table: [u8], name: [u8]) -> bool {
+    // Each is the start of a line or the end of the table. The last line has no newline.
+    let lo: u64 = 0
+    let hi = table.len()
+    while lo < hi {
+        let start = (lo + hi) / 2
+        while start > lo && table[start - 1] != '\n' { start -= 1 }
+        let end = start
+        while end < hi && table[end] != '\n' { end += 1 }
+        match std.bytes.cmp(table[start..end], name) {
+            .Equal => return true,
+            .Less => lo = end + 1,
+            .Greater => hi = start,
+        }
+    }
+    false
+}

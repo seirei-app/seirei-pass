@@ -1022,7 +1022,8 @@ An app MUST follow these rules:
 
 - Hold the password, the Secret Key, and every private or symmetric key in the table under [Key hierarchy](#key-hierarchy) in a type that must be wiped and that does not print its content. In BLOOD 0.0.29 that type is `std.crypto.Secret`.
 - Wipe `stretched`, `prk`, `okm`, and the unlock key as soon as the next step has used them.
-- On lock, wipe every key and every decrypted item, and drop the objects that held them.
+- Hold the titles and the websites of the [index](browser-extension.md#index-of-websites) in such a type too, with every changed copy that a search needs, and every result that holds one. They are not keys, but they show where a person has an account. Wipe an entry when an edit replaces or removes it, and never write the index to the disk, a log, or an error.
+- On lock, wipe every key, every decrypted item, and the index, also if it is not complete, and drop the objects that held them.
 - Keep the item keys and decrypted secret fields only while the app needs them.
 - Never use a real secret in a `--dev` build.
 

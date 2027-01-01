@@ -24,22 +24,34 @@ priv fn random_key() -> std.crypto.Secret<Vec<u8>> needs { std.sys.Random } fail
     std.crypto.Secret.from_mut<Vec<u8>>(mut bytes)
 }
 
+/// One `str` field in the form of `vault-format.md`, "Labelled values", as `ed25519_sign` requires. Only
+/// this program uses the label.
+priv fn labelled_message(text: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_str("seirei-pass/test/v1/smoke-message")
+    out.push_byte(0)
+    out.push_u32_be(text.len().to_u32())
+    out.push_str(text)
+    std.bytes.Bytes.into_vec(move out)
+}
+
 /// Signs, verifies, and agrees on a secret with new keys. Returns whether every result is right.
 priv fn device_keys_work() -> bool
     needs { seirei.vault.Crypto, std.sys.Random, std.sys.Stdio } fails { seirei.vault.Error, std.os.Errno } {
     let seed = random_key()?
     defer seed.wipe()
     let public = seirei.vault.Crypto.ed25519_public_key(seed.expose_bytes())?
-    let signature = seirei.vault.Crypto.ed25519_sign(seed.expose_bytes(), b"test only message")?
-    if !seirei.vault.Crypto.ed25519_verify(public, b"test only message", signature) {
+    let message = labelled_message("test only message")
+    let signature = seirei.vault.Crypto.ed25519_sign(seed.expose_bytes(), message)?
+    if !seirei.vault.Crypto.ed25519_verify(public, message, signature) {
         std.sys.Stdio.eprintln("A good signature is refused.")
         return false
     }
-    if seirei.vault.Crypto.ed25519_verify(public, b"test only Message", signature) {
+    if seirei.vault.Crypto.ed25519_verify(public, labelled_message("test only Message"), signature) {
         std.sys.Stdio.eprintln("A signature is accepted for a changed message.")
         return false
     }
-    std.sys.Stdio.eprintln("A signature with a new key is accepted, and refused for a changed message.")
+    std.sys.Stdio.eprintln("A signature of a labelled message is accepted, and refused for a changed message.")
 
     if seirei.vault.Crypto.ed25519_verify(FORGED_KEY, FORGED_MESSAGE, FORGED_SIGNATURE) {
         std.sys.Stdio.eprintln("A forged signature is accepted.")

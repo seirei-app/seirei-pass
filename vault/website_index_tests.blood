@@ -1,0 +1,835 @@
+/// The index through the account: building, queries, edits, and the lock. The format cannot store a
+/// website yet, so these tests read one from each text field with the label `test-website`.
+namespace seirei.vault
+
+priv fn synthetic_websites(c: ItemContent) -> Vec<Website> {
+    let out: Vec<Website> = []
+    for i in 0..c.fields.len() {
+        if c.fields[i].label != b"test-website" { continue }
+        if website_from(c.fields[i].value) is .Some(w) { out.push(move w) }
+    }
+    out
+}
+
+priv fn login(title: str, websites: [str]) -> std.crypto.Secret<ItemContent> {
+    let fields = Vec.new<Field>()
+    for w in websites { fields.push(Field.new(KIND_TEXT, b"test-website", std.bytes.of_str(w))) }
+    let c = ItemContent.new(std.bytes.of_str(title), [], move fields)
+    std.crypto.Secret.from_mut<ItemContent>(mut c)
+}
+
+priv fn add_login(mut a: Account, vault: Id<VaultTag>, title: str, websites: [str]) -> Id<ItemTag>
+    needs { std.sys.Clock, std.sys.Random } fails { EditError } {
+    let content = login(title, websites)
+    defer content.wipe()
+    add_item_with(mut a, vault, content, synthetic_websites)?
+}
+
+priv fn change_login(mut a: Account, vault: Id<VaultTag>, item: Id<ItemTag>, title: str, websites: [str])
+    needs { Crypto, std.sys.Clock, std.sys.Fs, std.sys.Random } fails { EditError } {
+    let content = login(title, websites)
+    defer content.wipe()
+    update_item_with(mut a, vault, item, content, synthetic_websites)?
+}
+
+/// Builds the whole index with the synthetic websites.
+priv fn build_all(mut a: Account) needs { Crypto, std.sys.Fs } {
+    let _ = build_index_with(mut a, MAX_ITEMS, synthetic_websites)
+}
+
+priv fn text_of(bytes: [u8]) -> str { std.bytes.to_str(bytes) ?? "?" }
+
+priv fn kind_text(kind: MatchKind) -> str { match kind { .SameHost => "host", .OtherHost => "other", .ShortcutOnly => "shortcut" } }
+
+/// The matches of a page as text: kind, title, and saved origin of each one.
+priv fn matches(a: Account, page: str, shortcut: bool) -> str fails { IndexNotReady } {
+    let found = a.match_page(std.bytes.of_str(page), shortcut)?
+    defer found.wipe()
+    found.with_secret { f =>
+        let lines: Vec<str> = []
+        for i in 0..f.matches.len() {
+            lines.push("${kind_text(f.matches[i].kind)} ${text_of(f.matches[i].title)} ${text_of(f.matches[i].saved_origin)}")
+        }
+        std.text.join(lines, "; ")
+    }
+}
+
+/// The results of a search as text: the title and the hosts of each one.
+priv fn hits(a: Account, text: str) -> str fails { IndexNotReady } {
+    let found = a.search_items(std.bytes.of_str(text))?
+    defer found.wipe()
+    found.with_secret { f =>
+        let lines: Vec<str> = []
+        for i in 0..f.results.len() {
+            let line = text_of(f.results[i].title)
+            for j in 0..f.results[i].saved_hosts.len() { line.push(" ${text_of(f.results[i].saved_hosts[j])}") }
+            lines.push(line)
+        }
+        std.text.join(lines, "; ")
+    }
+}
+
+/// Counts the objects that are read from the disk.
+priv shareable service Reads {
+    fn add()
+    fn take() -> u64
+}
+priv layer Reads.Counter(): Reads {
+    let count: std.sync.Shared<std.sync.Mutex<u64>> = std.sync.Shared.new_mutex(0u64)
+    fn add() { count.with_mutex { mut n => n += 1 } }
+    fn take() -> u64 { count.with_mutex { mut n => std.mem.replace(mut n, 0) } }
+}
+priv layer CountedCrypto: Crypto needs { Crypto, Reads } {
+    fn aes_256_gcm_open(key: [u8], nonce: [u8], aad: [u8], sealed: [u8], mut out: Vec<u8>) fails { Error } {
+        Reads.add()
+        Crypto.aes_256_gcm_open(key, nonce, aad, sealed, mut out)?
+    }
+    ..
+}
+
+test "a login is found by page, by shortcut, and by search after the index is built" {
+    provide { RulesDisk } {
+        std.sys.Fs.make_dir_all("/data")?
+        let a = create_account(SIM_DIR)?
+        defer a.lock()
+        let vault = a.vaults()[0].id
+        let work = a.add_vault(b"Work")?
+        let _ = add_login(mut a, vault, "Main", ["same https://accounts.example.com"])?
+        let _ = add_login(mut a, work, "Blog", ["exact https://blog.example.com"])?
+        let _ = add_login(mut a, work, "NAS", ["exact https://nas.example.com:8443"])?
+        let _ = add_login(mut a, work, "Old", ["never https://blog.example.com"])?
+        build_all(mut a)
+
+        assert matches(a, "https://accounts.example.com", false)? == "host Main https://accounts.example.com"
+        assert matches(a, "https://blog.example.com", false)? == "host Blog https://blog.example.com; other Main https://accounts.example.com"
+        assert matches(a, "https://nas.example.com", false)? == "other Main https://accounts.example.com"
+        assert matches(a, "https://nas.example.com", true)?
+            == "other Main https://accounts.example.com; shortcut Blog https://blog.example.com; shortcut NAS https://nas.example.com:8443"
+        assert matches(a, "https://nas.example.com:8443", false)? == "host NAS https://nas.example.com:8443"
+        assert matches(a, "https://nas.example.com:8443", true)? == "host NAS https://nas.example.com:8443"
+        for page in ["https://example.com:8443", "https://example.org", "http://blog.example.com", "https://Blog.example.com", "null", ""] {
+            assert matches(a, page, true)? == ""
+        }
+        assert hits(a, "example")? == "Blog blog.example.com; Main accounts.example.com; NAS nas.example.com; Old blog.example.com"
+        assert hits(a, "nas")? == "NAS nas.example.com"
+        assert hits(a, "8443")? == "" && hits(a, "https")? == ""
+    }
+}
+
+test "an item with several websites is one result, with the website that matches best" {
+    provide { RulesDisk } {
+        std.sys.Fs.make_dir_all("/data")?
+        let a = create_account(SIM_DIR)?
+        defer a.lock()
+        let vault = a.vaults()[0].id
+        let _ = add_login(mut a, vault, "Many", [
+            "exact https://a.example.com", "same https://b.example.com", "same https://c.example.com",
+            "never https://d.example.com", "same http://c.example.com", "same https://Not.canonical", "same https://other.test",
+        ])?
+        build_all(mut a)
+        assert matches(a, "https://a.example.com", true)? == "host Many https://a.example.com"
+        assert matches(a, "https://c.example.com", false)? == "host Many https://c.example.com"
+        assert matches(a, "http://c.example.com", false)? == "host Many http://c.example.com"
+        assert matches(a, "https://x.example.com", true)? == "other Many https://b.example.com"
+        // A website with the mode Never hides no other website of the item.
+        assert matches(a, "https://d.example.com", false)? == "other Many https://b.example.com"
+        assert hits(a, "many")? == "Many a.example.com b.example.com c.example.com d.example.com other.test"
+    }
+}
+
+test "a query before the index is complete fails, and a page without a canonical origin is always empty" {
+    provide { RulesDisk, Reads.Counter, CountedCrypto } {
+        std.sys.Fs.make_dir_all("/data")?
+        let id: Id<AccountTag> = Id { raw: [0u8; 16] }
+        {
+            let a = create_account(SIM_DIR)?
+            defer a.lock()
+            id = a.id()
+            let work = a.add_vault(b"Work")?
+            for vault in [a.vaults()[0].id, work] {
+                for title in ["Bank", "Mail", "Shop"] { let _ = add_login(mut a, vault, title, ["same https://example.com"])? }
+            }
+            let gone = add_login(mut a, work, "Gone", ["same https://example.com"])?
+            a.save()?
+            a.delete_item(work, gone)?
+            a.save()?
+        }
+        let a = open_account(SIM_DIR, id)?
+        defer a.lock()
+        let _ = Reads.take()
+        let left: u64 = 6
+        assert a.build_index(0) == left
+        while left > 0 {
+            assert (try matches(a, "https://example.com", false)) is .Err(_)
+            assert (try hits(a, "bank")) is .Err(_)
+            assert matches(a, "https://example.com/", false)? == "" && hits(a, "  ")? == ""
+            left -= 1
+            assert build_index_with(mut a, 1, synthetic_websites) == left
+            // An item has two sealed boxes. No settings item and no deleted item is read, and no item twice.
+            assert Reads.take() == 2
+        }
+        assert a.build_index(10) == 0
+        assert hits(a, "bank")? == "Bank example.com; Bank example.com"
+        assert hits(a, "gone")? == "" && hits(a, "work")? == "" && hits(a, "personal")? == ""
+        assert matches(a, "https://example.com", false)?.split("; ").len() == 6
+        assert Reads.take() == 0
+    }
+}
+
+test "an unknown item type is in the index, and settings, device names, and damaged items are not" {
+    provide { RulesDisk } {
+        std.sys.Fs.make_dir_all("/data")?
+        let id: Id<AccountTag> = Id { raw: [0u8; 16] }
+        let bad = ""
+        {
+            let a = create_account(SIM_DIR)?
+            defer a.lock()
+            id = a.id()
+            let vault = a.vaults()[0].id
+            let _ = a.add_vault(b"Settings thing")?
+            for (title, item_type) in [("Strange thing", 900u16), ("Device thing", ITEM_TYPE_DEVICE_NAME)] {
+                let made = ItemContent.new(std.bytes.of_str(title), [], [Field.new(901, b"f", b"\xff\x00")])
+                made.item_type = item_type
+                let content = std.crypto.Secret.from_mut<ItemContent>(mut made)
+                defer content.wipe()
+                put_new_item(mut a, vault, Id.random<ItemTag>()?, content, 0)?
+            }
+            let _ = add_login(mut a, vault, "Good thing", [])?
+            a.save()?
+            let files = snapshot(SIM_DIR)?
+            let _ = add_login(mut a, vault, "Bad thing", [])?
+            a.save()?
+            // The new item has the only new file with the type of an item.
+            for file in snapshot(SIM_DIR)? {
+                if !files.contains(file) && file.1.starts_with("5352505600010003") { bad = file.0.clone() }
+            }
+        }
+        overwrite(bad, b"damaged")?
+        let a = open_account(SIM_DIR, id)?
+        defer a.lock()
+        build_all(mut a)
+        assert hits(a, "thing")? == "Good thing; Strange thing"
+        assert a.damage().len() == 1 && a.damage()[0].object is .Item { .. } && a.is_read_only()
+    }
+}
+
+test "an item that becomes unreadable during the build is left out and listed" {
+    provide { RulesDisk } {
+        std.sys.Fs.make_dir_all("/data")?
+        let a = create_account(SIM_DIR)?
+        defer a.lock()
+        let vault = a.vaults()[0].id
+        let bank = add_login(mut a, vault, "Bank", [])?
+        a.save()?
+        let _ = add_login(mut a, vault, "Mail", [])?
+        for file in snapshot(SIM_DIR)? {
+            if file.1.starts_with("5352505600010003") { std.sys.Fs.remove(file.0)? }
+        }
+        build_all(mut a)
+        assert hits(a, "a")? == "Mail" && a.damage().len() == 0
+        let want = UnreadItem { vault_id: vault, item_id: bank, error: .Unreadable(.Hash) }
+        assert a.unread_items().len() == 1 && a.unread_items()[0] == want
+        build_all(mut a)
+        assert a.unread_items().len() == 1 && hits(a, "a")? == "Mail"
+    }
+}
+
+test "an item that the build could not read once is read by a later call or an edit" {
+    provide { SimulationDisk } {
+        fresh_disk()?
+        Notes.set("random", "")
+        Notes.set("head", "")
+        let a = create_account(SIM_DIR)?
+        defer a.lock()
+        let vault = a.vaults()[0].id
+        for title in ["Bank", "Mail", "Shop"] { let _ = add_login(mut a, vault, title, ["same https://a.test"])? }
+        a.save()?
+        Faults.arm(Plan { at: 1, sticky: true, reads: true })
+        build_all(mut a)
+        Faults.arm(Plan {})
+        assert a.unread_items().len() == 3 && hits(a, "a.test")? == ""
+        // The index stays complete, so queries work while the rest is read again.
+        assert build_index_with(mut a, 1, synthetic_websites) == 0
+        assert a.unread_items().len() == 2 && hits(a, "a.test")?.split("; ").len() == 1
+        let first = a.unread_items()[0]
+        change_login(mut a, vault, first.item_id, "Edited", ["same https://a.test"])?
+        assert a.unread_items().len() == 1 && hits(a, "edited")? == "Edited a.test"
+        build_all(mut a)
+        assert a.unread_items().is_empty() && hits(a, "a.test")?.split("; ").len() == 3
+    }
+}
+
+test "edits during and after the build are in the index at once" {
+    provide { RulesDisk } {
+        std.sys.Fs.make_dir_all("/data")?
+        let a = create_account(SIM_DIR)?
+        defer a.lock()
+        let vault = a.vaults()[0].id
+        let ids: Vec<Id<ItemTag>> = []
+        for title in ["One", "Two", "Three", "Four"] { ids.push(add_login(mut a, vault, title, ["same https://old.test"])?) }
+        a.save()?
+        // The build takes the last item first, so Three and Four are read, and One and Two wait.
+        assert build_index_with(mut a, 2, synthetic_websites) == 2
+        change_login(mut a, vault, ids[0], "One new", ["same https://new.test"])?
+        a.delete_item(vault, ids[1])?
+        change_login(mut a, vault, ids[2], "Three new", ["same https://new.test"])?
+        a.delete_item(vault, ids[3])?
+        let five = add_login(mut a, vault, "Five", ["same https://new.test"])?
+        assert build_index_with(mut a, 1, synthetic_websites) == 0
+        let want = "host Five https://new.test; host One new https://new.test; host Three new https://new.test"
+        assert matches(a, "https://new.test", false)? == want
+        assert matches(a, "https://old.test", false)? == ""
+        a.save()?
+        assert matches(a, "https://new.test", false)? == want
+
+        // A failed edit changes nothing.
+        assert (try change_login(mut a, vault, ids[1], "Two", ["same https://new.test"])) == .Err(.NotActive)
+        assert (try change_login(mut a, vault, ids[0], "\u{0}".repeat(2_000), [])) is .Err(.Rejected(_))
+        assert matches(a, "https://new.test", false)? == want
+        // One item was never saved, and the others were.
+        let six = add_login(mut a, vault, "Six", [])?
+        assert hits(a, "six")? == "Six"
+        for item in [six, five, ids[0], ids[2]] { a.delete_item(vault, item)? }
+        assert matches(a, "https://new.test", false)? == "" && hits(a, "new")? == "" && hits(a, "six")? == ""
+        assert a.index.entries.len_linear() == 0
+    }
+}
+
+test "a search looks only at titles and hosts" {
+    provide { RulesDisk } {
+        std.sys.Fs.make_dir_all("/data")?
+        let a = create_account(SIM_DIR)?
+        defer a.lock()
+        let vault = a.add_vault(b"needle vault")?
+        let made = ItemContent.new(b"Plain", [b"needle-tag"], [
+            Field.new(KIND_TEXT, b"username", b"needle-user"), Field.new(KIND_TEXT, b"needle-label", b"x"),
+            Field.new(KIND_TEXT, b"notes", b"needle-note"), Field.new(KIND_HIDDEN_TEXT, b"password", b"needle-password"),
+            Field.new(KIND_TEXT, b"test-website", b"same https://plain.test"),
+        ])
+        let content = std.crypto.Secret.from_mut<ItemContent>(mut made)
+        defer content.wipe()
+        let _ = a.add_item(vault, content)?
+        build_all(mut a)
+        assert hits(a, "needle")? == "" && hits(a, "plain")? == "Plain plain.test" && hits(a, "test-website")? == ""
+    }
+}
+
+test "text that only looks like a website never matches a page in the app" {
+    provide { RulesDisk } {
+        std.sys.Fs.make_dir_all("/data")?
+        let a = create_account(SIM_DIR)?
+        defer a.lock()
+        let vault = a.vaults()[0].id
+        let made = ItemContent.new(b"https://example.com", [], [
+            Field.new(KIND_TEXT, b"website", b"https://example.com"), Field.new(KIND_TEXT, b"test-website", b"same https://example.com"),
+            Field.new(KIND_HIDDEN_TEXT, b"url", b"https://example.com"),
+        ])
+        let content = std.crypto.Secret.from_mut<ItemContent>(mut made)
+        defer content.wipe()
+        let _ = a.add_item(vault, content)?
+        assert a.build_index(MAX_ITEMS) == 0
+        assert matches(a, "https://example.com", true)? == "" && hits(a, "example.com")? == "https://example.com"
+    }
+}
+
+test "a search ignores case, accents that are written in another way, and spaces at the ends" {
+    provide { RulesDisk } {
+        std.sys.Fs.make_dir_all("/data")?
+        let a = create_account(SIM_DIR)?
+        defer a.lock()
+        let vault = a.vaults()[0].id
+        for title in ["Caf\u{e9} Bank", "\u{130}stanbul", "\u{39f}\u{394}\u{39f}\u{3a3}", "My bank", "100%"] {
+            let _ = add_login(mut a, vault, title, ["same https://shop.test"])?
+        }
+        build_all(mut a)
+        for text in ["CAF\u{c9}", "cafe\u{301}", " caf\u{e9} b ", "caf"] { assert hits(a, text)? == "Caf\u{e9} Bank shop.test" }
+        // Simple folding maps both forms of the small sigma to one.
+        assert hits(a, "\u{3bf}\u{3b4}\u{3bf}\u{3c2}")? == "\u{39f}\u{394}\u{39f}\u{3a3} shop.test"
+        // A title that starts with the text is first.
+        assert hits(a, "bank")? == "Caf\u{e9} Bank shop.test; My bank shop.test" && hits(a, "my")? == "My bank shop.test"
+        assert hits(a, "%")? == "100% shop.test" && hits(a, "SHOP.test")?.split("; ").len() == 5
+        // An accent counts, also at the end of the text.
+        for text in ["cafe", "cafe b", "", " ", "\t", "zzz", "shop.test/"] { assert hits(a, text)? == "" }
+        let long: Vec<u8> = Vec.filled(1_025, 'a')
+        for bytes in [long, b"\xff", b"caf\xc3"] {
+            let found = a.search_items(bytes)?
+            defer found.wipe()
+            assert found.with_secret { f => f.results.is_empty() }
+        }
+    }
+}
+
+test "equal titles in every normal form fold to the same text" {
+    // U+0345 is a mark that folds to a letter, so the order of the marks must be settled before.
+    assert fold_text(std.bytes.of_str("a\u{345}\u{301}")) == fold_text(std.bytes.of_str("a\u{301}\u{345}"))
+    assert fold_text(std.bytes.of_str("a\u{323}\u{307}")) == fold_text(std.bytes.of_str("\u{227}\u{323}"))
+    assert fold_text(b"") == b"" && fold_text(b"AZaz09") == b"azaz09"
+    for c in 0..0x11_0000u32 {
+        if c >= 0xd800 && c <= 0xdfff { continue }
+        let text: Vec<u8> = []
+        push_utf8(mut text, c)
+        let once = fold_text(text)
+        std.test.assert_msg(fold_text(once) == once, "$c")
+    }
+}
+
+/// `count` titles in an order that is not sorted: `T 00`, `T 07`, ...
+priv fn shuffled_titles(count: u64) -> Vec<str> {
+    [(if i * 7 % count < 10 { "T 0${i * 7 % count}" } else { "T ${i * 7 % count}" }) for i in 0..count]
+}
+
+test "a query returns the best 20 in a fixed order" {
+    provide { RulesDisk } {
+        std.sys.Fs.make_dir_all("/data")?
+        let a = create_account(SIM_DIR)?
+        defer a.lock()
+        let vault = a.vaults()[0].id
+        for title in shuffled_titles(30) { let _ = add_login(mut a, vault, title, ["same https://a.test"])? }
+        let _ = add_login(mut a, vault, "Z on the host", ["same https://b.test"])?
+        let _ = add_login(mut a, vault, "A is only for the shortcut", ["exact https://a.test"])?
+        build_all(mut a)
+        let found = matches(a, "https://b.test", true)?.split("; ")
+        // `b.test` is another site than `a.test`.
+        assert found == ["host Z on the host https://b.test"]
+        let all = matches(a, "https://a.test", false)?.split("; ")
+        assert all.len() == 20 && all[0] == "host A is only for the shortcut https://a.test" && all[19] == "host T 18 https://a.test"
+        for i in 1..20 { assert all[i - 1] < all[i] }
+        let searched = hits(a, "t")?.split("; ")
+        assert searched.len() == 20 && searched[0] == "T 00 a.test" && searched[19] == "T 19 a.test"
+        // The text starts no title, is inside one, and is in every host.
+        let ranked = hits(a, "a.te")?.split("; ")
+        assert ranked.len() == 20 && ranked[0] == "A is only for the shortcut a.test" && ranked[1] == "T 00 a.test"
+        assert hits(a, "host")? == "Z on the host b.test"
+    }
+}
+
+test "equal titles are in the order of their vault and item IDs" {
+    provide { RulesDisk } {
+        std.sys.Fs.make_dir_all("/data")?
+        let a = create_account(SIM_DIR)?
+        defer a.lock()
+        let want: Vec<(Id<VaultTag>, Id<ItemTag>)> = []
+        for _ in 0..4 { let _ = a.add_vault(b"More")? }
+        for _ in 0..6 {
+            for vault in a.vaults() { want.push((vault.id, add_login(mut a, vault.id, "Same", ["same https://a.test"])?)) }
+        }
+        want.sort()
+        want.truncate(20)
+        build_all(mut a)
+        let found = a.match_page(b"https://a.test", false)?
+        defer found.wipe()
+        found.with_secret { f =>
+            assert f.matches.len() == 20
+            for i in 0..20 { assert (f.matches[i].vault_id, f.matches[i].item_id) == want[i] }
+        }
+        let searched = a.search_items(b"same")?
+        defer searched.wipe()
+        searched.with_secret { f =>
+            assert f.results.len() == 20
+            for i in 0..20 { assert (f.results[i].vault_id, f.results[i].item_id) == want[i] }
+        }
+    }
+}
+
+test "a new unlock has no index until it builds one" {
+    provide { RulesDisk } {
+        std.sys.Fs.make_dir_all("/data")?
+        let id: Id<AccountTag> = Id { raw: [0u8; 16] }
+        {
+            let a = create_account(SIM_DIR)?
+            defer a.lock()
+            id = a.id()
+            let _ = add_login(mut a, a.vaults()[0].id, "Bank", ["same https://a.test"])?
+            a.save()?
+            build_all(mut a)
+            assert hits(a, "bank")? == "Bank a.test"
+        }
+        // Locked before, during, and after a build.
+        for steps in 0..3 {
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            assert a.index.entries.len_linear() == 0 && a.index.pending.is_empty()
+            assert (try hits(a, "bank")) is .Err(_) && (try matches(a, "https://a.test", false)) is .Err(_)
+            if steps == 1 { assert a.build_index(0) == 1 }
+            if steps == 2 {
+                build_all(mut a)
+                assert matches(a, "https://a.test", false)? == "host Bank https://a.test"
+            }
+        }
+    }
+}
+
+test "wiping the index text and the results empties every private buffer" {
+    let .Some(origin) = Origin.parse(b"https://test-only.example.com") else { return std.test.fail_msg("not parsed") }
+    let text = IndexedText {
+        title: b"test only title", folded_title: b"test only title", guard: not_cloned(),
+        websites: [IndexedWebsite { mode: .SameSite, origin: move origin }],
+    }
+    std.crypto.Wipe.wipe_in_place(mut text)
+    assert text.title.is_empty() && text.folded_title.is_empty() && text.websites[0].origin.text.is_empty()
+
+    let (vault_id, item_id) = (Id<VaultTag> { raw: [1u8; 16] }, Id<ItemTag> { raw: [1u8; 16] })
+    let page = PageMatch {
+        vault_id, item_id, kind: .SameHost, title: b"test only title", saved_origin: b"https://test.example", guard: not_cloned(),
+    }
+    let pages = PageMatches { matches: [move page], guard: not_cloned() }
+    std.crypto.Wipe.wipe_in_place(mut pages)
+    assert pages.matches[0].title.is_empty() && pages.matches[0].saved_origin.is_empty()
+
+    let result = SearchResult {
+        vault_id, item_id, title: b"test only title", saved_hosts: [b"a.test", b"b.test"], guard: not_cloned(),
+    }
+    let results = SearchResults { results: [move result], guard: not_cloned() }
+    std.crypto.Wipe.wipe_in_place(mut results)
+    assert results.results[0].title.is_empty()
+    assert results.results[0].saved_hosts[0].is_empty() && results.results[0].saved_hosts[1].is_empty()
+}
+
+test "a worker thread builds the index while the main thread asks and edits" {
+    provide { RealDisk, FastCrypto, SecretKeyStore.File, std.tasks.PoolTasks } {
+        let tmp = std.test.TempDir.with_prefix("seirei-vault")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let a = create_account(tmp.join("accounts")?)?
+        let vault = a.vaults()[0].id
+        for i in 0..200 { let _ = add_login(mut a, vault, "Login $i", ["same https://a.test"]) ?? Id { raw: [0u8; 16] } }
+        let saved = try a.save()
+        let shared = std.sync.Shared.new_mutex(move a)
+        defer std.sync.Shared.release_mutex_with(move shared) { move account => account.lock() }
+        let half_built = std.sync.Channel.new<u64>(1)
+        defer std.sync.Channel.release(move half_built)
+        let asked = std.sync.Channel.new<u64>(1)
+        defer std.sync.Channel.release(move asked)
+        scope {
+            let builder = fork {
+                let left: u64 = 200
+                while left > 100 { left = shared.with_mutex { mut account => build_index_with(mut account, 1, synthetic_websites) } }
+                let _ = half_built.send(left)
+                let _ = asked.recv() ?? 0
+                while left > 0 { left = shared.with_mutex { mut account => build_index_with(mut account, 1, synthetic_websites) } }
+            }
+            assert (half_built.recv() ?? 0) == 100
+            let early = shared.with_mutex { mut account => try hits(account, "login") }
+            assert early is .Err(_)
+            let added = shared.with_mutex { mut account => try add_login(mut account, vault, "During", ["same https://b.test"]) }
+            assert added is .Ok(_)
+            let _ = asked.send(0)
+            // All of `Login 19` and `Login 190` to `Login 199`, as soon as there is an answer.
+            loop {
+                if shared.with_mutex({ mut account => try hits(account, "login 19") }) is .Ok(text) {
+                    assert text.split("; ").len() == 11
+                    break
+                }
+            }
+            std.tasks.Task.join_ok(move builder)
+        }
+        assert saved is .Ok(_)
+        assert shared.with_mutex({ mut account => matches(account, "https://b.test", false) ?? "" }) == "host During https://b.test"
+    }
+}
+
+// BX-24, as a simulation: random edits, saves, failures, and locks. After each step, every query must
+// give what a pass through all items gives.
+
+/// Random bytes that fail while the note `random` is `broken`.
+priv layer BreakableRandom: std.sys.Random needs { Notes, std.sys.Random } {
+    fn bytes(n: u64) -> Vec<u8> fails { std.os.Errno } {
+        if Notes.get("random") == "broken" { fail std.os.Errno { code: std.os.EIO } }
+        std.sys.Random.bytes(n)?
+    }
+}
+
+/// `Faults.Counter`, which only its own file can provide.
+priv layer SimulationFaults: Faults {
+    let state: std.sync.Shared<std.sync.Mutex<(Plan, u64)>> = no_faults()
+    fn arm(plan: Plan) { state.with_mutex { mut s => s = (plan, 0) } }
+    fn plan() -> Plan { state.with_mutex { mut s => s.0 } }
+    fn tick() -> bool {
+        state.with_mutex { mut s =>
+            s.1 += 1
+            s.0.at > 0 && (s.1 == s.0.at || (s.0.sticky && s.1 > s.0.at))
+        }
+    }
+    fn was_hit() -> bool { state.with_mutex { mut s => s.0.at > 0 && s.1 >= s.0.at } }
+}
+
+/// Breaks the disk from the moment when `save` replaces the head, if the note `head` says so. `unread`
+/// also breaks every read, so that the result of the save stays unknown.
+priv layer BreakableHead: std.sys.Fs needs { Faults, Notes, std.sys.Fs } {
+    fn rename(from: str, to: str) fails { std.sys.IoError } {
+        let note = Notes.get("head")
+        if note != "" && to.ends_with("/head") { Faults.arm(Plan { at: 1, after: true, sticky: true, reads: note == "unread" }) }
+        std.sys.Fs.rename(from, to)?
+    }
+    ..
+}
+
+/// Titles, and what a search compares them as.
+priv const TITLES: [(str, str); 8] = [
+    ("Bank", "bank"), ("bank account", "bank account"), ("My Bank", "my bank"), ("Mail", "mail"), ("shop", "shop"),
+    ("\u{c9}bank", "\u{e9}bank"), ("", ""), ("a.test", "a.test"),
+]
+priv const WEBSITES: [str; 12] = [
+    "same https://a.test", "same https://www.a.test", "exact https://a.test", "exact https://www.a.test",
+    "exact https://www.a.test:8443", "never https://a.test", "same http://a.test", "same https://b.test", "exact http://b.test:8080",
+    "same https://10.0.0.1", "same http://localhost:3000", "same https://alice.github.io",
+]
+priv const PAGES: [str; 12] = [
+    "https://a.test", "https://www.a.test", "https://x.a.test", "https://www.a.test:8443", "http://a.test", "http://x.a.test",
+    "https://b.test", "http://b.test:8080", "https://10.0.0.1", "http://localhost:3000", "https://bob.github.io", "https://blog.alice.github.io",
+]
+/// Searches, and the folded text that each one looks for.
+priv const SEARCHES: [(str, str); 9] = [
+    ("bank", "bank"), (" BANK ", "bank"), ("e\u{301}", "\u{e9}"), ("a.test", "a.test"), ("www", "www"), ("mail", "mail"),
+    ("t", "t"), ("secret", "secret"), ("Vault", "vault"),
+]
+
+/// What the reference knows of one active item.
+@derive(Eq)
+priv struct Plain { priv vault: str, priv item: str, priv title: str, priv folded: str, priv websites: Vec<str> }
+
+priv fn plain_content(c: ItemContent) -> (str, Vec<str>) {
+    let sites: Vec<str> = []
+    for i in 0..c.fields.len() {
+        if c.fields[i].label == b"test-website" { sites.push(text_of(c.fields[i].value)) }
+    }
+    (text_of(c.title), sites)
+}
+
+/// Reads every active login through the public API.
+priv fn read_plain(a: Account) -> Vec<Plain> needs { Crypto, std.sys.Fs } fails { EditError } {
+    let out: Vec<Plain> = []
+    for vault in a.vaults() {
+        for item in a.items(vault.id) {
+            if item.state != .Active || item.id == vault.settings_item { continue }
+            let (title, websites) = a.with_item(vault.id, item.id) { v => plain_content(v.content) }?
+            let folded = "?"
+            for (known, text) in TITLES {
+                if known == title { folded = text.clone() }
+            }
+            out.push(Plain { vault: vault.id.hex(), item: item.id.hex(), title, folded, websites })
+        }
+    }
+    out
+}
+
+/// The first 20 lines in order, without their sort key.
+priv fn first_lines(move lines: Vec<(str, str)>) -> str {
+    let sorted = lines
+    sorted.sort()
+    sorted.truncate(20)
+    std.text.join([line.1.clone() for line in sorted], "\n")
+}
+
+/// The matches by a pass through all items. Only the rules for one website are shared with the
+/// index, and BX-01 checks those.
+priv fn plain_matches(items: [Plain], page: str, shortcut: bool) -> str needs { std.test.Asserts } {
+    let lines: Vec<(str, str)> = []
+    for item in items {
+        let found = ""
+        for kind in ["host", "other", "shortcut"] {
+            if kind == "shortcut" && !shortcut { continue }
+            for w in item.websites {
+                if found == "" && matched(w, page) == kind { found = "$kind ${w.split(" ")[1]}" }
+            }
+        }
+        if found == "" { continue }
+        let kind = found.split(" ")[0]
+        // A zero byte ends the title in the key, so that a shorter title is first.
+        lines.push(("$kind ${item.folded}\u{0}${item.vault}${item.item}", "$found ${item.title} ${item.vault} ${item.item}"))
+    }
+    first_lines(move lines)
+}
+
+priv fn index_matches(a: Account, page: str, shortcut: bool) -> str fails { IndexNotReady } {
+    let found = a.match_page(std.bytes.of_str(page), shortcut)?
+    defer found.wipe()
+    found.with_secret { f =>
+        let lines: Vec<str> = []
+        for i in 0..f.matches.len() {
+            let m = "${kind_text(f.matches[i].kind)} ${text_of(f.matches[i].saved_origin)} ${text_of(f.matches[i].title)}"
+            lines.push("$m ${f.matches[i].vault_id} ${f.matches[i].item_id}")
+        }
+        std.text.join(lines, "\n")
+    }
+}
+
+priv fn host_of(website: str) -> str {
+    let authority = website.split("://")[1]
+    authority.split(":")[0].clone()
+}
+
+priv fn plain_results(items: [Plain], needle: str) -> str {
+    let lines: Vec<(str, str)> = []
+    for item in items {
+        let hosts: Vec<str> = []
+        for w in item.websites {
+            if !hosts.contains(host_of(w)) { hosts.push(host_of(w)) }
+        }
+        let on_host = false
+        for host in hosts {
+            if host.contains(needle) { on_host = true }
+        }
+        let rank = if item.folded.starts_with(needle) { "1" } else if item.folded.contains(needle) { "2" } else if on_host { "3" } else { "" }
+        if rank == "" { continue }
+        lines.push(("$rank ${item.folded}\u{0}${item.vault}${item.item}", "${item.title} ${std.text.join(hosts, " ")} ${item.vault} ${item.item}"))
+    }
+    first_lines(move lines)
+}
+
+priv fn index_results(a: Account, text: str) -> str fails { IndexNotReady } {
+    let found = a.search_items(std.bytes.of_str(text))?
+    defer found.wipe()
+    found.with_secret { f =>
+        let lines: Vec<str> = []
+        for i in 0..f.results.len() {
+            let hosts: Vec<str> = []
+            for j in 0..f.results[i].saved_hosts.len() { hosts.push(text_of(f.results[i].saved_hosts[j])) }
+            let r = "${text_of(f.results[i].title)} ${std.text.join(hosts, " ")}"
+            lines.push("$r ${f.results[i].vault_id} ${f.results[i].item_id}")
+        }
+        std.text.join(lines, "\n")
+    }
+}
+
+/// Compares every query, or checks that each one fails if the build is not complete.
+priv fn compare(a: Account, ready: bool, step: str) needs { Crypto, std.sys.Fs, std.test.Asserts } fails { EditError } {
+    let items = read_plain(a)?
+    for page in PAGES {
+        for shortcut in [false, true] {
+            match try index_matches(a, page, shortcut) {
+                .Ok(got) => std.test.assert_msg(ready && got == plain_matches(items, page, shortcut), "$step: $page $shortcut gives $got"),
+                .Err(_) => std.test.assert_msg(!ready, "$step: not ready"),
+            }
+        }
+    }
+    for (text, folded) in SEARCHES {
+        match try index_results(a, text) {
+            .Ok(got) => std.test.assert_msg(ready && got == plain_results(items, folded), "$step: search $text gives $got"),
+            .Err(_) => std.test.assert_msg(!ready, "$step: not ready"),
+        }
+    }
+}
+
+priv fn draw_login(mut r: std.rand.Rng) -> (str, Vec<str>) {
+    let sites: Vec<str> = []
+    for _ in 0..r.below(4) { sites.push(WEBSITES[r.below(12)].clone()) }
+    (TITLES[r.below(8)].0.clone(), sites)
+}
+
+/// Any item of the account, also a deleted one or a settings item.
+priv fn draw_item(a: Account, mut r: std.rand.Rng) -> (Id<VaultTag>, Id<ItemTag>) {
+    let vaults = a.vaults()
+    let vault = vaults[r.below(vaults.len())].id
+    let items = a.items(vault)
+    (vault, items[r.below(items.len())].id)
+}
+
+priv fn simulate(seed: u64, steps: u64) -> Set<str>
+    needs { Crypto, Draws, Faults, Notes, SecretKeyStore, std.sim.Disk, std.sys.Clock, std.sys.Fs, std.sys.Random, std.test.Asserts }
+    fails { EditError, SaveError, OpenError, std.sys.IoError } {
+    let seen: Set<str> = Set.new()
+    let r = std.rand.seeded(seed)
+    let _ = std.sim.Disk.run(.Reset)?
+    fresh_disk()?
+    Notes.set("random", "")
+    Notes.set("head", "")
+    let id: Id<AccountTag> = Id { raw: [0u8; 16] }
+    {
+        let a = create_account(SIM_DIR)?
+        defer a.lock()
+        id = a.id()
+        for _ in 0..30 {
+            let (title, sites) = draw_login(mut r)
+            let _ = add_login(mut a, a.vaults()[0].id, title, sites)?
+        }
+        a.save()?
+    }
+    let step: u64 = 0
+    while step < steps {
+        // One unlock.
+        let a = open_account(SIM_DIR, id)?
+        defer a.lock()
+        let left = build_index_with(mut a, r.below(3) * 7, synthetic_websites)
+        loop {
+            if step >= steps { break }
+            step += 1
+            let name = ""
+            let action = r.below(12)
+            // Some edits fail after their checks.
+            if action < 8 && r.below(6) == 0 { Notes.set("random", "broken") }
+            match action {
+                0 | 1 | 2 => {
+                    let (title, sites) = draw_login(mut r)
+                    let vaults = a.vaults()
+                    name = match try add_login(mut a, vaults[r.below(vaults.len())].id, title, sites) { .Ok(_) => "add", .Err(_) => "failed add" }
+                },
+                3 | 4 | 5 => {
+                    let (vault, item) = draw_item(a, mut r)
+                    let (title, sites) = draw_login(mut r)
+                    name = match try change_login(mut a, vault, item, title, sites) { .Ok(_) => "update", .Err(_) => "failed update" }
+                },
+                6 | 7 => {
+                    let (vault, item) = draw_item(a, mut r)
+                    name = match try a.delete_item(vault, item) { .Ok(_) => "delete", .Err(_) => "failed delete" }
+                },
+                8 => {
+                    if a.vaults().len() < 4 { let _ = try a.add_vault(b"Secret vault") }
+                    name = "vault"
+                },
+                9 | 10 => {
+                    // Without a fault, without random bytes, or with a fault at the head or at any call.
+                    match r.below(8) {
+                        0 | 1 | 2 => {},
+                        3 => Notes.set("random", "broken"),
+                        4 => Notes.set("head", "broken"),
+                        5 => Notes.set("head", "unread"),
+                        _ => Faults.arm(Plan { at: 1 + r.below(60), after: r.below(2) == 0, sticky: r.below(2) == 0, reads: r.below(2) == 0 }),
+                    }
+                    let had_changes = a.has_unsaved_changes()
+                    let saved = try a.save()
+                    Notes.set("head", "")
+                    Faults.arm(Plan {})
+                    name = match saved {
+                        .Ok(_) => if had_changes { "save" } else { "save of nothing" },
+                        .Err(.ReadOnly) => "save in a read-only account",
+                        .Err(.Failed(_)) => "Failed",
+                        .Err(.Unconfirmed) => "Unconfirmed",
+                        .Err(.Lost) => "Lost",
+                        .Err(.Rejected(_)) => "Rejected",
+                    }
+                },
+                _ => {
+                    if r.below(3) == 0 { break }
+                    left = build_index_with(mut a, r.below(20), synthetic_websites)
+                    name = if left == 0 { "complete build" } else { "partial build" }
+                },
+            }
+            Notes.set("random", "")
+            compare(a, left == 0, "seed $seed, step $step, $name")?
+            let _ = seen.insert(name)
+        }
+        let _ = seen.insert("lock")
+    }
+    seen
+}
+
+priv layer SimulationDisk = { SweepDisk, BreakableRandom, SimulationFaults, FaultyDisk, BreakableHead }
+
+priv fn expect_simulation(first_seed: u64)
+    needs { Crypto, Draws, Faults, Notes, SecretKeyStore, std.sim.Disk, std.sys.Clock, std.sys.Fs, std.sys.Random, std.test.Asserts }
+    fails { EditError, SaveError, OpenError, std.sys.IoError } {
+    let seen: Set<str> = Set.new()
+    for seed in first_seed..first_seed + 4 {
+        for name in simulate(seed, 150)?.items_view() { let _ = seen.insert(name.clone()) }
+    }
+    for name in [
+        "add", "update", "delete", "failed add", "failed update", "failed delete", "vault", "save", "Failed", "Unconfirmed", "Lost",
+        "Rejected", "save in a read-only account", "partial build", "complete build", "lock",
+    ] { std.test.assert_msg(seen.contains(name), "no step was: $name") }
+}
+
+// Four parts, so that they can run at the same time.
+test "the index gives the same answers as a pass through all items, part 1" { provide { SimulationDisk } { expect_simulation(51_000)? } }
+test "the index gives the same answers as a pass through all items, part 2" { provide { SimulationDisk } { expect_simulation(51_004)? } }
+test "the index gives the same answers as a pass through all items, part 3" { provide { SimulationDisk } { expect_simulation(51_008)? } }
+test "the index gives the same answers as a pass through all items, part 4" { provide { SimulationDisk } { expect_simulation(51_012)? } }
