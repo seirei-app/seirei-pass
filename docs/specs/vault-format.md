@@ -478,7 +478,7 @@ The `value` of a field of kind 3 holds these fields, and nothing else:
 
 The [browser extension](browser-extension.md#websites) says which pages each mode matches. A new website has the mode 2, unless the person chooses another one.
 
-An origin is canonical if its scheme is `https` or `http` and it is byte for byte the serialized origin that the [URL standard](https://url.spec.whatwg.org/#concept-url-origin) gives for that text. It therefore has no path, not even a `/` at the end, no username, no uppercase letter, and no port that is the default of its scheme. An international name is in its `xn--` form. A decoder does not check that an `xn--` label decodes.
+An origin is canonical if its scheme is `https` or `http` and it is byte for byte the serialized origin that the [URL standard](https://url.spec.whatwg.org/#concept-url-origin) gives for that text. It therefore has no path, not even a `/` at the end, no username, no uppercase letter, and no port that is the default of its scheme. An international name is in its `xn--` form. A decoder does not check that an `xn--` label decodes. There is no further rule, so an origin that DNS could never resolve, such as `https://a_b.test` or one with port 0, is canonical too.
 
 A decoder checks the `value` when it reads it, like the UTF-8 of kinds 1 and 2. It follows the [decoder rules](#decoder-rules) and treats the `value` as the whole input:
 
