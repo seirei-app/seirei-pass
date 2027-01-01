@@ -251,6 +251,44 @@ test "an item that the build could not read once is read by a later call or an e
     }
 }
 
+/// The file that holds the saved version of an item.
+priv fn item_file(a: Account, vault: Id<VaultTag>, item: Id<ItemTag>) -> str fails { EditError } {
+    for i in 0..a.items.len() {
+        if a.items[i].vault_id != vault || a.items[i].item_id != item { continue }
+        if a.items[i].saved is .Some(saved) { return std.path.join(std.path.join(a.root, OBJECTS), std.enc.hex_32(saved.hash)) }
+    }
+    fail .NotFound
+}
+
+test "an item that stays unreadable does not hold up the others that the build reads again" {
+    provide { SimulationDisk } {
+        fresh_disk()?
+        Notes.set("random", "")
+        Notes.set("head", "")
+        // The lost item is first, in the middle, or last in the list.
+        for position in [0u64, 2, 4] {
+            let a = create_account(SIM_DIR)?
+            defer a.lock()
+            let vault = a.vaults()[0].id
+            for i in 0..5 { let _ = add_login(mut a, vault, "Login $i", ["same https://a.test"])? }
+            a.save()?
+            Faults.arm(Plan { at: 1, sticky: true, reads: true })
+            build_all(mut a)
+            Faults.arm(Plan {})
+            assert a.unread_items().len() == 5
+            let lost = a.unread_items()[position].item_id
+            std.sys.Fs.remove(item_file(a, vault, lost)?)?
+            // One round: a call for each item, of one item each.
+            for _ in 0..5 { assert a.build_index(1) == 0 }
+            assert hits(a, "login")?.split("; ").len() == 4
+            assert a.unread_items().len() == 1 && a.unread_items()[0].item_id == lost
+            // Later calls try only the lost item, and lose nothing.
+            for count in [0u64, 1, 9] { assert a.build_index(count) == 0 }
+            assert hits(a, "login")?.split("; ").len() == 4 && a.unread_items().len() == 1
+        }
+    }
+}
+
 test "edits during and after the build are in the index at once" {
     provide { RulesDisk } {
         std.sys.Fs.make_dir_all("/data")?

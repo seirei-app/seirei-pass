@@ -548,7 +548,8 @@ priv fn unsaved_text(slot: ItemSlot) -> Option<std.crypto.Secret<IndexedText>> {
 ///
 /// Call it after an unlock, from a worker thread, and let go of the account between the calls. Edits
 /// are allowed at any time. An item that cannot be read is left out, and `unread_items` lists it. If
-/// the index is complete, a call reads up to `max_items` of those again.
+/// the index is complete, a call reads up to `max_items` of those again, first the ones that waited
+/// longest.
 pub fn Account.build_index(mut a: Account, max_items: u64) -> u64 needs { Crypto, std.sys.Fs } {
     if a.index.state == .NotBuilt {
         for vault in a.vaults() {
@@ -559,10 +560,10 @@ pub fn Account.build_index(mut a: Account, max_items: u64) -> u64 needs { Crypto
         a.index.state = .Building
     }
     if a.index.state == .Ready {
-        for _ in 0..max_items {
-            let .Some(u) = a.index.unread.try_pop() else { break }
-            a.index.pending.push((u.vault_id, u.item_id))
-        }
+        // A new failure goes to the end, so an item that stays unreadable cannot hold up the others.
+        let again = std.num.min(max_items, a.index.unread.len())
+        for u in a.index.unread[0..again] { a.index.pending.push((u.vault_id, u.item_id)) }
+        a.index.unread.drop_front(again)
     }
     for _ in 0..max_items {
         let .Some((vault, item)) = a.index.pending.try_pop() else { break }
