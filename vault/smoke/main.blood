@@ -24,11 +24,14 @@ priv fn random_key() -> std.crypto.Secret<Vec<u8>> needs { std.sys.Random } fail
     std.crypto.Secret.from_mut<Vec<u8>>(mut bytes)
 }
 
-/// One `str` field in the form of `vault-format.md`, "Labelled values", as `ed25519_sign` requires. Only
-/// this program uses the label.
-priv fn labelled_message(text: str) -> Vec<u8> {
+// Only this program uses these labels.
+priv const DEVICE_LABEL: str = "seirei-pass/test/v1/smoke-message"
+priv const PAIRING_LABEL: str = "seirei-pass/extension/v1/smoke-message"
+
+/// One `str` field in the form of `vault-format.md`, "Labelled values", as `ed25519_sign` requires.
+priv fn labelled_message(label: str, text: str) -> Vec<u8> {
     let out = std.bytes.Bytes.new()
-    out.push_str("seirei-pass/test/v1/smoke-message")
+    out.push_str(label)
     out.push_byte(0)
     out.push_u32_be(text.len().to_u32())
     out.push_str(text)
@@ -41,13 +44,13 @@ priv fn device_keys_work() -> bool
     let seed = random_key()?
     defer seed.wipe()
     let public = seirei.vault.Crypto.ed25519_public_key(seed.expose_bytes())?
-    let message = labelled_message("test only message")
+    let message = labelled_message(DEVICE_LABEL, "test only message")
     let signature = seirei.vault.Crypto.ed25519_sign(seed.expose_bytes(), message)?
     if !seirei.vault.Crypto.ed25519_verify(public, message, signature) {
         std.sys.Stdio.eprintln("A good signature is refused.")
         return false
     }
-    if seirei.vault.Crypto.ed25519_verify(public, labelled_message("test only Message"), signature) {
+    if seirei.vault.Crypto.ed25519_verify(public, labelled_message(DEVICE_LABEL, "test only Message"), signature) {
         std.sys.Stdio.eprintln("A signature is accepted for a changed message.")
         return false
     }
@@ -189,6 +192,149 @@ priv fn change_middle_byte(mut bytes: Vec<u8>) {
     bytes[middle] ^= 1
 }
 
+/// A pairing, and the key that the extension would store to check its signatures.
+@derive(Copy)
+priv struct Paired { priv id: seirei.vault.Id<seirei.vault.PairingTag>, priv app_key: [u8; 32] }
+
+/// Adds a pairing with a new key of a made-up extension. It does not save it.
+priv fn pair(mut a: seirei.vault.Account, name: str) -> Paired
+    needs { seirei.vault.Crypto, std.sys.Clock, std.sys.Random } fails { seirei.vault.EditError, seirei.vault.Error, std.os.Errno } {
+    let extension_seed = random_key()?
+    defer extension_seed.wipe()
+    let extension_key = seirei.vault.Crypto.ed25519_public_key(extension_seed.expose_bytes())?
+    let app_key = a.start_pairing()?
+    Paired { id: a.finish_pairing(std.bytes.of_str(name), extension_key)?, app_key }
+}
+
+/// Prints the pairings of the account, and returns how many there are.
+priv fn list_pairings(a: seirei.vault.Account) -> u64 needs { std.sys.Stdio } {
+    let list = a.pairings()
+    defer list.wipe()
+    let lines = list.with_secret { l =>
+        ["  ${l.pairings[i].id} ${std.bytes.to_str(l.pairings[i].name) ?? "?"}, ${l.pairings[i].state}" for i in 0..l.pairings.len()]
+    }
+    for line in lines { std.sys.Stdio.eprintln(line) }
+    lines.len()
+}
+
+/// Whether the pairing signs, and the extension would accept the signature.
+priv fn signs(a: seirei.vault.Account, p: Paired) -> bool needs { seirei.vault.Crypto } {
+    let message = labelled_message(PAIRING_LABEL, "test only message")
+    match try a.sign_for_pairing(p.id, message) {
+        .Ok(signature) => seirei.vault.Crypto.ed25519_verify(p.app_key, message, signature),
+        .Err(_) => false,
+    }
+}
+
+/// Prints what was checked. Returns whether it is right.
+priv fn check(right: bool, what: str) -> bool needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("${if right { "" } else { "WRONG: " }}$what")
+    right
+}
+
+/// The path of the object that holds a pairing: type 14, with the ID at offset 24.
+priv fn pairing_file(accounts: str, account: seirei.vault.Id<seirei.vault.AccountTag>, pairing: seirei.vault.Id<seirei.vault.PairingTag>)
+    -> Option<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = std.path.join(std.path.join(accounts, account.hex()), "objects")
+    for entry in std.sys.Fs.list(dir)? {
+        let path = std.path.join(dir, entry.name)
+        let bytes = std.sys.Fs.read(path)?
+        if bytes[7] == 14 && bytes[24..40] == pairing.bytes() { return .Some(path) }
+    }
+    .None
+}
+
+/// Opens the account, and checks that it is read-only, that it names exactly the pairings in `damaged`,
+/// that these cannot sign, and that the ones in `working` do.
+priv fn names_damage(accounts: str, id: seirei.vault.Id<seirei.vault.AccountTag>, password: seirei.vault.Password, damaged: [Paired], working: [Paired])
+    -> bool needs { seirei.vault.Crypto, seirei.vault.SecretKeyStore, std.sys.Fs, std.sys.Stdio } fails { seirei.vault.OpenError } {
+    let a = seirei.vault.Account.open(accounts, id, password, .None)?
+    defer a.lock()
+    for d in a.damage() { std.sys.Stdio.eprintln("  ${d.object}: ${d.error.code()}") }
+    let right = a.is_read_only() && a.damage().len() == damaged.len()
+    for p in damaged {
+        let named = std.slice.any(a.damage(), { d => d.object == .Pairing { pairing_id: p.id } && d.error == .Hash })
+        right = right && named && !signs(a, p)
+    }
+    for p in working { right = right && signs(a, p) }
+    right
+}
+
+/// Adds two pairings, damages and restores their objects, and removes one of them. Returns whether every
+/// result is right. The other pairing stays in the account.
+priv fn pairings_work(accounts: str, id: seirei.vault.Id<seirei.vault.AccountTag>, password: seirei.vault.Password) -> bool
+    needs { seirei.vault.Crypto, seirei.vault.SecretKeyStore, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio }
+    fails {
+        seirei.vault.EditError, seirei.vault.Error, seirei.vault.OpenError, seirei.vault.SaveError, std.os.Errno, std.sys.IoError,
+    } {
+    let made: Vec<Paired> = []
+    {
+        let a = seirei.vault.Account.open(accounts, id, password, .None)?
+        defer a.lock()
+        for name in ["test only Chrome", "test only Brave"] { made.push(pair(mut a, name)?) }
+        a.save()?
+    }
+    let (chrome, brave) = (made[0], made[1])
+    {
+        let a = seirei.vault.Account.open(accounts, id, password, .None)?
+        defer a.lock()
+        std.sys.Stdio.eprintln("Two pairings, after the account was saved, locked, and opened again:")
+        if !check(list_pairings(a) == 2 && signs(a, chrome) && signs(a, brave), "Both sign, and the key from the start of each pairing accepts it.") {
+            return false
+        }
+        let unlabelled = try a.sign_for_pairing(chrome.id, std.bytes.of_str("test only message"))
+        let other_label = try a.sign_for_pairing(chrome.id, labelled_message(DEVICE_LABEL, "test only message"))
+        let refused = unlabelled is .Err(.Rejected(.Value)) && other_label is .Err(.Rejected(.Value))
+        if !check(refused, "A message without a label of the extension is not signed.") { return false }
+    }
+
+    let wrong = seirei.vault.Password.from_text("test another password")?
+    defer wrong.wipe()
+    let refused = match move (try seirei.vault.Account.open(accounts, id, wrong, .None)) {
+        .Ok(opened) => {
+            opened.lock()
+            false
+        },
+        .Err(e) => e == .WrongPassword,
+    }
+    if !check(refused, "A wrong password does not open the account with the pairings.") { return false }
+
+    let .Some(first) = pairing_file(accounts, id, chrome.id)? else { return check(false, "The first pairing has an object.") }
+    let .Some(second) = pairing_file(accounts, id, brave.id)? else { return check(false, "The second pairing has an object.") }
+    let (one, two) = (std.sys.Fs.read(first)?, std.sys.Fs.read(second)?)
+    let changed = one.clone()
+    change_middle_byte(mut changed)
+    std.sys.Fs.write(first, changed)?
+    std.sys.Stdio.eprintln("The object of the first pairing with one changed byte:")
+    if !check(names_damage(accounts, id, password, [chrome], [brave])?, "The account is read-only and names it. The other pairing signs.") {
+        return false
+    }
+    std.sys.Fs.write(first, two)?
+    std.sys.Fs.write(second, one)?
+    std.sys.Stdio.eprintln("The objects of the two pairings in each other's place:")
+    if !check(names_damage(accounts, id, password, [chrome, brave], [])?, "The account is read-only and names both. Neither signs.") { return false }
+    std.sys.Fs.write(first, one)?
+    std.sys.Fs.write(second, two)?
+
+    {
+        let a = seirei.vault.Account.open(accounts, id, password, .None)?
+        defer a.lock()
+        let restored = !a.is_read_only() && signs(a, chrome) && signs(a, brave)
+        if !check(restored, "With the files back, the account is not read-only, and both pairings sign.") { return false }
+        a.remove_pairing(chrome.id)?
+        if !check(!signs(a, chrome), "The first pairing is removed without a password, and cannot sign, also before the save.") { return false }
+        a.save()?
+    }
+    let a = seirei.vault.Account.open(accounts, id, password, .None)?
+    defer a.lock()
+    std.sys.Stdio.eprintln("After the save and another open:")
+    let gone = list_pairings(a) == 1 && (try a.sign_for_pairing(chrome.id, labelled_message(PAIRING_LABEL, "x"))) is .Err(.NotFound)
+    if !check(gone, "The removed pairing is gone and cannot sign.") { return false }
+    let deleted = !std.sys.Fs.exists(first)? && pairing_file(accounts, id, chrome.id)? is .None
+    if !check(deleted, "Its object file does not exist any more.") { return false }
+    check(signs(a, brave), "The other pairing still signs.")
+}
+
 /// Whether the account has the item that the first usage saved, with its value.
 priv fn has_first_item(a: seirei.vault.Account) -> bool needs { seirei.vault.Crypto, std.sys.Fs } fails { seirei.vault.EditError } {
     let vault = a.vaults()[0].id
@@ -202,13 +348,14 @@ priv fn has_first_item(a: seirei.vault.Account) -> bool needs { seirei.vault.Cry
     false
 }
 
-/// Opens the account of an earlier run, adds a login with a website, and finds it after another open.
+/// Opens the account of an earlier run, adds a login with a website and a pairing, and finds both after
+/// another open.
 /// Returns whether every result is right.
 priv fn earlier_account_works(accounts: str) -> bool
     needs { seirei.vault.Crypto, seirei.vault.SecretKeyStore, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio }
     fails {
         seirei.vault.EditError, seirei.vault.Error, seirei.vault.IndexNotReady, seirei.vault.OpenError, seirei.vault.SaveError,
-        std.sys.IoError,
+        std.os.Errno, std.sys.IoError,
     } {
     let names = std.sys.Fs.list(accounts)?
     if names.len() != 1 {
@@ -228,21 +375,34 @@ priv fn earlier_account_works(accounts: str) -> bool
         std.sys.Stdio.eprintln("The item of the earlier run is missing or differs.")
         return false
     }
-    std.sys.Stdio.eprintln("The account of the earlier run opens, and its item reads back.")
+    std.sys.Stdio.eprintln("The account of the earlier run opens without damage, and its item reads back. Its pairings:")
+    let pairings = list_pairings(earlier)
+    if pairings == 0 { std.sys.Stdio.eprintln("  none") }
     let item = save_login(move earlier, content)?
 
-    let a = seirei.vault.Account.open(accounts, id, password, .None)?
-    defer a.lock()
-    if !has_first_item(a)? {
-        std.sys.Stdio.eprintln("The item of the earlier run is missing after the save.")
-        return false
+    let added: Vec<Paired> = []
+    {
+        let a = seirei.vault.Account.open(accounts, id, password, .None)?
+        defer a.lock()
+        if !has_first_item(a)? {
+            std.sys.Stdio.eprintln("The item of the earlier run is missing after the save.")
+            return false
+        }
+        if !build_index(mut a) { return false }
+        std.sys.Stdio.eprintln("A new login with a website, after the account was saved and opened again:")
+        let on_host = page_is(a, item, "https://later.example.com", false, "MatchKind.SameHost by https://later.example.com")?
+        let on_site = page_is(a, item, "https://www.example.com", false, "MatchKind.OtherHost by https://later.example.com")?
+        let elsewhere = page_is(a, item, "https://later.example.org", true, "no match")?
+        if !on_host || !on_site || !elsewhere { return false }
+
+        added.push(pair(mut a, "test only later browser")?)
+        a.save()?
     }
-    if !build_index(mut a) { return false }
-    std.sys.Stdio.eprintln("A new login with a website, after the account was saved and opened again:")
-    let on_host = page_is(a, item, "https://later.example.com", false, "MatchKind.SameHost by https://later.example.com")?
-    let on_site = page_is(a, item, "https://www.example.com", false, "MatchKind.OtherHost by https://later.example.com")?
-    let elsewhere = page_is(a, item, "https://later.example.org", true, "no match")?
-    on_host && on_site && elsewhere
+    let b = seirei.vault.Account.open(accounts, id, password, .None)?
+    defer b.lock()
+    std.sys.Stdio.eprintln("A new pairing, after the account was saved and opened again:")
+    let listed = list_pairings(b) == pairings + 1
+    check(listed && signs(b, added[0]) && !b.is_read_only() && has_first_item(b)?, "It signs, and the item of the earlier run still reads back.")
 }
 
 /// Usage: smoke <empty directory>, and after that: smoke open <the same directory>
@@ -330,6 +490,7 @@ pub fn main() -> u8 {
                 std.sys.Stdio.eprintln("A website has a wrong result.")
                 return 1
             }
+            if !pairings_work(accounts, id, password)? { return 1 }
 
             let head = std.path.join(std.path.join(accounts, id.hex()), "head")
             let bytes = std.sys.Fs.read(head)?
