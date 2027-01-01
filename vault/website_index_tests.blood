@@ -706,27 +706,36 @@ priv fn parse_address(text: str) -> u64 {
     n
 }
 
+/// Adds the marks in `len` bytes of memory to `counts`. It must be one page at most, because a larger
+/// read would copy its own buffer into itself.
+priv fn count_marks_at(memory: std.os.Fd, at: u64, len: u64, marks: [Vec<u8>], mut counts: Vec<u64>)
+    needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.bytes.Bytes.with_capacity(len)
+    let _ = std.sys.Fs.read_at(memory, at, len, mut bytes) catch {
+        // A guard page, which nothing can read or write, or memory that another test just gave back.
+        std.sys.IoError { kind: .Other { code }, .. } if code == std.os.EIO => return,
+        e => fail e,
+    }
+    for i in 0..marks.len() { counts[i] += count_mark(bytes.view_of(), marks[i]) }
+    bytes.zeroize()
+}
+
 /// How often each mark is in the writable memory of this process, as plain text.
 priv fn count_in_memory(marks: [Vec<u8>]) -> Vec<u64> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let counts: Vec<u64> = Vec.filled(marks.len(), 0)
     let maps = std.sys.Fs.read_text("/proc/self/maps")?
     let memory = std.sys.Fs.open("/proc/self/mem", .Read)?
     defer std.sys.close_quiet(move memory)
-    // One page at a time, and empty after each, because a larger read would copy this buffer into itself.
-    let page = std.bytes.Bytes.with_capacity(4_096)
     for line in maps.lines() {
         let parts = line.split(" ")
         if !parts[1].starts_with("rw") { continue }
         let range = parts[0].split("-")
         let (at, end) = (parse_address(range[0]), parse_address(range[1]))
         while at < end {
-            // A guard page cannot be read, and holds nothing.
-            let got = std.sys.Fs.read_at(memory, at, std.num.min(end - at, 4_096), mut page) catch { _ => 0 }
-            for i in 0..marks.len() { counts[i] += count_mark(page.view_of(), marks[i]) }
-            page.zeroize()
-            if got < MARK_LEN { break }
-            // The next page starts where a mark could cross the border.
-            at += if at + got < end { got - MARK_LEN + 1 } else { got }
+            count_marks_at(memory, at, 4_096, marks, mut counts)?
+            at += 4_096
+            // The marks that cross the border to the next page.
+            if at < end { count_marks_at(memory, at - (MARK_LEN - 1), 2 * (MARK_LEN - 1), marks, mut counts)? }
         }
     }
     counts
