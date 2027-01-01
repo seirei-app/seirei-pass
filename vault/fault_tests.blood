@@ -126,6 +126,8 @@ priv fn edit(mut a: Account) needs { Crypto, std.sys.Clock, std.sys.Fs, std.sys.
         update(mut a, vault, item.id, "Edited", "second")?
     }
     let _ = add(mut a, vault, "News", "second")?
+    a.remove_pairing(listed(a)[0].0)?
+    let _ = pair(mut a, "Firefox")?
 }
 
 test "a save that fails at any call keeps the edits and tells the truth about the disk" {
@@ -294,7 +296,7 @@ test "a full disk at any point of a save keeps the old state and the edits" {
 
 /// Where the salts of an object's sealed boxes are.
 priv fn salt_offsets(object_type: u8) -> Vec<u64> {
-    match object_type { 1 => [86], 2 => [60], 3 => [64, 176], 4 => [136], 6 => [52], _ => [] }
+    match object_type { 1 => [86], 2 => [60], 3 => [64, 176], 4 => [136], 6 => [52], 14 => [60], _ => [] }
 }
 
 test "no two sealed boxes share a salt" {

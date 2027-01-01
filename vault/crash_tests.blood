@@ -29,7 +29,7 @@ priv fn noted_id() -> Id<AccountTag> needs { Notes } fails { std.sys.IoError } {
     Id.from_hex<AccountTag>(Notes.get("id")) catch { _ => fail sim_error() }
 }
 
-/// An account with three items besides its settings. Notes what it holds as `old`.
+/// An account with two pairings and with three items besides its settings. Notes what it holds as `old`.
 priv fn set_up_account() needs { Crypto, Draws, Notes, SecretKeyStore, std.sys.Clock, std.sys.Fs, std.sys.Random }
     fails { std.sys.IoError } {
     fresh_disk()?
@@ -38,11 +38,12 @@ priv fn set_up_account() needs { Crypto, Draws, Notes, SecretKeyStore, std.sys.C
     Notes.set("id", a.id().hex())
     let vault = a.vaults()[0].id
     for title in ["Bank", "Mail", "Shop"] { let _ = add(mut a, vault, title, "first") catch { _ => fail sim_error() } }
+    for name in ["Chrome", "Brave"] { let _ = pair(mut a, name) catch { _ => fail sim_error() } }
     a.save() catch { _ => fail sim_error() }
     Notes.set("old", describe(a) catch { _ => fail sim_error() })
 }
 
-/// Edits, deletes, and adds in one save. Notes the result as `new`, and whether `save` succeeded.
+/// Edits, deletes, and adds items, and removes and adds a pairing, in one save. Notes the result as `new`, and whether `save` succeeded.
 priv fn change_account() needs { Crypto, Notes, SecretKeyStore, std.sys.Clock, std.sys.Fs, std.sys.Random }
     fails { std.sys.IoError } {
     let a = open_account(SIM_DIR, noted_id()?) catch { _ => fail sim_error() }
@@ -57,6 +58,8 @@ priv fn change_account() needs { Crypto, Notes, SecretKeyStore, std.sys.Clock, s
         }
         let _ = add(mut a, vault, "News", "second")?
         let _ = a.add_vault(b"Work")?
+        a.remove_pairing(pairing_named(a, "Chrome")?)?
+        let _ = pair(mut a, "Firefox")?
     } catch { _ => fail sim_error() }
     Notes.set("new", describe(a) catch { _ => fail sim_error() })
     a.save() catch { _ => fail sim_error() }
@@ -231,7 +234,7 @@ priv layer Recovery: std.sim.CutSweepTarget
     fn verify() -> bool fails { std.sys.IoError } { old_or_new()? }
 }
 
-/// Sweeps the recovery after each edge of a save whose number is `part` modulo 3.
+/// Sweeps the recovery after each edge of a save whose number is `part` modulo 4.
 priv fn expect_recovery(part: u64, power_loss: bool) needs { Notes, std.sim.CutSweepTarget, std.sim.Disk, std.test.Asserts }
     fails { std.sys.IoError } {
     Notes.set("power loss", if power_loss { "yes" } else { "" })
@@ -246,7 +249,7 @@ priv fn expect_recovery(part: u64, power_loss: bool) needs { Notes, std.sim.CutS
             most = std.num.max(most, sweep.edges())
         }
         if Notes.get("stopped") == "" { break }
-        cut += 3
+        cut += 4
     }
     // The save has more than 30 edges, and some recovery had files to delete.
     assert cut > 30 && most > 6
@@ -276,6 +279,14 @@ test "a power loss during recovery is harmless after the power failed in a save,
     provide { SweepDisk, Recovery } { expect_recovery(2, true)? }
 }
 
+test "a power loss during recovery is harmless after the process died in a save, part 4" {
+    provide { SweepDisk, Recovery } { expect_recovery(3, false)? }
+}
+
+test "a power loss during recovery is harmless after the power failed in a save, part 4" {
+    provide { SweepDisk, Recovery } { expect_recovery(3, true)? }
+}
+
 /// A disk on which the account directory cannot be flushed while `broken` is noted.
 priv layer AccountFlushFails: std.sys.Fs needs { Notes, std.sys.Fs } {
     fn sync(fd: std.os.Fd, how: std.os.SyncMode) fails { std.sys.IoError } {
@@ -293,7 +304,7 @@ priv layer AccountFlushFails: std.sys.Fs needs { Notes, std.sys.Fs } {
 @derive(Copy, Eq, Show)
 priv enum AfterUnconfirmed { Nothing, SaveAgain, OpenAgain }
 
-/// Deletes every item in a save that stays unconfirmed, and then cuts the power. The old head can
+/// Deletes every item and every pairing in a save that stays unconfirmed, and then cuts the power. The old head can
 /// come back, so nothing that it needs may be gone.
 priv fn expect_no_early_cleanup(next: AfterUnconfirmed)
     needs { Crypto, Draws, Notes, SecretKeyStore, std.sim.Disk, std.sys.Clock, std.sys.Fs, std.sys.Random, std.test.Asserts }
@@ -310,6 +321,7 @@ priv fn expect_no_early_cleanup(next: AfterUnconfirmed)
             for item in a.items(vault) {
                 if item.id != settings_item_id(vault) { a.delete_item(vault, item.id) catch { _ => fail sim_error() } }
             }
+            for p in listed(a) { a.remove_pairing(p.0) catch { _ => fail sim_error() } }
             Notes.set("new", describe(a) catch { _ => fail sim_error() })
             Notes.set("broken", "yes")
             assert (try a.save()) == .Err(.Unconfirmed)

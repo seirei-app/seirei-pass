@@ -189,6 +189,7 @@ test "every flipped bit, cut, and extension of a saved file is found, and nothin
             defer a.lock()
             id = a.id()
             let _ = add(mut a, a.vaults()[0].id, "Bank", "hunter2")?
+            for name in ["Chrome", "Brave"] { let _ = pair(mut a, name)? }
             a.save()?
         }
         let files = snapshot(SIM_DIR)?
@@ -229,7 +230,12 @@ priv fn blames_only(id: Id<AccountTag>, good: [u8]) -> bool
             let named = first.error == .Hash && first.object == object_of(good)?
             // Without its key, no item of the vault can be read.
             let others = if good[7] == 2 { a.damage().len() == 3 } else { a.damage().len() == 1 }
-            named && others && a.is_read_only()
+            // Damage elsewhere stops no pairing.
+            let working: u64 = 0
+            for p in listed(a) {
+                if (try a.sign_for_pairing(p.0, PAIRING_MESSAGE)) is .Ok(_) { working += 1 }
+            }
+            named && others && a.is_read_only() && working == (if good[7] == 14 { 1 } else { 2 })
         },
         .Err(e) => match e {
             .Damaged { part: .Head, .. } => good[7] == 7,
@@ -250,6 +256,10 @@ priv fn object_of(good: [u8]) -> DamagedObject fails { Error } {
     }
     if good[7] == 3 {
         return .Item { vault_id: r.id<VaultTag>()?, item_id: r.id<ItemTag>()?, change_id: r.id<ChangeTag>()? }
+    }
+    if good[7] == 14 {
+        let _ = r.id<AccountTag>()?
+        return .Pairing { pairing_id: r.id<PairingTag>()? }
     }
     .DeviceKey
 }
