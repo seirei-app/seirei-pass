@@ -1,0 +1,619 @@
+/// What the next open finds if the disk fails while a pairing is added or removed, and the account is
+/// locked before the disk works again.
+namespace seirei.vault
+
+/// Opens the account on a working disk, and checks that the pairing cannot sign, now and after a save of
+/// another edit, and that nothing else was lost: no damage, and `kept` signs.
+priv fn expect_stopped(id: Id<AccountTag>, stopped: Id<PairingTag>, kept: Id<PairingTag>, what: str)
+    needs { Crypto, SecretKeyStore, std.sys.Clock, std.sys.Fs, std.sys.Random, std.test.Asserts }
+    fails { EditError, OpenError, SaveError, std.sys.IoError } {
+    {
+        let a = open_account(SIM_DIR, id)?
+        defer a.lock()
+        std.test.assert_msg(a.damage().is_empty(), "$what: the account is damaged")
+        std.test.assert_msg(!signs(a, stopped), "$what: the pairing signs after the next open")
+        assert signs(a, kept)
+        let _ = add(mut a, a.vaults()[0].id, "Other", "x")?
+        a.save()?
+        std.test.assert_msg(!signs(a, stopped), "$what: the pairing signs after the next save")
+    }
+    let a = open_account(SIM_DIR, id)?
+    defer a.lock()
+    std.test.assert_msg(!signs(a, stopped) && names_of(a) == ["${name_of(a, kept)} PairingState.Saved"], "$what: the pairing is back")
+    assert signs(a, kept) && pairing_files(id)? == 1
+}
+
+priv fn name_of(a: Account, pairing: Id<PairingTag>) -> str {
+    for p in listed(a) {
+        if p.0 == pairing { return p.1.clone() }
+    }
+    "?"
+}
+
+test "a pairing whose save stays unconfirmed does not sign after a lock and a later open" {
+    provide { PairingDisk } {
+        let id = paired_account(["Chrome"])?
+        let late: Id<PairingTag> = Id { raw: [0u8; 16] }
+        let chrome = late
+        {
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            chrome = pairing_named(a, "Chrome")?
+            late = pair(mut a, "Late")?
+            Notes.set("broken", "yes")
+            assert (try a.save()) == .Err(.Unconfirmed)
+            assert (try a.save()) == .Err(.Unconfirmed)
+            // From here on, no call works that writes.
+            Faults.arm(Plan { at: 1, sticky: true })
+            assert (try a.remove_pairing(late)) == .Ok(())
+            assert !signs(a, late) && (try a.save()) is .Err(_)
+        }
+        Faults.arm(Plan {})
+        Notes.set("broken", "")
+        expect_stopped(id, late, chrome, "after two unconfirmed saves")?
+    }
+}
+
+/// Adds a pairing while the disk fails, and never repairs the disk before the lock. Returns how often the
+/// save worked, the removal was recorded, and the removal reported that it was not.
+priv fn sweep_additions(kind: Plan, crash: bool) -> (u64, u64, u64)
+    needs { Crypto, Draws, Faults, Notes, SecretKeyStore, std.sim.Disk, std.sys.Clock, std.sys.Fs, std.sys.Random, std.test.Asserts }
+    fails { EditError, OpenError, SaveError, std.sys.IoError } {
+    let (saved, recorded, unrecorded) = (0u64, 0u64, 0u64)
+    let at: u64 = 1
+    loop {
+        let _ = std.sim.Disk.run(.Reset)?
+        let id = paired_account(["Chrome"])?
+        let late: Id<PairingTag> = Id { raw: [0u8; 16] }
+        let chrome = late
+        let worked = false
+        let removed: Result<(), EditError> = .Ok(())
+        let hit = false
+        {
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            chrome = pairing_named(a, "Chrome")?
+            late = pair(mut a, "Late")?
+            Faults.arm(Plan { at, ..kind })
+            let first = try a.save()
+            // An app calls `save` once more after `Unconfirmed`.
+            worked = first is .Ok(_) || (first is .Err(.Unconfirmed) && (try a.save()) is .Ok(_))
+            hit = Faults.was_hit()
+            if !worked {
+                removed = try a.remove_pairing(late)
+                assert !signs(a, late)
+                let _ = try a.save()
+            }
+        }
+        Faults.arm(Plan {})
+        if crash { let _ = std.sim.Disk.run(.CutCrash { seed: at })? }
+        if worked {
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            std.test.assert_msg(a.damage().is_empty() && signs(a, late) && signs(a, chrome), "call $at lost a saved pairing")
+            saved += 1
+        } else if removed is .Ok(_) {
+            expect_stopped(id, late, chrome, "adding, call $at")?
+            recorded += 1
+        } else {
+            unrecorded += 1
+        }
+        if !hit { break }
+        at += 1
+    }
+    (saved, recorded, unrecorded)
+}
+
+test "a pairing that the app reports as failed does not sign after any failed call and a lock, part 1" {
+    provide { PairingDisk } {
+        for kind in [Plan { at: 1 }, Plan { at: 1, sticky: true }, Plan { at: 1, after: true }] {
+            for crash in [false, true] {
+                let found = sweep_additions(kind, crash)?
+                assert found.0 > 0 && found.1 > 10
+            }
+        }
+    }
+}
+
+test "a pairing that the app reports as failed does not sign after any failed call and a lock, part 2" {
+    provide { PairingDisk } {
+        // With failing reads, some of these saves end as `Lost`.
+        for kind in [Plan { at: 1, reads: true }, Plan { at: 1, sticky: true, reads: true }, Plan { at: 1, after: true, sticky: true, reads: true }] {
+            for crash in [false, true] {
+                let found = sweep_additions(kind, crash)?
+                assert found.0 > 0 && found.1 > 10
+            }
+        }
+    }
+}
+
+test "a pairing that the app reports as removed does not sign after any failed call and a lock" {
+    let (recorded, unrecorded) = (0u64, 0u64)
+    provide { PairingDisk } {
+        for kind in ALL_PLANS {
+            for crash in [false, true] {
+                let at: u64 = 1
+                loop {
+                    let _ = std.sim.Disk.run(.Reset)?
+                    let id = paired_account(["Chrome", "Brave"])?
+                    let chrome: Id<PairingTag> = Id { raw: [0u8; 16] }
+                    let brave = chrome
+                    let reported = false
+                    let hit = false
+                    {
+                        let a = open_account(SIM_DIR, id)?
+                        defer a.lock()
+                        chrome = pairing_named(a, "Chrome")?
+                        brave = pairing_named(a, "Brave")?
+                        Faults.arm(Plan { at, ..kind })
+                        let removed = (try a.remove_pairing(chrome)) is .Ok(_)
+                        assert !signs(a, chrome)
+                        let saved = (try a.save()) is .Ok(_)
+                        reported = removed || saved
+                        hit = Faults.was_hit()
+                    }
+                    Faults.arm(Plan {})
+                    if crash { let _ = std.sim.Disk.run(.CutCrash { seed: at })? }
+                    if reported {
+                        expect_stopped(id, chrome, brave, "removing, call $at")?
+                        recorded += 1
+                    } else {
+                        unrecorded += 1
+                    }
+                    if !hit { break }
+                    at += 1
+                }
+            }
+        }
+    }
+    std.test.assert_msg(recorded > 100 && unrecorded > 0, "$recorded recorded, $unrecorded not")
+}
+
+test "a pairing that the person removed in a read-only account does not sign after the next open" {
+    provide { PairingDisk } {
+        let id = paired_account(["Chrome", "Brave"])?
+        let chrome: Id<PairingTag> = Id { raw: [0u8; 16] }
+        {
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            let .Some(saved) = a.items[1].saved else { return std.test.fail_msg("the item is not saved") }
+            std.sys.Fs.remove(std.path.join(objects_dir(id), std.enc.hex_32(saved.hash)))?
+        }
+        {
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            chrome = pairing_named(a, "Chrome")?
+            assert a.is_read_only()
+            a.remove_pairing(chrome)?
+        }
+        let a = open_account(SIM_DIR, id)?
+        defer a.lock()
+        assert a.is_read_only() && a.damage().len() == 1 && !signs(a, chrome) && signs(a, pairing_named(a, "Brave")?)
+        // The entry of the manifest and its object stay, as the format requires of a read-only account.
+        assert pairing_files(id)? == 2
+    }
+}
+
+/// Every name in `objects` that the head does not reach.
+priv fn orphans(a: Account) -> Vec<str> needs { Crypto, std.sys.Fs } fails { Error, std.sys.IoError } {
+    let m = open_manifest(std.sys.Fs.read(std.path.join(objects_dir(a.id()), std.enc.hex_32(a.manifest_hash)))?, a.key,
+        ManifestRef { account_id: a.id(), sequence: a.sequence, keyset_hash: a.keyset_hash })?
+    let reached: Vec<str> = [std.enc.hex_32(a.manifest_hash), std.enc.hex_32(a.keyset_hash), std.enc.hex_32(m.device_key_hash)]
+    for k in m.keys { reached.push(std.enc.hex_32(k.hash)) }
+    for i in m.items { reached.push(std.enc.hex_32(i.hash)) }
+    for p in m.pairings { reached.push(std.enc.hex_32(p.hash)) }
+    let out: Vec<str> = []
+    for entry in std.sys.Fs.list(objects_dir(a.id()))? {
+        if !reached.contains(entry.name) { out.push(entry.name.clone()) }
+    }
+    out
+}
+
+test "a cleanup between two failed saves does not forget the object of a pairing that is then removed" {
+    provide { PairingDisk, BreakableRandom } {
+        let left_behind: u64 = 0
+        for at in 1u64..24 {
+            let _ = std.sim.Disk.run(.Reset)?
+            let id = paired_account(["Chrome"])?
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            let late = pair(mut a, "Late")?
+            Faults.arm(Plan { at })
+            let first = try a.save()
+            Faults.arm(Plan {})
+            if !(first is .Err(.Failed(_))) { continue }
+            left_behind += pairing_files(id)? - 1
+            // This save cleans up, and then fails before it writes.
+            Notes.set("random", "broken")
+            assert (try a.save()) == .Err(.Rejected(.Backend))
+            Notes.set("random", "")
+            a.remove_pairing(late)?
+            a.save()?
+            std.test.assert_msg(orphans(a)?.is_empty(), "call $at left ${orphans(a)?}")
+        }
+        assert left_behind > 0
+    }
+}
+
+/// A disk that never deletes the files whose name `stuck` notes.
+priv layer StuckFile: std.sys.Fs needs { Notes, std.sys.Fs } {
+    fn remove(path: str) fails { std.sys.IoError } {
+        if Notes.get("stuck") != "" && path.ends_with(Notes.get("stuck")) { fail broken(path) }
+        std.sys.Fs.remove(path)?
+    }
+    ..
+}
+
+test "a file that cannot be deleted does not keep the cleanup from deleting the others" {
+    provide { PairingDisk, StuckFile } {
+        let id = paired_account(["Chrome"])?
+        let a = open_account(SIM_DIR, id)?
+        defer a.lock()
+        // The cleanup meets this one before every object.
+        let name = "tmp-0123456789abcdef0123456789abcdef"
+        let stuck = std.path.join(std.path.join(SIM_DIR, id.hex()), name)
+        std.sys.Fs.write(stuck, b"x")?
+        Notes.set("stuck", name)
+        a.remove_pairing(pairing_named(a, "Chrome")?)?
+        a.save()?
+        assert orphans(a)?.is_empty() && std.sys.Fs.exists(stuck)?
+        // The next save tries again.
+        Notes.set("stuck", "")
+        a.save()?
+        assert !std.sys.Fs.exists(stuck)?
+    }
+}
+
+test "the next open finishes a cleanup that failed before a lock" {
+    provide { PairingDisk } {
+        let unfinished: u64 = 0
+        for at in 1u64..60 {
+            let _ = std.sim.Disk.run(.Reset)?
+            let id = paired_account(["Chrome", "Brave"])?
+            let committed = false
+            {
+                let a = open_account(SIM_DIR, id)?
+                defer a.lock()
+                a.remove_pairing(pairing_named(a, "Chrome")?)?
+                Faults.arm(Plan { at, sticky: true })
+                // Only the cleanup can fail after this, because no new pairing waits.
+                committed = (try a.save()) is .Ok(_)
+            }
+            Faults.arm(Plan {})
+            let left = pairing_files(id)?
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            if committed && left == 2 {
+                unfinished += 1
+                // The open alone deletes the object that the cleanup left.
+                assert !a.has_unsaved_changes() && pairing_files(id)? == 1
+            }
+            a.save()?
+            std.test.assert_msg(orphans(a)?.is_empty() && pairing_files(id)? == 1, "call $at left ${orphans(a)?}")
+        }
+        std.test.assert_msg(unfinished > 0, "no cleanup failed after its commit")
+    }
+}
+
+test "a lock records a removal that the disk refused before" {
+    provide { PairingDisk } {
+        let id = paired_account(["Chrome", "Brave"])?
+        let chrome: Id<PairingTag> = Id { raw: [0u8; 16] }
+        let brave = chrome
+        {
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            chrome = pairing_named(a, "Chrome")?
+            brave = pairing_named(a, "Brave")?
+            Faults.arm(Plan { at: 1, sticky: true })
+            assert (try a.remove_pairing(chrome)) == .Err(.NotRecorded) && (try a.remove_pairing(chrome)) == .Err(.NotRecorded)
+            assert !signs(a, chrome) && names_of(a).contains("Chrome PairingState.RemovalUnconfirmed")
+            Faults.arm(Plan {})
+        }
+        expect_stopped(id, chrome, brave, "after the lock")?
+    }
+}
+
+test "a blocked pairing does not sign if any read of the open fails" {
+    provide { PairingDisk } {
+        let id = paired_account(["Chrome", "Brave"])?
+        let chrome: Id<PairingTag> = Id { raw: [0u8; 16] }
+        {
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            chrome = pairing_named(a, "Chrome")?
+            a.remove_pairing(chrome)?
+        }
+        let opened: u64 = 0
+        for sticky in [false, true] {
+            let at: u64 = 1
+            loop {
+                Faults.arm(Plan { at, sticky, reads: true })
+                let result = try open_account(SIM_DIR, id)
+                let hit = Faults.was_hit()
+                Faults.arm(Plan {})
+                match move result {
+                    .Ok(a) => {
+                        defer a.lock()
+                        std.test.assert_msg(!signs(a, chrome), "call $at let it sign")
+                        opened += 1
+                    },
+                    .Err(_) => {},
+                }
+                if !hit { break }
+                at += 1
+            }
+        }
+        assert opened > 10
+    }
+}
+
+test "a directory, a link, and a file with content block a pairing too" {
+    provide { RealDisk, FastCrypto, SecretKeyStore.File } {
+        for kind in 0..3 {
+            let tmp = std.test.TempDir.with_prefix("seirei-vault")?
+            defer std.test.TempDir.close_quiet(move tmp)
+            let dir = tmp.join("accounts")?
+            let id: Id<AccountTag> = Id { raw: [0u8; 16] }
+            let chrome: Id<PairingTag> = Id { raw: [0u8; 16] }
+            {
+                let a = create_account(dir)?
+                defer a.lock()
+                id = a.id()
+                chrome = pair(mut a, "Chrome")?
+                a.save()?
+            }
+            let path = std.path.join(std.path.join(std.path.join(dir, id.hex()), OBJECTS), block_name(chrome))
+            assert !std.sys.Fs.exists(path)?
+            match kind {
+                0 => std.sys.Fs.create_dir_mode(path, DIR_MODE)?,
+                1 => std.sys.Fs.symlink("nowhere", path)?,
+                _ => std.sys.Fs.write(path, b"x")?,
+            }
+            let a = open_account(dir, id)?
+            defer a.lock()
+            std.test.assert_msg(!signs(a, chrome) && names_of(a) == ["Chrome PairingState.Removed"], "kind $kind")
+        }
+    }
+}
+
+test "a removal that an open only saw on the disk is durable after it is reported" {
+    let back: u64 = 0
+    provide { PairingDisk } {
+        for seed in 0u64..16 {
+            let _ = std.sim.Disk.run(.Reset)?
+            let id = paired_account(["Chrome", "Brave"])?
+            let chrome: Id<PairingTag> = Id { raw: [0u8; 16] }
+            {
+                let a = open_account(SIM_DIR, id)?
+                defer a.lock()
+                chrome = pairing_named(a, "Chrome")?
+                // 1 makes the block file, 2 flushes it, 3 flushes objects/.
+                Faults.arm(Plan { at: 3, sticky: true })
+                assert (try a.remove_pairing(chrome)) == .Err(.NotRecorded)
+            }
+            Faults.arm(Plan {})
+            {
+                let a = open_account(SIM_DIR, id)?
+                defer a.lock()
+                assert a.damage().is_empty() && names_of(a).contains("Chrome PairingState.Removed")
+                assert (try a.remove_pairing(chrome)) == .Ok(())
+            }
+            let _ = std.sim.Disk.run(.CutCrash { seed })?
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            if signs(a, chrome) { back += 1 }
+        }
+    }
+    std.test.assert_msg(back == 0, "the pairing signs after $back of 16 power losses")
+}
+
+test "a pairing that an open shows as saved survives a power loss after a save" {
+    let gone: u64 = 0
+    provide { PairingDisk } {
+        for seed in 0u64..16 {
+            let id: Id<AccountTag> = Id { raw: [0u8; 16] }
+            let late: Id<PairingTag> = Id { raw: [0u8; 16] }
+            let reached = false
+            for at in 1u64..60 {
+                let _ = std.sim.Disk.run(.Reset)?
+                id = paired_account(["Chrome"])?
+                {
+                    let a = open_account(SIM_DIR, id)?
+                    defer a.lock()
+                    late = pair(mut a, "Late")?
+                    Faults.arm(Plan { at, sticky: true })
+                    let r = try a.save()
+                    Faults.arm(Plan {})
+                    // The deletion of the block file worked, and its flush did not.
+                    reached = r is .Err(.Unconfirmed) && !is_blocked(std.path.join(SIM_DIR, id.hex()), late)? && a.confirmed
+                }
+                if reached { break }
+            }
+            assert reached
+            {
+                let a = open_account(SIM_DIR, id)?
+                defer a.lock()
+                assert signs(a, late) && names_of(a).contains("Late PairingState.Saved")
+                assert (try a.save()) == .Ok(())
+            }
+            let _ = std.sim.Disk.run(.CutCrash { seed })?
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            if !signs(a, late) { gone += 1 }
+        }
+    }
+    std.test.assert_msg(gone == 0, "the pairing is gone after $gone of 16 power losses")
+}
+
+test "a Secret Key file that cannot be deleted does not keep the cleanup from deleting the others" {
+    provide { PairingDisk, StuckFile } {
+        let id = paired_account(["Chrome"])?
+        let dir = std.path.join(std.path.join(SIM_DIR, id.hex()), "secret-keys")
+        let first = "tmp-00000000000000000000000000000000"
+        let second = "tmp-11111111111111111111111111111111"
+        let old_key = "22222222222222222222222222222222"
+        for name in [first.clone(), second.clone(), old_key.clone()] { std.sys.Fs.write(std.path.join(dir, name), b"x")? }
+        Notes.set("stuck", first)
+        let a = open_account(SIM_DIR, id)?
+        defer a.lock()
+        a.save()?
+        let left = [e.name.clone() for e in std.sys.Fs.list(dir)?]
+        std.test.assert_msg(!left.contains(second) && !left.contains(old_key), "left $left")
+    }
+}
+
+test "an object that cannot be deleted does not keep the cleanup from deleting the others" {
+    provide { PairingDisk, StuckFile } {
+        let id = paired_account(["A", "B", "C", "D"])?
+        let a = open_account(SIM_DIR, id)?
+        defer a.lock()
+        let paths: Vec<str> = []
+        for p in listed(a) { paths.push(pairing_file(a, p.0)?) }
+        // The cleanup meets this one first.
+        paths.sort()
+        let name = std.path.normalize(paths[0])
+        Notes.set("stuck", name[name.len() - 64..].clone())
+        for p in listed(a) { a.remove_pairing(p.0)? }
+        a.save()?
+        std.test.assert_msg(pairing_files(id)? == 1, "${pairing_files(id)?} pairing objects are left, and only one is stuck")
+    }
+}
+
+test "a removal that the disk refused is recorded by a save that ends as lost" {
+    let (lost, back) = (0u64, 0u64)
+    provide { PairingDisk } {
+        for at in 1u64..70 {
+            for seed in 0u64..4 {
+                let _ = std.sim.Disk.run(.Reset)?
+                let id = paired_account(["Chrome", "Brave"])?
+                let chrome: Id<PairingTag> = Id { raw: [0u8; 16] }
+                let ok = false
+                {
+                    let a = open_account(SIM_DIR, id)?
+                    defer a.lock()
+                    chrome = pairing_named(a, "Chrome")?
+                    Faults.arm(Plan { at: 1, sticky: true })
+                    assert (try a.remove_pairing(chrome)) == .Err(.NotRecorded)
+                    Faults.arm(Plan { at, after: true, sticky: true, reads: true })
+                    let r = try a.save()
+                    Faults.arm(Plan {})
+                    if r is .Err(.Lost) {
+                        lost += 1
+                        ok = (try a.remove_pairing(chrome)) is .Ok(_)
+                    }
+                }
+                if !ok { break }
+                let _ = std.sim.Disk.run(.CutCrash { seed })?
+                let a = open_account(SIM_DIR, id)?
+                defer a.lock()
+                if signs(a, chrome) { back += 1 }
+            }
+        }
+    }
+    std.test.assert_msg(lost > 0 && back == 0, "$lost lost saves, and the pairing signs again after $back of them")
+}
+
+test "16 pairings in different states go through one save" {
+    provide { PairingDisk } {
+        for crash in [false, true] {
+            for kind in ALL_PLANS {
+                for step in 0u64..24 {
+                    let at = 1 + step * 7
+                    let _ = std.sim.Disk.run(.Reset)?
+                    let id = paired_account(["Browser $i" for i in 0..16])?
+                    let stopped: Vec<Id<PairingTag>> = []
+                    let fresh: Vec<Id<PairingTag>> = []
+                    let kept: Vec<Id<PairingTag>> = []
+                    let saved = false
+                    {
+                        // Two blocked ones that the next open finds.
+                        let a = open_account(SIM_DIR, id)?
+                        defer a.lock()
+                        for i in 0..2 { let p = listed(a)[i].0; a.remove_pairing(p)?; stopped.push(p) }
+                    }
+                    {
+                        let a = open_account(SIM_DIR, id)?
+                        defer a.lock()
+                        assert listed(a).len() == 16
+                        for i in 2..5 { let p = listed(a)[i].0; a.remove_pairing(p)?; stopped.push(p) }
+                        // One whose removal is not recorded.
+                        let loose = listed(a)[5].0
+                        Faults.arm(Plan { at: 1, sticky: true })
+                        assert (try a.remove_pairing(loose)) == .Err(.NotRecorded)
+                        Faults.arm(Plan {})
+                        for p in listed(a) { if p.4 == .Saved { kept.push(p.0) } }
+                        assert kept.len() == 10
+                        // The removal that is not recorded still has a place in the manifest.
+                        for i in 0..5 { fresh.push(pair(mut a, "New $i")?) }
+                        assert (try a.start_pairing()) == .Err(.Rejected(.Limit))
+                        // One of the new ones is removed before its save, and another takes its place.
+                        let never = fresh[4]
+                        a.remove_pairing(never)?
+                        stopped.push(never)
+                        fresh[4] = pair(mut a, "Last")?
+                        Faults.arm(Plan { at, ..kind })
+                        let r = try a.save()
+                        saved = r is .Ok(_)
+                        Faults.arm(Plan {})
+                        if saved {
+                            stopped.push(loose)
+                            assert listed(a).len() == 15
+                        } else {
+                            let p = fresh[0]
+                            a.remove_pairing(p)?
+                            stopped.push(p)
+                        }
+                    }
+                    if crash { let _ = std.sim.Disk.run(.CutCrash { seed: at })? }
+                    let a = open_account(SIM_DIR, id)?
+                    defer a.lock()
+                    assert a.damage().is_empty() && !a.is_read_only()
+                    for p in stopped { std.test.assert_msg(!signs(a, p), "call $at: a stopped one signs") }
+                    for p in kept { std.test.assert_msg(signs(a, p), "call $at: a kept one is gone") }
+                    if saved { for p in fresh { std.test.assert_msg(signs(a, p), "call $at: a saved one is gone") } }
+                    a.save()?
+                    assert orphans(a)?.is_empty()
+                }
+            }
+        }
+    }
+}
+
+test "a removal is durable after it is reported, also if the open before it could not flush" {
+    let (unconfirmed, back) = (0u64, 0u64)
+    provide { PairingDisk } {
+        for at in 1u64..32 {
+            for seed in 0u64..8 {
+                let _ = std.sim.Disk.run(.Reset)?
+                let id = paired_account(["Chrome", "Brave"])?
+                let chrome: Id<PairingTag> = Id { raw: [0u8; 16] }
+                {
+                    let a = open_account(SIM_DIR, id)?
+                    defer a.lock()
+                    chrome = pairing_named(a, "Chrome")?
+                    // The block file is made, but the flush of its directory fails.
+                    Faults.arm(Plan { at: 3, sticky: true })
+                    assert (try a.remove_pairing(chrome)) == .Err(.NotRecorded)
+                }
+                Faults.arm(Plan { at })
+                let result = try open_account(SIM_DIR, id)
+                Faults.arm(Plan {})
+                let reported = match move result {
+                    .Ok(a) => {
+                        defer a.lock()
+                        if !a.confirmed { unconfirmed += 1 }
+                        (try a.remove_pairing(chrome)) is .Ok(_)
+                    },
+                    .Err(_) => false,
+                }
+                if !reported { continue }
+                let _ = std.sim.Disk.run(.CutCrash { seed })?
+                let a = open_account(SIM_DIR, id)?
+                defer a.lock()
+                if signs(a, chrome) { back += 1 }
+            }
+        }
+    }
+    std.test.assert_msg(unconfirmed > 0 && back == 0, "$unconfirmed unconfirmed opens, and the pairing signs again after $back power losses")
+}

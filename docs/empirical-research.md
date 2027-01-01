@@ -43,6 +43,7 @@ An entry has one of these statuses: `Open`, `Decided`, `Inconclusive`, or `Super
 | [R-015](#r-015-does-the-website-index-answer-within-5-ms) | 2027-01-01 | Does the website index answer within 5 ms? | Decided | Yes, with at most 0.3 ms at p95 on a Linux computer. EB-23 is still not measured on its reference computer. |
 | [R-016](#r-016-do-stored-websites-keep-the-index-within-5-ms) | 2027-01-01 | Do stored websites keep the index within 5 ms? | Decided | Yes, with at most 0.3 ms at p95 on the same Linux computer. Nothing changes. |
 | [R-017](#r-017-does-blood-0030-change-the-cryptography-the-vault-format-or-the-wiping) | 2027-01-01 | Does BLOOD 0.0.30 change the cryptography, the vault format, or the wiping? | Decided | No. Both versions build the same release program, byte for byte. The app keeps its own Ed25519 checks. |
+| [R-018](#r-018-can-a-pairing-that-was-reported-as-failed-or-removed-sign-again) | 2027-01-01 | Can a pairing that was reported as failed or removed sign again? | Decided | Not on the simulated disk, since a block file is on the disk first. Some failures have no answer, and the app reports them as unknown. |
 
 ## Entries
 
@@ -1025,6 +1026,7 @@ Everything ran on `arch-vm`, on Linux x86_64 with btrfs.
 
 - We compared the source at tags `v0.0.29` and `v0.0.30`.
 - We built [`vault/smoke`](../vault/smoke/main.blood) from commit `64a8938` of `main` with each version, and compared the programs. We repeated both builds with empty caches, because the two versions use the same cache format.
+- Each version refuses the `package.lock` of the other one. To build one revision with both, use a temporary copy of it for each compiler, and put the lockfile of that compiler's version into the copy.
 - We ran the checks for [`crypto/`](../scripts/checks/crypto-vectors) and [`vault/`](../scripts/checks/vault) with each version.
 - The throwaway program of R-014, built with each version, ran [`ed25519-verify.json`](specs/test-vectors/ed25519-verify.json) through `crypto.Unaudited` and `crypto.awslc`. It also opened an account that `vault/smoke` wrote, and copies of it with one changed bit in each file, in all four combinations of writer and reader.
 - We compiled small changes to the vault core and the crypto binding with both versions, to see which limits of R-010 and R-014 remain.
@@ -1056,6 +1058,49 @@ Use BLOOD 0.0.30. The vault format does not change. The app keeps all of its [Ed
 #### Revisit when
 
 The project moves to another BLOOD release, or runs on macOS or Linux arm64 with 0.0.30.
+
+### R-018: Can a pairing that was reported as failed or removed sign again?
+
+- Status: Decided
+- Date: 2027-01-01
+- Author: Claude Opus 5.6, for Guilherme
+- Related: [issue #57](https://github.com/seirei-app/seirei-pass/issues/57), [pull request #58](https://github.com/seirei-app/seirei-pass/pull/58), [blocked pairings](specs/vault-format.md#blocked-pairings), [R-008](#r-008-does-a-power-loss-during-a-save-lose-data)
+
+#### Question
+
+A save can end without a clear result, and the disk can then refuse every later write. Can a pairing that the app reported as failed or removed come back with the next open?
+
+#### Deciding result
+
+If one sequence of failures brings it back, the format needs a record that is on the disk before the report. If the record itself can fail, the app must not report a success.
+
+#### Method
+
+We ran the vault core on the simulated disk of BLOOD, `std.sim.SimFs`, on `arch-vm`. [`pairing_recovery_tests.blood`](../vault/pairing_recovery_tests.blood) fails each call in turn while a pairing is added or removed, locks the account on the broken disk, and opens it on a working one. [`pairing_model_tests.blood`](../vault/pairing_model_tests.blood) runs random sessions of edits, saves, locks, failing calls, and power losses, and compares each open with what the account reported. [`pairing_matrix_tests.blood`](../vault/pairing_matrix_tests.blood) runs every sequence of up to three edits on a disk that breaks in one of 11 ways, with another open on the broken disk, a flush that works again or not, and a power loss or none.
+
+#### Evidence
+
+- **Measured: yes, without a record.** At commit `969a7ac`, a pairing signed again after two saves that ended as `Unconfirmed`, and after one that ended as `Lost`. An independent review found this.
+- **Measured: also with a record that nobody flushed.** At commit `bbf607e`, an open found a block file that was not on stable storage yet, and the app relied on it. After 8 of 16 simulated power losses, the pairing signed again. The random sessions found the same failure. A second review found it first.
+- **Measured: not since commit `81b882d`.** Every test passes there, with the 3,200 random sessions that the tests had then, and 12,000 others in a private run.
+- **Measured: three other parts of the code disagreed about the same pairing.** At commit `4da7ff3`, a blocked pairing still signed in the session that added it, a removal that the disk refused was listed as removed, and one block file that stayed stopped the cleanup and later edits. A third review found this. One table now decides all of it, and the random sessions compare the list with the next open. A fourth review then found that a block file that the disk does not accept also stopped later edits. The tests now have 1,500 more sessions on a disk that refuses single block files.
+- **Inferred: some results stay unknown.** The state of the disk is the same if the last step worked and if it worked but reported an error. If the disk then refuses everything, no program can record which one it was. The same is true if the deletion of a block file works and its flush fails.
+- **Measured: the design shared a wrong premise.** Four rounds of fixes assumed that the open account can remember what the disk may still do, and correct itself later. At commit `70f12c6`, a manifest left out a pairing whose removal was in doubt. After a lock, nothing remembered the doubt, and after a power loss the pairing signed again. An open also read first and flushed later, and it then repaired its view with a deletion that a read-only account must not try. A fifth review found both. The matrix found them too, and it found the second one in a writable account.
+- **Measured: two rules on the disk replace that memory.** A manifest leaves out a pairing only after its block file is durable, and an open flushes before it reads. They need seven stages in place of eight, and no repair after an open. The matrix, the random sessions, and every older test pass.
+
+#### Limits
+
+- No real disk failed in these tests, and no real power loss happened.
+- A disk that reports a flush as done and loses it breaks every rule here.
+- Someone who can write to the account directory can delete a block file, or put back an old copy.
+
+#### Decision
+
+Each new pairing starts blocked on the disk, and a removal blocks the pairing before the app reports it. Only a pairing whose save has finished signs, and a result that the disk did not confirm has a state of its own. A manifest never hides a doubt, and an open flushes before it reads. We rejected three alternatives. To refuse an open that cannot flush would be simpler still, but a person with a failing disk could then not read a single password. A second commit that activates a pairing has the same problem in its own last step. A secret that only the extension holds would solve it for a new pairing, but not for a removal, and it would change the pairing protocol.
+
+#### Revisit when
+
+The app runs on a system without a directory flush, or another object gets a right that a person can take back.
 
 ## Template
 

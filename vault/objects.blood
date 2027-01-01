@@ -11,7 +11,11 @@ pub const MAX_VAULTS: u64 = 256
 pub const MAX_VAULT_KEYS: u64 = 4096
 pub const MAX_ITEMS: u64 = 100_000
 priv const MAX_SYNC_RECORDS: u64 = 100_000
-priv const MIN_MANIFEST_CONTENT: u64 = 80
+priv const MAX_USE_LOG_SEGMENTS: u64 = 16_384
+priv const MAX_EXPOSED_VERSIONS: u64 = 4096
+priv const MIN_MANIFEST_CONTENT: u64 = 156
+/// The smallest content in the form of the earlier draft, which only a reader accepts.
+priv const MIN_EARLIER_MANIFEST_CONTENT: u64 = 80
 priv const MAX_MANIFEST_CONTENT: u64 = 16_777_216
 pub const MAX_MANIFEST_LEN: u64 = MANIFEST_AAD_LEN + MAX_MANIFEST_CONTENT + SEAL_OVERHEAD
 
@@ -28,10 +32,19 @@ priv const FORMAT_VERSION: u16 = 1
 priv const DEVICE_ID_LABEL: [u8; 30] = b"seirei-pass/sync/v1/device-id\x00"
 
 @derive(Copy, Eq)
-priv enum ObjectType { Keyset, VaultKey, Item, DeviceKey, Manifest, Head, SecretKeyFile }
+priv enum ObjectType { Keyset, VaultKey, Item, DeviceKey, Manifest, Head, SecretKeyFile, Pairing }
 
 priv fn type_number(t: ObjectType) -> u16 {
-    match t { .Keyset => 1, .VaultKey => 2, .Item => 3, .DeviceKey => 4, .Manifest => 6, .Head => 7, .SecretKeyFile => 8 }
+    match t {
+        .Keyset => 1,
+        .VaultKey => 2,
+        .Item => 3,
+        .DeviceKey => 4,
+        .Manifest => 6,
+        .Head => 7,
+        .SecretKeyFile => 8,
+        .Pairing => 14,
+    }
 }
 
 priv fn write_header(mut w: Writer, t: ObjectType) {
@@ -254,6 +267,35 @@ priv struct VaultKeyEntry { priv vault_id: Id<VaultTag>, priv epoch: u32, priv h
 priv struct ItemEntry { priv at: ItemRef, priv hash: [u8; 32] }
 @derive(Copy, Eq)
 priv struct SyncRecordEntry { priv vault_id: Id<VaultTag>, priv record_id: Id<RecordTag>, priv hash: [u8; 32] }
+@derive(Copy, Eq)
+priv struct PairingEntry { priv pairing_id: Id<PairingTag>, priv hash: [u8; 32] }
+@derive(Eq)
+priv struct UseLogSegmentEntry {
+    priv vault_id: Id<VaultTag>
+    priv agent_id: [u8; 32]
+    priv first_position: u64
+    priv hash: [u8; 32]
+}
+@derive(Eq)
+priv struct ExposedVersionsEntry { priv vault_id: Id<VaultTag>, priv agent_id: [u8; 32], priv part: u32, priv hash: [u8; 32] }
+
+/// The manifest fields whose objects nobody has defined yet: `vault-format.md`, "Fields without an
+/// object yet". An account that has one must not open, because this package cannot check the object.
+@derive(Eq)
+priv struct Deferred {
+    priv use_log_segments: Vec<UseLogSegmentEntry>
+    priv exposed_versions: Vec<ExposedVersionsEntry>
+    priv extension_limits_hash: [u8; 32]
+    priv extension_never_sites_hash: [u8; 32]
+}
+
+priv fn no_deferred() -> Deferred {
+    Deferred {
+        use_log_segments: [], exposed_versions: [], extension_limits_hash: [0u8; 32], extension_never_sites_hash: [0u8; 32],
+    }
+}
+
+priv fn has_deferred(m: ManifestContent) -> bool { m.deferred != no_deferred() }
 
 @derive(Eq)
 priv struct ManifestContent {
@@ -263,6 +305,8 @@ priv struct ManifestContent {
     priv keys: Vec<VaultKeyEntry>
     priv items: Vec<ItemEntry>
     priv sync_records: Vec<SyncRecordEntry>
+    priv pairings: Vec<PairingEntry>
+    priv deferred: Deferred
 }
 
 priv fn syncs(v: VaultEntry) -> bool { v.sync_state_hash != [0u8; 32] }
@@ -274,6 +318,20 @@ priv fn key_order(a: VaultKeyEntry, b: VaultKeyEntry) -> Ordering {
 priv fn item_order(a: ItemEntry, b: ItemEntry) -> Ordering {
     match a.at.vault_id.cmp(b.at.vault_id) {
         .Equal => match a.at.item_id.cmp(b.at.item_id) { .Equal => a.at.change_id.cmp(b.at.change_id), order => order },
+        order => order,
+    }
+}
+
+priv fn use_log_order(a: UseLogSegmentEntry, b: UseLogSegmentEntry) -> Ordering {
+    match a.vault_id.cmp(b.vault_id) {
+        .Equal => match std.bytes.cmp(a.agent_id, b.agent_id) { .Equal => a.first_position.cmp(b.first_position), order => order },
+        order => order,
+    }
+}
+
+priv fn exposed_order(a: ExposedVersionsEntry, b: ExposedVersionsEntry) -> Ordering {
+    match a.vault_id.cmp(b.vault_id) {
+        .Equal => match std.bytes.cmp(a.agent_id, b.agent_id) { .Equal => a.part.cmp(b.part), order => order },
         order => order,
     }
 }
@@ -306,12 +364,33 @@ priv fn write_manifest_content(mut w: Writer, m: ManifestContent) {
         w.id(s.record_id)
         w.raw(s.hash)
     }
+    w.count(m.pairings.len())
+    for p in m.pairings {
+        w.id(p.pairing_id)
+        w.raw(p.hash)
+    }
+    w.count(m.deferred.use_log_segments.len())
+    for s in m.deferred.use_log_segments {
+        w.id(s.vault_id)
+        w.raw(s.agent_id)
+        w.u64(s.first_position)
+        w.raw(s.hash)
+    }
+    w.count(m.deferred.exposed_versions.len())
+    for e in m.deferred.exposed_versions {
+        w.id(e.vault_id)
+        w.raw(e.agent_id)
+        w.u32(e.part)
+        w.raw(e.hash)
+    }
+    w.raw(m.deferred.extension_limits_hash)
+    w.raw(m.deferred.extension_never_sites_hash)
 }
 
 priv fn encode_manifest_content(m: ManifestContent) -> Vec<u8> fails { Error } {
     let size = Writer.measure()
     write_manifest_content(mut size, m)
-    if size.len() > MAX_MANIFEST_CONTENT { fail .Limit }
+    if size.len() < MIN_MANIFEST_CONTENT || size.len() > MAX_MANIFEST_CONTENT { fail .Limit }
     let w = size.sized()
     write_manifest_content(mut w, m)
     let bytes = w.finish()
@@ -319,10 +398,31 @@ priv fn encode_manifest_content(m: ManifestContent) -> Vec<u8> fails { Error } {
     bytes
 }
 
+/// Accepts only the complete form, which is the only one that this package writes.
 priv fn decode_manifest_content(bytes: [u8]) -> ManifestContent fails { Error } {
     let r = Reader.new(bytes)
+    let m = read_earlier_fields(mut r)?
+    read_later_fields(mut r, mut m)?
+    r.end()?
+    m
+}
+
+/// Also accepts content that ends exactly after `sync_records`: `vault-format.md`, "Manifests of the
+/// earlier draft".
+priv fn decode_stored_manifest_content(bytes: [u8]) -> ManifestContent fails { Error } {
+    let r = Reader.new(bytes)
+    let m = read_earlier_fields(mut r)?
+    if r.position() == bytes.len() { return m }
+    read_later_fields(mut r, mut m)?
+    r.end()?
+    m
+}
+
+/// Reads the fields up to `sync_records`. The later ones are empty in the result.
+priv fn read_earlier_fields(mut r: Reader) -> ManifestContent fails { Error } {
     let m = ManifestContent {
         keyset_hash: r.array_32()?, device_key_hash: r.array_32()?, vaults: [], keys: [], items: [], sync_records: [],
+        pairings: [], deferred: no_deferred(),
     }
     for i in 0..r.count(MAX_VAULTS)? {
         let v = VaultEntry { vault_id: r.id<VaultTag>()?, epoch: r.nonzero_u32()?, sync_state_hash: r.array_32()? }
@@ -348,8 +448,31 @@ priv fn decode_manifest_content(bytes: [u8]) -> ManifestContent fails { Error } 
         }
         m.sync_records.push(s)
     }
-    r.end()?
     m
+}
+
+priv fn read_later_fields(mut r: Reader, mut m: ManifestContent) fails { Error } {
+    for i in 0..r.count(MAX_PAIRINGS)? {
+        let p = PairingEntry { pairing_id: r.id<PairingTag>()?, hash: r.array_32()? }
+        if i > 0 && !(m.pairings[i - 1].pairing_id < p.pairing_id) { fail .Order }
+        m.pairings.push(p)
+    }
+    for i in 0..r.count(MAX_USE_LOG_SEGMENTS)? {
+        let s = UseLogSegmentEntry {
+            vault_id: r.id<VaultTag>()?, agent_id: r.array_32()?, first_position: r.nonzero_u64()?, hash: r.array_32()?,
+        }
+        if i > 0 && !(use_log_order(m.deferred.use_log_segments[i - 1], s) is .Less) { fail .Order }
+        m.deferred.use_log_segments.push(s)
+    }
+    for i in 0..r.count(MAX_EXPOSED_VERSIONS)? {
+        let e = ExposedVersionsEntry {
+            vault_id: r.id<VaultTag>()?, agent_id: r.array_32()?, part: r.nonzero_u32()?, hash: r.array_32()?,
+        }
+        if i > 0 && !(exposed_order(m.deferred.exposed_versions[i - 1], e) is .Less) { fail .Order }
+        m.deferred.exposed_versions.push(e)
+    }
+    m.deferred.extension_limits_hash = r.array_32()?
+    m.deferred.extension_never_sites_hash = r.array_32()?
 }
 
 priv fn find_vault(m: ManifestContent, id: Id<VaultTag>) -> Option<VaultEntry> {
@@ -359,7 +482,8 @@ priv fn find_vault(m: ManifestContent, id: Id<VaultTag>) -> Option<VaultEntry> {
     .None
 }
 
-/// The rules of "Type 6: Manifest" that need no other object.
+/// The rules of "Type 6: Manifest" that need no other object. A use log segment or a part of the exposed
+/// versions can name a vault that is gone.
 priv fn check_manifest_content(m: ManifestContent) fails { Error } {
     for k in m.keys {
         if find_vault(m, k.vault_id) is .None { fail .Context }
@@ -415,12 +539,12 @@ priv fn open_manifest(bytes: [u8], account_key: AccountKey, expected: ManifestRe
     let account = r.id<AccountTag>()?
     let sequence = r.nonzero_u64()?
     let key_id = r.id<AccountKeyTag>()?
-    let _ = r.bytes(MIN_MANIFEST_CONTENT + SEAL_OVERHEAD, MAX_MANIFEST_CONTENT + SEAL_OVERHEAD)?
+    let _ = r.bytes(MIN_EARLIER_MANIFEST_CONTENT + SEAL_OVERHEAD, MAX_MANIFEST_CONTENT + SEAL_OVERHEAD)?
     r.end()?
     if key_id != account_key.id { fail .Context }
     let plain = open_box(account_key.key.expose_bytes(), .Manifest, bytes[0..MANIFEST_AAD_LEN], bytes[MANIFEST_AAD_LEN..])?
     defer plain.wipe()
-    let m = decode_manifest_content(plain.expose_bytes())?
+    let m = decode_stored_manifest_content(plain.expose_bytes())?
     check_manifest_content(m)?
     let found = ManifestRef { account_id: account, sequence, keyset_hash: m.keyset_hash }
     if found != expected { fail .Context }

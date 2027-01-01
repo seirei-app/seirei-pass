@@ -1,4 +1,4 @@
-/// An open account: its keys, its items, and the edits that are not saved yet.
+/// An open account: its keys, its items, its pairings, and the edits that are not saved yet.
 namespace seirei.vault
 
 /// A file that stops the account from opening when it is damaged.
@@ -18,7 +18,8 @@ pub enum OpenError {
     WrongPassword,
     /// The error is `Hash` if the file is missing or its bytes changed.
     Damaged { part: Part, error: Error },
-    /// Another version of the app wrote the account. Tell the person to update.
+    /// Another version of the app wrote the account, or its manifest names an object that this package
+    /// does not know. Tell the person to update.
     UnsupportedVersion,
     /// A vault syncs. This package cannot write the outbox, so an edit here could get lost.
     Syncing,
@@ -27,12 +28,12 @@ pub enum OpenError {
     Io(std.sys.IoError),
 }
 
-/// Why nothing changed in memory.
+/// Why an edit was refused. Nothing changed in memory, except after `NotRecorded`.
 @derive(Copy, Eq, Show)
 pub enum EditError {
     ReadOnly,
     NotFound,
-    /// The item is deleted, or its content is missing.
+    /// The item is deleted, or its content is missing. A pairing is not `Saved`, so it cannot sign.
     NotActive,
     /// The app does not know the item type or a field kind. It may only delete the item.
     UnknownType,
@@ -42,14 +43,23 @@ pub enum EditError {
     Rejected(Error),
     /// The item cannot be read from the disk. Open the account again to see what is damaged.
     Unreadable(Error),
+    /// The signing seed is wiped, so the pairing cannot sign any more in this session. The disk did not
+    /// confirm the removal, so the next open can bring the pairing back. Do not tell the person that it is
+    /// removed. Call `remove_pairing` again. `save` tries again too, except in a read-only account.
+    NotRecorded,
 }
 
 @derive(Eq, Show)
 pub enum SaveError {
+    /// Nothing was written or deleted. If the open could not flush the disk, this flushed it again, so the
+    /// pairings can be `Saved` now.
     ReadOnly,
     /// The unsaved edits did not reach the disk. They remain in memory, so `save` can run again.
     Failed(std.sys.IoError),
-    /// The new state is visible, but a power loss can still undo it. Call `save` again.
+    /// Every edit is written, but the save has not finished. Either a power loss can still undo the new
+    /// state, or the new state is durable and a block file is missing or still there, so that the result of
+    /// a new or a removed pairing is not certain. Call `save` again. `Account.pairings` tells the result of
+    /// each pairing.
     Unconfirmed,
     /// The state on the disk is unknown. The account is now read-only.
     Lost,
@@ -62,6 +72,8 @@ pub enum DamagedObject {
     DeviceKey,
     VaultKey { vault_id: Id<VaultTag>, epoch: u32 },
     Item { vault_id: Id<VaultTag>, item_id: Id<ItemTag>, change_id: Id<ChangeTag> },
+    /// The other pairings still work.
+    Pairing { pairing_id: Id<PairingTag> },
 }
 
 @derive(Copy, Eq, Show)
@@ -126,10 +138,17 @@ pub linear struct Account {
     priv vaults: Vec<VaultEntry>
     priv keys: Vec<VaultKeySlot>
     priv items: Vec<ItemSlot>
+    priv pairings: Vec<PairingSlot>
+    /// The signing seed of a pairing that the person has not confirmed yet.
+    priv pairing_attempt: Option<std.crypto.Secret<[u8; 32]>>
     priv damage: Vec<Damage>
+    /// The pairings in `damage` whose removal the disk has not confirmed.
+    priv damaged_removals: Vec<Id<PairingTag>>
     // The greatest timestamp of every known version.
     priv clock: Timestamp
     priv index: WebsiteIndex
+    // Whether files that the head does not reach can be on the disk. Only a complete cleanup ends this.
+    priv leftovers: bool
 }
 
 /// Makes a new account in a new directory of `accounts_dir`, with one vault, and commits it. The
@@ -164,8 +183,8 @@ pub fn Account.create(accounts_dir: str, password: Password, secret_key: SecretK
         root, id, lock_file: move lock_file, key: move key, secret_key_id: secret_key.id(), head: [], sequence: 0,
         confirmed: true, lost: false, keyset_hash: objects[0].hash, manifest_hash: [0u8; 32],
         device_key_hash: objects[1].hash, vaults: [],
-        keys: Vec.new_linear(), items: Vec.new_linear(), damage: [], clock: Timestamp { wall: 0, counter: 0 },
-        index: new_index(),
+        keys: Vec.new_linear(), items: Vec.new_linear(), pairings: Vec.new_linear(), pairing_attempt: .None, damage: [], damaged_removals: [],
+        clock: Timestamp { wall: 0, counter: 0 }, index: new_index(), leftovers: false,
     }
     errdefer account.lock()
     let _ = account.add_vault(vault_name) catch {
@@ -206,6 +225,8 @@ pub fn Account.open(accounts_dir: str, id: Id<AccountTag>, password: Password, m
         },
     }
     let typed = typed_key is .Some(_)
+    // Before the first read, so that a power loss cannot take back anything that this open finds.
+    let flushed = (try flush_head(root)).is_ok()
     let opened = open_locked(root, id, password, move typed_key) catch {
         e => {
             std.sys.close_quiet(move lock_file)
@@ -215,14 +236,13 @@ pub fn Account.open(accounts_dir: str, id: Id<AccountTag>, password: Password, m
     let Opened { key, secret_key, head, head_bytes, manifest } = opened
     let account = Account {
         root, id, lock_file: move lock_file, key: move key, secret_key_id: secret_key.id(), head: move head_bytes,
-        sequence: head.sequence, confirmed: false, lost: false, keyset_hash: head.keyset_hash,
+        sequence: head.sequence, confirmed: flushed, lost: false, keyset_hash: head.keyset_hash,
         manifest_hash: head.manifest_hash,
         device_key_hash: manifest.device_key_hash, vaults: manifest.vaults.clone(), keys: Vec.new_linear(),
-        items: Vec.new_linear(), damage: [], clock: Timestamp { wall: 0, counter: 0 },
-        index: new_index(),
+        items: Vec.new_linear(), pairings: Vec.new_linear(), pairing_attempt: .None, damage: [], damaged_removals: [],
+        clock: Timestamp { wall: 0, counter: 0 }, index: new_index(), leftovers: true,
     }
     account.load_objects(manifest)
-    account.confirmed = (try flush_head(account.root)).is_ok()
     if account.damage.is_empty() {
         if typed { restore_secret_key(account.root, id, secret_key) }
         if account.confirmed { account.clean_up_files() }
@@ -285,6 +305,8 @@ priv fn open_locked(root: str, id: Id<AccountTag>, password: Password, move type
     }
     errdefer wipe_account_key(move key)
     let manifest = open_manifest_file(root, head, key)?
+    // Not even read-only: an ignored limit would give a compromised extension more than the person allowed.
+    if has_deferred(manifest) { fail .UnsupportedVersion }
     for v in manifest.vaults {
         if syncs(v) { fail .Syncing }
     }
@@ -358,6 +380,12 @@ priv fn Account.load_objects(mut a: Account, m: ManifestContent) needs { Crypto,
             }),
         }
     }
+    for entry in m.pairings {
+        match move (try a.load_pairing(entry)) {
+            .Ok(slot) => a.pairings.push_linear(move slot),
+            .Err(error) => a.damage.push(Damage { object: .Pairing { pairing_id: entry.pairing_id }, error }),
+        }
+    }
 }
 
 priv fn saved_item(v: ItemVersion, hash: [u8; 32]) -> SavedItem {
@@ -380,6 +408,22 @@ priv fn Account.load_device_key(a: Account) needs { Crypto, std.sys.Fs } fails {
 priv fn Account.load_vault_key(a: Account, entry: VaultKeyEntry) -> VaultKey needs { Crypto, std.sys.Fs } fails { Error } {
     let expected = VaultKeyRef { account_id: a.id, vault_id: entry.vault_id, epoch: entry.epoch }
     open_vault_key(a.read_own_object(entry.hash, VAULT_KEY_LEN)?, a.key, expected)?
+}
+
+priv fn Account.load_pairing(a: Account, entry: PairingEntry) -> PairingSlot needs { Crypto, std.sys.Fs } fails { Error } {
+    let expected = PairingRef { account_id: a.id, pairing_id: entry.pairing_id }
+    // If nobody can tell whether it is blocked, it must not sign.
+    let blocked = is_blocked(a.root, entry.pairing_id) catch { _ => fail Error.Hash }
+    let Pairing { details, seed } = open_pairing(a.read_own_object(entry.hash, MAX_PAIRING_LEN)?, a.key, expected)?
+    let slot = PairingSlot {
+        pairing_id: entry.pairing_id, hash: entry.hash, details: move details, stage: if a.confirmed { .Saved } else { .Unflushed },
+        seed: .Some(move seed), unsaved: [],
+    }
+    if blocked {
+        slot.stage = if a.confirmed { .Removed } else { .Unrecorded }
+        wipe_optional_seed(std.mem.replace(mut slot.seed, .None))
+    }
+    slot
 }
 
 /// Reads and opens one item. The caller must wipe the result.
@@ -411,12 +455,19 @@ pub fn Account.damage(a: Account) -> [Damage] from { a } { a.damage }
 
 pub fn Account.is_read_only(a: Account) -> bool { a.lost || !a.damage.is_empty() }
 
+/// Whether an edit is not written yet. Counts an added and a removed pairing too, but not one that the
+/// person has not confirmed. It does not count what only the disk still has to confirm, so after
+/// `Unconfirmed` there are none. After `Lost`, nobody knows, so it stays true.
 pub fn Account.has_unsaved_changes(a: Account) -> bool {
+    if a.lost { return true }
     for i in 0..a.keys.len() {
         if !a.keys[i].unsaved.is_empty() { return true }
     }
     for i in 0..a.items.len() {
         if a.items[i].unsaved is .Some(_) { return true }
+    }
+    for i in 0..a.pairings.len() {
+        if rules(a.pairings[i]).unsaved { return true }
     }
     false
 }
@@ -705,6 +756,174 @@ priv fn Account.new_vault_key(a: Account, id: Id<VaultTag>) -> (VaultKey, Vec<u8
     (move key, bytes)
 }
 
+/// Starts an attempt to pair, and returns the public key of the app for it. An earlier attempt ends in
+/// any case. The signing seed stays in memory until `finish_pairing`.
+pub fn Account.start_pairing(mut a: Account) -> [u8; 32] needs { Crypto, std.sys.Random } fails { EditError } {
+    a.cancel_pairing()
+    a.check_new_pairing()?
+    let seed = random_key() catch { e => fail EditError.Rejected(e) }
+    errdefer seed.wipe()
+    let app_key = Crypto.ed25519_public_key(seed.expose_bytes()) catch { e => fail EditError.Rejected(e) }
+    wipe_optional_seed(std.mem.replace(mut a.pairing_attempt, .Some(move seed)))
+    app_key
+}
+
+/// Ends the attempt that `start_pairing` began, if there is one, and wipes its seed.
+pub fn Account.cancel_pairing(mut a: Account) { wipe_optional_seed(std.mem.replace(mut a.pairing_attempt, .None)) }
+
+// A removed pairing does not count, because the commit that adds another one drops it.
+priv fn Account.check_new_pairing(a: Account) fails { EditError } {
+    if a.is_read_only() { fail .ReadOnly }
+    let kept: u64 = 0
+    for i in 0..a.pairings.len() {
+        if rules(a.pairings[i]).kept { kept += 1 }
+    }
+    if kept >= MAX_PAIRINGS { fail .Rejected(.Limit) }
+}
+
+/// Adds the pairing of the current attempt in memory. `name` is UTF-8 for the person. `extension_key` is
+/// the Ed25519 public key that the extension sent.
+///
+/// The caller must already have the person's confirmation that the codes match, and must have checked the
+/// master password. This function cannot check either. The attempt ends also if this fails. `NotFound`
+/// means that there was no attempt.
+pub fn Account.finish_pairing(mut a: Account, name: [u8], extension_key: [u8]) -> Id<PairingTag>
+    needs { Crypto, std.sys.Clock, std.sys.Random } fails { EditError } {
+    let .Some(seed) = std.mem.replace(mut a.pairing_attempt, .None) else { fail .NotFound }
+    if (try a.check_new_pairing()) is .Err(e) {
+        seed.wipe()
+        fail e
+    }
+    a.add_pairing(move seed, name, extension_key) catch { e => fail EditError.Rejected(e) }
+}
+
+priv fn Account.add_pairing(mut a: Account, move seed: std.crypto.Secret<[u8; 32]>, name: [u8], extension_key: [u8]) -> Id<PairingTag>
+    needs { Crypto, std.sys.Clock, std.sys.Random } fails { Error } {
+    errdefer seed.wipe()
+    // Sealing checks every other rule.
+    if extension_key.len() != 32 { fail .Value }
+    let pairing_id = Id.random<PairingTag>()?
+    let details = new_pairing_details(name, extension_key, now_ms())
+    errdefer details.wipe()
+    let bytes = seal_pairing(PairingRef { account_id: a.id, pairing_id }, details, seed.expose_bytes(), a.key)?
+    a.pairings.push_linear(PairingSlot {
+        pairing_id, hash: Crypto.sha256(bytes), details: move details, stage: .Unsaved, seed: .Some(move seed), unsaved: move bytes,
+    })
+    pairing_id
+}
+
+/// The pairings that could be read, also the ones that are not saved yet. The caller must wipe the result.
+///
+/// The state of a pairing is its own result, whatever `save` returned. Tell the extension that a new pairing
+/// works only if it is `Saved`. A pairing that is neither in the list nor in `damage` never signs again. An
+/// open also lists a pairing as `Removed` if its first save did not finish before the account was locked.
+pub fn Account.pairings(a: Account) -> std.crypto.Secret<PairingList> { list_pairings(a.pairings) }
+
+priv fn Account.find_pairing(a: Account, pairing: Id<PairingTag>) -> u64 fails { EditError } {
+    for i in 0..a.pairings.len() {
+        if a.pairings[i].pairing_id == pairing { return i }
+    }
+    fail .NotFound
+}
+
+/// Signs `message` with the key of the app for a pairing, also if the account is read-only. It never
+/// touches the disk. Only a `Saved` pairing signs. Every other one in the list is `NotActive`.
+///
+/// `message` must be a labelled value (`vault-format.md`, "Labelled values") whose label starts with
+/// `seirei-pass/extension/v1/` and has at least one more byte. Anything else is `Rejected(.Value)`.
+pub fn Account.sign_for_pairing(a: Account, pairing: Id<PairingTag>, message: [u8]) -> [u8; 64] needs { Crypto } fails { EditError } {
+    let i = a.find_pairing(pairing)?
+    if !may_sign(a.pairings[i]) { fail .NotActive }
+    let .Some(seed) = a.pairings[i].seed else { fail .NotActive }
+    if !has_extension_label(message) { fail .Rejected(.Value) }
+    Crypto.ed25519_sign(seed.expose_bytes(), message) catch { e => fail EditError.Rejected(e) }
+}
+
+/// Removes a pairing and wipes its signing seed at once, so it cannot sign any more. It does not need the
+/// master password, and it works in a read-only account too.
+///
+/// If this succeeds, the pairing never signs again, also if no later save works and the account is locked.
+/// To make sure of that, it writes to the disk right away, except for an `Unsaved` pairing, which the disk
+/// already blocks or does not know. After `NotRecorded`, the pairing can come back.
+///
+/// The next save that works leaves a removed pairing out. A pairing in `damage` can be removed too, because
+/// a later open may be able to read it. `NotFound` means that no later open lets this pairing sign.
+pub fn Account.remove_pairing(mut a: Account, pairing: Id<PairingTag>) needs { std.sys.Fs } fails { EditError } {
+    let .Ok(i) = try a.find_pairing(pairing) else { return a.remove_damaged_pairing(pairing)? }
+    if !rules(a.pairings[i]).reachable {
+        wipe_pairing_slot(a.pairings.swap_remove(i) catch { _ => fail EditError.NotFound })
+        return
+    }
+    wipe_optional_seed(std.mem.replace(mut a.pairings[i].seed, .None))
+    a.pairings[i].stage = rules(a.pairings[i]).removed
+    if !a.record_removal(i) { fail .NotRecorded }
+}
+
+/// The manifest names the pairing, but this open could not read it.
+priv fn Account.remove_damaged_pairing(mut a: Account, pairing: Id<PairingTag>) needs { std.sys.Fs } fails { EditError } {
+    if !std.slice.any(a.damage, { d => d.object == .Pairing { pairing_id: pairing } }) { fail .NotFound }
+    if (try block_pairing(a.root, pairing)) is .Err(_) {
+        a.damaged_removals.push(pairing)
+        fail .NotRecorded
+    }
+}
+
+/// Makes the block file of a removed pairing, if it is not durable yet. Returns whether it is now.
+priv fn Account.record_removal(mut a: Account, i: u64) -> bool needs { std.sys.Fs } {
+    if a.pairings[i].stage != .Unrecorded { return true }
+    if (try block_pairing(a.root, a.pairings[i].pairing_id)) is .Err(_) { return false }
+    a.pairings[i].stage = .Removed
+    true
+}
+
+/// Flushes the disk and then looks for the block files again, if the head or a pairing is not certain. What
+/// it finds after the flush is certain. Fails only if the head stays unconfirmed.
+priv fn Account.settle(mut a: Account) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let waiting: Vec<u64> = [i for i in 0..a.pairings.len()
+        if rules(a.pairings[i]).todo == .Flush || rules(a.pairings[i]).state == .RemovalUnconfirmed]
+    if a.confirmed && waiting.is_empty() { return }
+    if (try flush_head(a.root)) is .Err(e) {
+        if a.confirmed { return }
+        fail e.clone()
+    }
+    a.confirmed = true
+    for i in waiting {
+        match try is_blocked(a.root, a.pairings[i].pairing_id) {
+            .Ok(true) => {
+                wipe_optional_seed(std.mem.replace(mut a.pairings[i].seed, .None))
+                a.pairings[i].stage = .Removed
+            },
+            .Ok(false) => { if rules(a.pairings[i]).todo == .Flush { a.pairings[i].stage = .Saved } },
+            // Nobody can tell, so the next save looks again.
+            .Err(_) => {},
+        }
+    }
+}
+
+/// Deletes the block files of new pairings whose commit is durable. Each pairing stands for itself, so one
+/// file that stays does not stop the others.
+priv fn Account.release_pairings(mut a: Account) needs { std.sys.Fs } {
+    let waiting: Vec<Id<PairingTag>> = []
+    for i in 0..a.pairings.len() {
+        if rules(a.pairings[i]).todo != .DeleteBlock { continue }
+        a.pairings[i].stage = .Releasing
+        waiting.push(a.pairings[i].pairing_id)
+    }
+    if waiting.is_empty() { return }
+    let gone = release_pairings(a.root, waiting)
+    for i in 0..a.pairings.len() {
+        if gone.contains(a.pairings[i].pairing_id) { a.pairings[i].stage = .Saved }
+    }
+}
+
+/// A commit can have made the new head visible. The new pairings are blocked in any case.
+priv fn Account.note_commit(mut a: Account) {
+    for i in 0..a.pairings.len() {
+        a.pairings[i].stage = rules(a.pairings[i]).committed
+        a.pairings[i].unsaved = []
+    }
+}
+
 priv fn now_ms() -> u64 needs { std.sys.Clock } {
     let ns = std.sys.Clock.wall().ns
     if ns < 0 { 0 } else { std.num.min((ns / 1_000_000).to_u64(), MAX_WALL) }
@@ -720,19 +939,37 @@ priv fn next_timestamp(last: Timestamp, now: u64) -> Timestamp {
     last
 }
 
-/// Commits every unsaved change. Without changes, it only confirms an earlier `Unconfirmed` save.
+/// Commits every unsaved change. Without changes, it only confirms an earlier `Unconfirmed` save, or an
+/// open that could not flush the disk.
 pub fn Account.save(mut a: Account) needs { Crypto, SecretKeyStore, std.sys.Fs, std.sys.Random } fails { SaveError } {
-    if a.is_read_only() { fail .ReadOnly }
-    if !a.confirmed {
-        if (try flush_head(a.root)) is .Err(e) {
+    if a.lost { fail .ReadOnly }
+    // Also if the head cannot be flushed.
+    if !a.is_read_only() {
+        for i in 0..a.pairings.len() { let _ = a.record_removal(i) }
+    }
+    match try a.settle() {
+        .Ok(_) => {},
+        .Err(e) => {
+            if a.is_read_only() { fail .ReadOnly }
             // `Unconfirmed` promises that every edit is visible on the disk.
             if a.has_unsaved_changes() { fail .Failed(e.clone()) }
             fail .Unconfirmed
-        }
-        a.confirmed = true
-        a.clean_up_files()
+        },
     }
+    if a.is_read_only() { fail .ReadOnly }
+    // A pairing that still waits must not stop the cleanup or the other edits.
+    a.release_pairings()
+    // Before the write, so that failed saves cannot fill the disk.
+    if a.leftovers { a.clean_up_files() }
     if a.has_unsaved_changes() { a.write_state([], .None)? }
+    a.expect_certain_pairings()?
+}
+
+/// Fails if the disk still has something to do for a pairing.
+priv fn Account.expect_certain_pairings(a: Account) fails { SaveError } {
+    for i in 0..a.pairings.len() {
+        if rules(a.pairings[i]).todo != .Nothing { fail .Unconfirmed }
+    }
 }
 
 /// Seals what is unsaved, and commits it with the objects in `extra` and a new Secret Key.
@@ -748,7 +985,14 @@ priv fn Account.write_state(mut a: Account, move extra: Vec<Object>, new_key: Op
     let head = encode_head(Head { account_id: a.id, sequence, keyset_hash: a.keyset_hash, manifest_hash }) catch {
         e => fail SaveError.Rejected(e),
     }
-    let result = commit(a.root, a.head, head, objects, a.id, new_key) catch {
+    a.leftovers = true
+    // A new pairing is blocked before the head can reach it, so a commit whose result nobody knows cannot
+    // bring it back later.
+    let blocked: Vec<Id<PairingTag>> = []
+    for i in 0..a.pairings.len() {
+        if rules(a.pairings[i]).unsaved && rules(a.pairings[i]).kept { blocked.push(a.pairings[i].pairing_id) }
+    }
+    let result = commit(a.root, a.head, head, objects, blocked, a.id, new_key) catch {
         StoreError.Rule(e) => fail SaveError.Rejected(e),
         StoreError.Io(e) => fail SaveError.Failed(e),
     }
@@ -756,6 +1000,7 @@ priv fn Account.write_state(mut a: Account, move extra: Vec<Object>, new_key: Op
         .Failed(e) => fail .Failed(e),
         .Lost => {
             a.lost = true
+            a.note_commit()
             fail .Lost
         },
         .Durable => a.confirmed = true,
@@ -771,8 +1016,24 @@ priv fn Account.write_state(mut a: Account, move extra: Vec<Object>, new_key: Op
             wipe_optional_version(std.mem.replace(mut a.items[i].unsaved, .None))
         }
     }
+    a.note_commit()
+    a.drop_removed_pairings()
     if !a.confirmed { fail .Unconfirmed }
+    a.release_pairings()
     a.clean_up_files()
+}
+
+/// The new head does not name them, and an older one cannot bring them back, because their block files are
+/// durable. The cleanup deletes those files only after the new head is durable.
+priv fn Account.drop_removed_pairings(mut a: Account) {
+    let i: u64 = 0
+    while i < a.pairings.len() {
+        if rules(a.pairings[i]).kept {
+            i += 1
+            continue
+        }
+        match move (try a.pairings.swap_remove(i)) { .Ok(slot) => wipe_pairing_slot(move slot), .Err(_) => return }
+    }
 }
 
 /// Seals every unsaved object into `objects`. Returns what each item slot becomes after the
@@ -781,7 +1042,7 @@ priv fn Account.seal_unsaved(a: Account, mut objects: Vec<Object>) -> (Vec<Optio
     needs { Crypto, std.sys.Random } fails { Error } {
     let m = ManifestContent {
         keyset_hash: a.keyset_hash, device_key_hash: a.device_key_hash, vaults: a.vaults.clone(), keys: [], items: [],
-        sync_records: [],
+        sync_records: [], pairings: [], deferred: no_deferred(),
     }
     for i in 0..a.keys.len() {
         let hash = a.keys[i].hash
@@ -807,32 +1068,57 @@ priv fn Account.seal_unsaved(a: Account, mut objects: Vec<Object>) -> (Vec<Optio
             at: ItemRef { vault_id, item_id: a.items[i].item_id, change_id: saved.change_id }, hash: saved.hash,
         })
     }
+    for i in 0..a.pairings.len() {
+        let hash = a.pairings[i].hash
+        if !rules(a.pairings[i]).kept { continue }
+        if !a.pairings[i].unsaved.is_empty() { objects.push(Object { hash, bytes: a.pairings[i].unsaved.clone() }) }
+        m.pairings.push(PairingEntry { pairing_id: a.pairings[i].pairing_id, hash })
+    }
     m.vaults.sort_by { x, y => x.vault_id.cmp(y.vault_id) }
     m.keys.sort_by { x, y => key_order(x, y) }
     m.items.sort_by { x, y => item_order(x, y) }
+    m.pairings.sort_by { x, y => x.pairing_id.cmp(y.pairing_id) }
     (new_items, m)
 }
 
-/// Deletes what the durable head does not reach.
-priv fn Account.clean_up_files(a: Account) needs { SecretKeyStore, std.sys.Fs } {
+/// Deletes what the durable head does not reach, also what a failed save wrote for an edit that is still
+/// unsaved. The next save writes that again.
+priv fn Account.clean_up_files(mut a: Account) needs { SecretKeyStore, std.sys.Fs } {
     let reached: Set<str> = Set.new()
     for hash in [a.manifest_hash, a.keyset_hash, a.device_key_hash] { let _ = reached.insert(std.enc.hex_32(hash)) }
-    for i in 0..a.keys.len() { let _ = reached.insert(std.enc.hex_32(a.keys[i].hash)) }
+    for i in 0..a.keys.len() {
+        if a.keys[i].unsaved.is_empty() { let _ = reached.insert(std.enc.hex_32(a.keys[i].hash)) }
+    }
     for i in 0..a.items.len() {
         if a.items[i].saved is .Some(s) { let _ = reached.insert(std.enc.hex_32(s.hash)) }
     }
-    clean_up(a.root, reached, a.secret_key_id)
+    // Also the removed ones, because `save` cleans up before the commit that drops them.
+    for i in 0..a.pairings.len() {
+        if !rules(a.pairings[i]).reachable { continue }
+        let _ = reached.insert(std.enc.hex_32(a.pairings[i].hash))
+        let _ = reached.insert(block_name(a.pairings[i].pairing_id))
+    }
+    a.leftovers = !clean_up(a.root, reached, a.secret_key_id)
 }
 
-/// Wipes every key, every decrypted item, and the index, and releases the lock. Unsaved edits are lost.
+/// Wipes every key, every decrypted item, every pairing, an unfinished attempt to pair, and the index, and
+/// releases the lock. Unsaved edits are lost. It tries once more to record a removal after `NotRecorded`.
 pub fn Account.lock(move a: Account) needs { std.sys.Fs } {
-    let Account { lock_file, key, keys, items, index, .. } = a
+    let unrecorded = a.damaged_removals.clone()
+    for i in 0..a.pairings.len() {
+        if rules(a.pairings[i]).state == .RemovalUnconfirmed { unrecorded.push(a.pairings[i].pairing_id) }
+    }
+    let Account { root, lock_file, key, keys, items, pairings, pairing_attempt, index, .. } = a
     wipe_account_key(move key)
     Vec.drain_with(move keys) { move slot =>
         let VaultKeySlot { key, hash: _, unsaved: _ } = slot
         wipe_vault_key(move key)
     }
     Vec.drain_with(move items) { move slot => wipe_item_slot(move slot) }
+    Vec.drain_with(move pairings) { move slot => wipe_pairing_slot(move slot) }
+    wipe_optional_seed(move pairing_attempt)
     wipe_index(move index)
+    // After the wipes, because a broken disk can keep a write waiting.
+    for pairing in unrecorded { let _ = try block_pairing(root, pairing) }
     std.sys.close_quiet(move lock_file)
 }

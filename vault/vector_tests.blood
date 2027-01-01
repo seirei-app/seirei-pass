@@ -194,10 +194,11 @@ priv fn value_bytes(v: std.json.Value) -> Vec<u8> fails { Mismatch } {
 }
 
 priv fn manifest_value(v: std.json.Value) -> ManifestContent fails { Mismatch } {
-    members(v, ["keyset_hash", "device_key_hash", "vaults", "keys", "items", "sync_records"])?
+    members(v, ["keyset_hash", "device_key_hash", "vaults", "keys", "items", "sync_records", "pairings", "use_log_segments", "exposed_versions",
+        "extension_limits_hash", "extension_never_sites_hash"])?
     let m = ManifestContent {
         keyset_hash: hash(v, "keyset_hash")?, device_key_hash: hash(v, "device_key_hash")?, vaults: [], keys: [], items: [],
-        sync_records: [],
+        sync_records: [], pairings: [], deferred: no_deferred(),
     }
     for x in list(v, "vaults")? {
         members(x, ["vault_id", "epoch", "sync_state_hash"])?
@@ -221,10 +222,58 @@ priv fn manifest_value(v: std.json.Value) -> ManifestContent fails { Mismatch } 
             vault_id: id_of<VaultTag>(x, "vault_id")?, record_id: id_of<RecordTag>(x, "record_id")?, hash: hash(x, "hash")?,
         })
     }
+    for x in list(v, "pairings")? {
+        members(x, ["pairing_id", "hash"])?
+        m.pairings.push(PairingEntry { pairing_id: id_of<PairingTag>(x, "pairing_id")?, hash: hash(x, "hash")? })
+    }
+    for x in list(v, "use_log_segments")? {
+        members(x, ["vault_id", "agent_id", "first_position", "hash"])?
+        m.deferred.use_log_segments.push(UseLogSegmentEntry {
+            vault_id: id_of<VaultTag>(x, "vault_id")?, agent_id: hash(x, "agent_id")?, first_position: long(x, "first_position")?,
+            hash: hash(x, "hash")?,
+        })
+    }
+    for x in list(v, "exposed_versions")? {
+        members(x, ["vault_id", "agent_id", "part", "hash"])?
+        m.deferred.exposed_versions.push(ExposedVersionsEntry {
+            vault_id: id_of<VaultTag>(x, "vault_id")?, agent_id: hash(x, "agent_id")?, part: number(x, "part")?.to_u32(),
+            hash: hash(x, "hash")?,
+        })
+    }
+    m.deferred.extension_limits_hash = hash(v, "extension_limits_hash")?
+    m.deferred.extension_never_sites_hash = hash(v, "extension_never_sites_hash")?
     m
 }
 priv fn item_ref(x: std.json.Value) -> ItemRef fails { Mismatch } {
     ItemRef { vault_id: id_of<VaultTag>(x, "vault_id")?, item_id: id_of<ItemTag>(x, "item_id")?, change_id: id_of<ChangeTag>(x, "change_id")? }
+}
+
+/// The content of a pairing. `v` must hold exactly these fields and `others`.
+priv fn pairing_value(v: std.json.Value, others: [str]) -> Pairing fails { Mismatch } {
+    let names = std.slice.to_vec(others)
+    for name in ["name", "extension_key", "signing_seed", "created_at"] { names.push(name.clone()) }
+    members(v, names)?
+    let name = std.bytes.of_str(text(v, "name")?)
+    let key = hash(v, "extension_key")?
+    let created_at = long(v, "created_at")?
+    let seed = hash(v, "signing_seed")?
+    Pairing { details: new_pairing_details(name, key, created_at), seed: secret_32(seed) }
+}
+priv fn pairing_content_bytes(details: std.crypto.Secret<PairingDetails>, seed: [u8]) -> Result<Vec<u8>, Error> needs { Crypto } {
+    match move (try encode_pairing_content(details, seed)) {
+        .Ok(secret) => {
+            let bytes = std.slice.to_vec(secret.expose_bytes())
+            secret.wipe()
+            .Ok(bytes)
+        },
+        .Err(e) => .Err(e),
+    }
+}
+priv fn same_pairing(details: std.crypto.Secret<PairingDetails>, seed: [u8], theirs: Pairing) needs { Crypto } fails { Mismatch } {
+    match (pairing_content_bytes(details, seed), pairing_content_bytes(theirs.details, theirs.seed.expose_bytes())) {
+        (.Ok(a), .Ok(b)) => same("the content of a pairing", a, b)?,
+        _ => fail Mismatch { what: "the content of a pairing does not encode" },
+    }
 }
 
 priv fn head_value(v: std.json.Value) -> Head fails { Mismatch } {
@@ -395,6 +444,11 @@ priv fn encode_value(structure: str, v: std.json.Value) -> Result<Vec<u8>, Error
             version_bytes(version)
         },
         "ManifestContent" => try encode_manifest_content(manifest_value(v)?),
+        "PairingContent" => {
+            let pairing = pairing_value(v, [])?
+            defer wipe_pairing(move pairing)
+            pairing_content_bytes(pairing.details, pairing.seed.expose_bytes())
+        },
         "Head" => try encode_head(head_value(v)?),
         "SecretKeyFile" => {
             members(v, ["account_id", "secret_key"])?
@@ -424,6 +478,13 @@ priv fn decode_again(structure: str, bytes: [u8], value: Option<std.json.Value>)
             .Ok(m) => {
                 if value is .Some(v) && manifest_value(v)? != m { fail Mismatch { what: "value differs" } }
                 try encode_manifest_content(m)
+            },
+            .Err(e) => .Err(e),
+        },
+        "PairingContent" => match move (try decode_pairing_content(bytes)) {
+            .Ok(pairing) => {
+                defer wipe_pairing(move pairing)
+                pairing_content_bytes(pairing.details, pairing.seed.expose_bytes())
             },
             .Err(e) => .Err(e),
         },
@@ -533,6 +594,14 @@ priv fn run_seal_object(input: std.json.Value, output: Option<std.json.Value>) -
             let key = account_key_of(keys)?
             defer wipe_account_key(move key)
             try seal_manifest(account, sequence, m, key)
+        },
+        "Pairing" => {
+            let pairing = pairing_value(v, ["account_id", "pairing_id", "account_key_id"])?
+            defer wipe_pairing(move pairing)
+            let at = PairingRef { account_id: id_of<AccountTag>(v, "account_id")?, pairing_id: id_of<PairingTag>(v, "pairing_id")? }
+            let key = account_key_of(keys)?
+            defer wipe_account_key(move key)
+            try seal_pairing(at, pairing.details, pairing.seed.expose_bytes(), key)
         },
         other => fail Mismatch { what: "unknown structure $other" },
     }
@@ -649,6 +718,21 @@ priv fn run_open_object(input: std.json.Value, output: Option<std.json.Value>) -
             same("account_key_id", account_key.id.bytes(), hex(v, "account_key_id")?)?
             if m != manifest_value(member(v, "content")?)? { fail Mismatch { what: "content differs" } }
         },
+        "Pairing" => {
+            members(reference, ["account_id", "pairing_id"])?
+            let at = PairingRef { account_id: id_of<AccountTag>(reference, "account_id")?, pairing_id: id_of<PairingTag>(reference, "pairing_id")? }
+            let account_key = account_key_of(keys)?
+            defer wipe_account_key(move account_key)
+            let pairing = match move (try open_pairing(bytes, account_key, at)) { .Ok(p) => p, .Err(e) => return .Some(e) }
+            defer wipe_pairing(move pairing)
+            let .Some(v) = value else { fail Mismatch { what: "succeeded instead of failing" } }
+            let theirs = pairing_value(v, ["account_id", "pairing_id", "account_key_id"])?
+            defer wipe_pairing(move theirs)
+            same_pairing(pairing.details, pairing.seed.expose_bytes(), theirs)?
+            same("account_id", at.account_id.bytes(), hex(v, "account_id")?)?
+            same("pairing_id", at.pairing_id.bytes(), hex(v, "pairing_id")?)?
+            same("account_key_id", account_key.id.bytes(), hex(v, "account_key_id")?)?
+        },
         other => fail Mismatch { what: "unknown structure $other" },
     }
     .None
@@ -707,7 +791,7 @@ priv fn run_account(input: std.json.Value, output: Option<std.json.Value>) -> Op
     defer a.lock()
     if a.damage().len() > 0 { return .Some(a.damage()[0].error) }
     let v = member(expected(output, ["value"])?, "value")?
-    members(v, ["account_id", "sequence", "vaults"])?
+    members(v, ["account_id", "sequence", "vaults", "pairings"])?
     same("account_id", id.bytes(), hex(v, "account_id")?)?
     if a.sequence != long(v, "sequence")? { fail Mismatch { what: "sequence differs" } }
     let vaults = list(v, "vaults")?
@@ -727,6 +811,18 @@ priv fn run_account(input: std.json.Value, output: Option<std.json.Value>) -> Op
             }
             if !equal { fail Mismatch { what: "an item differs" } }
         }
+    }
+    let pairings = list(v, "pairings")?
+    // A blocked pairing is not in the value, because it cannot sign.
+    let active: Vec<u64> = [i for i in 0..a.pairings.len() if may_sign(a.pairings[i])]
+    if pairings.len() != active.len() { fail Mismatch { what: "another number of pairings" } }
+    for i in 0..pairings.len() {
+        let theirs = pairing_value(pairings[i], ["pairing_id"])?
+        defer wipe_pairing(move theirs)
+        let slot = active[i]
+        same("pairing_id", a.pairings[slot].pairing_id.bytes(), hex(pairings[i], "pairing_id")?)?
+        let .Some(seed) = a.pairings[slot].seed else { fail Mismatch { what: "a pairing is removed" } }
+        same_pairing(a.pairings[slot].details, seed.expose_bytes(), theirs)?
     }
     .None
 }
@@ -775,9 +871,10 @@ priv fn run_ed25519(operation: str, input: std.json.Value, output: Option<std.js
 
 // ---- The runner
 
-priv const GROUPS: [str; 15] = [
-    "account", "device-key",
-    "ed25519-verify", "head", "item", "item-version", "kdf", "keyset", "manifest", "padding", "password",
+priv const GROUPS: [str; 18] = [
+    "account", "account-pairing", "device-key",
+    "ed25519-verify", "extension-pairing", "head", "item", "item-version", "kdf", "keyset", "manifest",
+    "manifest-agent-extension", "padding", "password",
     "sealed-box", "secret-key", "secret-key-file", "vault-key",
 ]
 // The JSON files are structures of the sync protocol, which this package does not implement.
@@ -863,6 +960,11 @@ test "every account vector gives the result that the specification requires" {
     provide { VectorLayers } { expect_group("account", bytes)? }
 }
 
+test "every account vector with pairings gives the result that the specification requires" {
+    let bytes = provide { std.sys.SystemEnv, std.sys.SystemFs } { std.sys.Fs.read(std.path.join(vectors_dir()?, "account-pairing.json"))? }
+    provide { VectorLayers } { expect_group("account-pairing", bytes)? }
+}
+
 test "every device key vector gives the result that the specification requires" {
     let bytes = provide { std.sys.SystemEnv, std.sys.SystemFs } { std.sys.Fs.read(std.path.join(vectors_dir()?, "device-key.json"))? }
     provide { VectorLayers } { expect_group("device-key", bytes)? }
@@ -872,6 +974,11 @@ test "every Ed25519 vector gives the result that the specification requires" {
     let bytes = provide { std.sys.SystemEnv, std.sys.SystemFs } { std.sys.Fs.read(std.path.join(vectors_dir()?, "ed25519-verify.json"))? }
     assert cases_of(bytes, "ed25519-verify")?.len() == 78
     provide { VectorLayers } { expect_group("ed25519-verify", bytes)? }
+}
+
+test "every pairing vector gives the result that the specification requires" {
+    let bytes = provide { std.sys.SystemEnv, std.sys.SystemFs } { std.sys.Fs.read(std.path.join(vectors_dir()?, "extension-pairing.json"))? }
+    provide { VectorLayers } { expect_group("extension-pairing", bytes)? }
 }
 
 test "every head vector gives the result that the specification requires" {
@@ -902,6 +1009,11 @@ test "every keyset vector gives the result that the specification requires" {
 test "every manifest vector gives the result that the specification requires" {
     let bytes = provide { std.sys.SystemEnv, std.sys.SystemFs } { std.sys.Fs.read(std.path.join(vectors_dir()?, "manifest.json"))? }
     provide { VectorLayers } { expect_group("manifest", bytes)? }
+}
+
+test "every manifest vector with the later fields gives the result that the specification requires" {
+    let bytes = provide { std.sys.SystemEnv, std.sys.SystemFs } { std.sys.Fs.read(std.path.join(vectors_dir()?, "manifest-agent-extension.json"))? }
+    provide { VectorLayers } { expect_group("manifest-agent-extension", bytes)? }
 }
 
 test "every padding vector gives the result that the specification requires" {

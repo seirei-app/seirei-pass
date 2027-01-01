@@ -8,7 +8,7 @@ Three files belong to the sync protocol:
 - [`operation-header.json`](operation-header.json): the 131 bytes of an [operation header](../sync-protocol.md#operation-structure)
 - [`head-statement.json`](head-statement.json): the 98 bytes of a [head statement](../sync-protocol.md#head-statements)
 
-The vault format has 14 files, one for each of these groups in the [plan](#plan): `account`, `device-key`, `head`, `item`, `item-version`, `kdf`, `keyset`, `manifest`, `padding`, `password`, `sealed-box`, `secret-key`, `secret-key-file`, and `vault-key`. [How the vault vectors were made](#how-the-vault-vectors-were-made) says where they come from and what they leave out. The groups `backup`, `change-set`, `key-package`, `labelled-value`, `sync-record`, and `sync-state` do not exist yet, because nothing implements them.
+The vault format has 17 files, one for each of these groups in the [plan](#plan): `account`, `account-pairing`, `device-key`, `extension-pairing`, `head`, `item`, `item-version`, `kdf`, `keyset`, `manifest`, `manifest-agent-extension`, `padding`, `password`, `sealed-box`, `secret-key`, `secret-key-file`, and `vault-key`. [How the vault vectors were made](#how-the-vault-vectors-were-made) says where they come from and what they leave out. The groups `backup`, `change-set`, `key-package`, `labelled-value`, `sync-record`, and `sync-state` do not exist yet, because nothing implements them.
 
 This page defines the file format and lists the cases that the files must cover. The key words "MUST", "MUST NOT", and "SHOULD" have the meaning that the vault format gives them.
 
@@ -145,7 +145,7 @@ The operations of the vault groups use these JSON fields:
 `seal_salts` follow the order of the sealed boxes in the object. The names inside `value` are those of the specification, with these exceptions:
 
 - A computed field is left out: `checksum` in `Head`, `check` and `secret_key_id` in `SecretKeyFile`, and every sealed length.
-- A sealed box appears as its plaintext: `account_key`, `vault_key`, `item_key`, `version`, `content`, or `signing_seed` and `agreement_private_key`.
+- A sealed box appears as its plaintext: `account_key`, `vault_key`, `item_key`, `version`, `content`, or `signing_seed` and `agreement_private_key`. The fields of `PairingContent` are directly in the value of `Pairing`.
 
 These structures also need `keys` and a `reference`. A reference that does not match is `E_CONTEXT`.
 
@@ -156,10 +156,11 @@ These structures also need `keys` and a `reference`. A reference that does not m
 | `DeviceKey` | `account_key`, `account_key_id` | `account_id` |
 | `Item` | `vault_keys`, a list of `vault_id`, `epoch`, and `key` | `vault_id`, `item_id`, `change_id` |
 | `Manifest` | `account_key`, `account_key_id` | `account_id`, `sequence`, `keyset_hash` |
+| `Pairing` | `account_key`, `account_key_id` | `account_id`, `pairing_id` |
 
-`decode` of a `ManifestContent` does not check the rules between its lists. `open_object` of a `Manifest` does.
+`decode` of a `ManifestContent` does not check the rules between its lists. `open_object` of a `Manifest` does. `decode` accepts only the complete form, and `open_object` and `check_account` also accept [the earlier draft](../vault-format.md#manifests-of-the-earlier-draft). The value of such a manifest has empty lists and zero hashes in the missing fields.
 
-In `check_account`, `files` maps each path inside the account directory to its bytes. The error is the first one that [opening the account](../vault-format.md#opening-an-account) meets. A missing file is `E_HASH`. The case fails also where the app would ask for the Secret Key or open the account as read-only.
+In `check_account`, `files` maps each path inside the account directory to its bytes. A runner that writes `files` to a disk needs one that tells uppercase from lowercase, because `account-pairing-024` has a name in uppercase. `files` cannot express a directory or a link, so an implementation needs its own test for a block file of these kinds. The error is the first one that [opening the account](../vault-format.md#opening-an-account) meets. A missing file is `E_HASH`. The case fails also where the app would ask for the Secret Key or open the account as read-only. The value has the fields `account_id`, `sequence`, `vaults`, and `pairings`. Each pairing has `pairing_id` and the fields of `PairingContent`, in the order of the manifest. A [blocked](../vault-format.md#blocked-pairings) pairing is not in the list. No case has a manifest with an entry in a [field without an object](../vault-format.md#fields-without-an-object-yet), because the result changes when the object exists.
 
 ### Sync structures
 
@@ -195,30 +196,34 @@ The secret scan in `scripts/check` takes these keys for real ones. [`.gitleaks.t
 
 ## How the vault vectors were made
 
-A Python script wrote the 14 files. It implements the vault format from the text of the specification, with its own encoders and strict decoders. Its author did not read the BLOOD code. The primitives come from OpenSSL, and the vault core uses AWS-LC and the reference Argon2 library, so the two share no cryptographic code. [R-007](../../empirical-research.md#r-007-do-two-independent-implementations-of-the-vault-format-agree) records the comparison.
+A Python script wrote the 17 files. It implements the vault format from the text of the specification, with its own encoders and strict decoders. Its author did not read the BLOOD code. The primitives come from OpenSSL, and the vault core uses AWS-LC and the reference Argon2 library, so the two share no cryptographic code. [R-007](../../empirical-research.md#r-007-do-two-independent-implementations-of-the-vault-format-agree) records the comparison.
 
-The script has two versions. The second one adds the [website field](../vault-format.md#website), kind 3, for [issue #53](https://github.com/seirei-app/seirei-pass/issues/53). Its author did not read the BLOOD code either. It has its own check of a canonical origin, written from the [URL standard](https://url.spec.whatwg.org/), and uses no URL library.
+The script has four versions. The second one adds the [website field](../vault-format.md#website), kind 3, for [issue #53](https://github.com/seirei-app/seirei-pass/issues/53). Its author did not read the BLOOD code either. It has its own check of a canonical origin, written from the [URL standard](https://url.spec.whatwg.org/), and uses no URL library.
 
 The second version changes only `item-version.json`. The website cases are at the end, from `item-version-127`. One older case changed, `item-version-023`. It used kind 3 for an unknown kind, with a value that is not a website. Kind 3 now has a meaning, so a decoder must reject that value. The case now uses kind 65535. Every other case is the same, byte for byte.
 
-The script is not in the repository, because TypeScript is the only approved exception to BLOOD. The comments on [pull request #54](https://github.com/seirei-app/seirei-pass/pull/54) contain the second version. [Pull request #34](https://github.com/seirei-app/seirei-pass/pull/34) contains the first version, with the SHA-256 `7c672f7556f373d3216d2d01165e33d01701e7acdc227e8500cf99dfe2d18c70`. To regenerate the files:
+The third version adds the [pairings](../vault-format.md#type-14-pairing) and the new fields of the [manifest](../vault-format.md#type-6-manifest), for [issue #57](https://github.com/seirei-app/seirei-pass/issues/57). Its author did not read the BLOOD code either, and wrote the key check of `extension_key` from RFC 8032 without a library. The new cases are in `account-pairing.json`, `extension-pairing.json`, and `manifest-agent-extension.json`. Each manifest now has the complete form, so `manifest.json` and `account.json` also changed. Their cases kept their IDs, their inputs, and their meaning. The other 12 files are the same, byte for byte.
 
-1. Join the code blocks of the comments on [pull request #54](https://github.com/seirei-app/seirei-pass/pull/54), in order, into `generate_vault_vectors_v2.py`. Its SHA-256 is `cb78b9272fed6e7eb3664df4897c8dcc142d28211a1424939a48b054ed092483`.
-2. Run it with an empty directory as its argument. It needs [uv](https://docs.astral.sh/uv/), and takes about a minute.
+The fourth version adds the [block files](../vault-format.md#blocked-pairings) of pairings. Its author worked from the specification alone, too. It adds only the cases from `account-pairing-020` on. Every other case and file is the same, byte for byte.
+
+The script is not in the repository, because TypeScript is the only approved exception to BLOOD. The comments on [pull request #58](https://github.com/seirei-app/seirei-pass/pull/58) contain the fourth version, and the ones on [pull request #54](https://github.com/seirei-app/seirei-pass/pull/54) the second. [Pull request #34](https://github.com/seirei-app/seirei-pass/pull/34) contains the first version, with the SHA-256 `7c672f7556f373d3216d2d01165e33d01701e7acdc227e8500cf99dfe2d18c70`. To regenerate the files:
+
+1. Join the code blocks of the comments on [pull request #58](https://github.com/seirei-app/seirei-pass/pull/58), in order, into `generate_vault_vectors_v4.py`. Its SHA-256 is `8e93d01fb587f2f5c7008c533c15d367722754624135779dfab63925aa1bac62`.
+2. Run it with an empty directory as its argument. It needs [uv](https://docs.astral.sh/uv/), and takes less than a minute.
 
    ```sh
-   uv run --python 3.14 --with cryptography==46.0.3 python generate_vault_vectors_v2.py <directory>
+   uv run --python 3.14 --with cryptography==46.0.3 python generate_vault_vectors_v4.py <directory>
    ```
 
-3. Compare the 14 files with the ones here. Every byte must be equal.
+3. Compare the 17 files with the ones here. Every byte must be equal.
 
 The files leave out these cases of the plan, because a file would be larger than 1 MiB:
 
 - A sealed box with 1 MiB of plaintext. The largest here has 4,096 bytes.
 - Padding of 262,140 bytes. The item in `account-006` has the largest padded size.
-- A manifest with the maximum number of keys, items, or sync records. The files show only that a decoder accepts each maximum count.
+- A manifest with the maximum number of keys, items, sync records, or use log segments. The files show only that a decoder accepts each maximum count. One case has all 4,096 parts of exposed versions and then one extra byte, so it fails only after the last part.
 
-`seal` and `open` cover every purpose, also those for sync and backups.
+`seal` and `open` in `sealed-box.json` cover the purposes 1 to 11, also those for sync and backups. The cases for purpose 15 are in `extension-pairing.json`. The purposes that are only [reserved](../vault-format.md#reserved-numbers) have none.
 
 ## Plan
 
@@ -237,7 +242,9 @@ Each structure below needs its own positive and negative cases.
 | `device-key` | Device key |
 | `sync-state` | Sync state |
 | `sync-record` | Sync record |
-| `manifest` | Manifest, `ManifestContent`, `VaultEntry`, `VaultKeyEntry`, `ItemEntry`, and `SyncRecordEntry` |
+| `manifest` | Manifest, `ManifestContent`, `VaultEntry`, `VaultKeyEntry`, `ItemEntry`, and `SyncRecordEntry`. The fields after `sync_records` are empty here. |
+| `manifest-agent-extension` | The same, with `PairingEntry`, `UseLogSegmentEntry`, `ExposedVersionsEntry`, and the two hashes for the browser extension |
+| `extension-pairing` | Pairing and `PairingContent` |
 | `head` | Head |
 | `secret-key-file` | Secret Key file |
 | `key-package` | Key package |
@@ -300,6 +307,10 @@ A structure without a header, a list, or a sealed box skips the cases that do no
 - `backup` needs a wrong password, which is `E_COMMITMENT`, and a wrong Secret Key, which is `E_SECRET_KEY`. It also needs the keyset of another account with the same two secrets, which is `E_COMMITMENT` on `sealed_backup_key`.
 - `item-version` needs these cases for the order of the checks: two tags in the wrong order and a trailing byte (`E_ORDER`), a second parent that is all zero (`E_VALUE`), a count of 3 tags followed by one tag of length 0 (`E_LIMIT`), and a deleted version with a title that is also cut short (`E_TRUNCATED`).
 - `head` and `secret-key-file` need a wrong checksum, which is `E_CHECKSUM`.
+- `manifest-agent-extension` needs each new list alone and all of them together, each list at its maximum count, and entries of `use_log_segments` and `exposed_versions` whose vault is not in `vaults`, which is allowed. Each part of a sort key needs a pair of entries that differ only there.
+- `manifest-agent-extension` needs a manifest of [the earlier draft](../vault-format.md#manifests-of-the-earlier-draft), which opens, and the same content with 1 and 75 more zero bytes, which is `E_TRUNCATED`. A cut of the sealed content exactly after `sync_records` is the one cut that is not an error. A `decode` of the earlier content is `E_TRUNCATED` too.
+- `extension-pairing` needs names of 1 and 256 bytes, and of 0 and 257 bytes, which are `E_LIMIT`. It needs an `extension_key` that fails each rule of the [key check](../sync-protocol.md#key-check), which is `E_VALUE`.
+- `extension-pairing` needs a `sealed_length` of 156 and 413, which is `E_LIMIT`, a box that another purpose sealed, which is `E_COMMITMENT`, and content that is valid except for a cut or an extra byte.
 
 ### Keys and algorithms
 
@@ -311,6 +322,7 @@ A structure without a header, a list, or a sealed box skips the cases that do no
 | `sealed-box` | Empty, 1-byte, 32-byte, and 1 MiB plaintext, and each purpose | A wrong key, purpose, and associated data, and a box of 79 bytes |
 | `labelled-value` | Each label with its fields | A wrong label, and a label without its zero byte |
 | `padding` | Content of 0, 508, 509, and 262,140 bytes | Each `E_PADDING` condition |
+| `account-pairing` | An account with one pairing, with 16 pairings, and with none left after a removal, a blocked pairing next to one that is not, also with a block file that is not empty, a block file of a pairing that the manifest does not name, a file whose name is almost the one of a block file, an account whose manifest has the form of [the earlier draft](../vault-format.md#manifests-of-the-earlier-draft), and the state after a master password change | A missing pairing and a changed one, which are `E_HASH`, and the files of two pairings that changed places in the manifest, which is `E_CONTEXT`. Also a pairing of another account and one under another account key, which are `E_CONTEXT`. A blocked pairing whose object is missing, which is `E_HASH`. |
 | `account` | A new account, and the state after each row of the [key change table](../vault-format.md#key-changes) | A missing object and a changed file, which are `E_HASH`, a head and a manifest that disagree, an old keyset with the current manifest, and an item under an old epoch |
 
 A wrong purpose changes the commitment, so its error is `E_COMMITMENT`. Wrong associated data is `E_AUTH`. A box shorter than 80 bytes is `E_TRUNCATED`, and a wrong label is `E_VALUE`.

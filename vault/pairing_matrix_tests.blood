@@ -1,0 +1,296 @@
+/// Every short combination of edits, broken disks, locks, opens, and power losses, compared with what the
+/// account said about each pairing. A lock never repairs the disk.
+namespace seirei.vault
+
+/// A disk that stays broken in the ways that the note `mode` names:
+/// R: the account directory cannot be flushed.  O: `objects` cannot be flushed.
+/// C: no block file can be made.                D: no block file can be deleted.
+/// L: deleting a block file works, and reports an error.
+/// F: `objects` cannot be flushed any more after a block file was deleted.
+/// W: nothing can be written or flushed.
+/// It notes each deletion and each write that anyone tries.
+priv layer BrokenDisk: std.sys.Fs needs { Notes, std.sys.Fs } {
+    fn open_mode_os(path: std.path.OsPath, how: std.sys.OpenHow, mode: u32) -> std.os.Fd fails { std.sys.IoError } {
+        let name = path.display_safe()
+        Notes.set("writes", "${Notes.get("writes")} $name")
+        if has_mode("W") || (has_mode("C") && name.contains("/$BLOCK_PREFIX")) { fail broken(name) }
+        std.sys.Fs.open_mode_os(path, how, mode)?
+    }
+    fn write_all(fd: std.os.Fd, bytes: [u8]) fails { std.sys.IoError } {
+        Notes.set("writes", "${Notes.get("writes")} bytes")
+        if has_mode("W") { fail broken("") }
+        std.sys.Fs.write_all(fd, bytes)?
+    }
+    fn rename(from: str, to: str) fails { std.sys.IoError } {
+        Notes.set("writes", "${Notes.get("writes")} $to")
+        if has_mode("W") { fail broken(from) }
+        std.sys.Fs.rename(from, to)?
+    }
+    fn sync(fd: std.os.Fd, how: std.os.SyncMode) fails { std.sys.IoError } {
+        if has_mode("W") { fail broken("") }
+        let no_objects = has_mode("O") || (has_mode("F") && Notes.get("deleted") == "yes")
+        if has_mode("R") || no_objects {
+            let id = std.sys.Fs.stat_fd(fd)?.file_id()
+            for account in std.sys.Fs.list(SIM_DIR)? {
+                let root = std.path.join(SIM_DIR, account.name)
+                if has_mode("R") && id == std.sys.Fs.stat(root)?.file_id() { fail broken(root) }
+                if no_objects && id == std.sys.Fs.stat(std.path.join(root, OBJECTS))?.file_id() { fail broken(root) }
+            }
+        }
+        std.sys.Fs.sync(fd, how)?
+    }
+    fn remove(path: str) fails { std.sys.IoError } {
+        Notes.set("deletions", "${Notes.get("deletions")} $path")
+        let block = path.contains("/$BLOCK_PREFIX")
+        if has_mode("W") || (has_mode("D") && block) { fail broken(path) }
+        std.sys.Fs.remove(path)?
+        if block { Notes.set("deleted", "yes") }
+        if has_mode("L") && block { fail broken(path) }
+    }
+    ..
+}
+priv fn has_mode(flag: str) -> bool needs { Notes } { Notes.get("mode").contains(flag) }
+priv layer MatrixDisk = { SweepDisk, BrokenDisk }
+
+/// What the account last said about a pairing for certain.
+@derive(Copy, Eq, Show)
+priv enum Claim { Signs, NeverSigns, Unknown }
+
+/// What the list says about a pairing. One that is not in the list must never sign again.
+priv fn claim_of(a: Account, pairing: Id<PairingTag>) -> Claim {
+    for p in listed(a) {
+        if p.0 != pairing { continue }
+        return match p.4 {
+            .Saved => .Signs,
+            .Unsaved | .Removed => .NeverSigns,
+            .SaveUnconfirmed | .RemovalUnconfirmed => .Unknown,
+        }
+    }
+    // A later open may be able to read it.
+    if std.slice.any(a.damage(), { d => d.object == .Pairing { pairing_id: pairing } }) { return .Unknown }
+    .NeverSigns
+}
+
+priv struct Known {
+    priv pairings: Vec<(Id<PairingTag>, Claim)>
+    /// The removal of these was reported as done.
+    priv removed: Vec<Id<PairingTag>>
+    /// An item of each save that worked.
+    priv items: Vec<Id<ItemTag>>
+}
+
+/// Each letter of `word` is one step: A adds a pairing, N removes the newest one, C removes the oldest one,
+/// E adds an item, and S saves.
+priv fn take_steps(mut a: Account, word: str, mut k: Known, what: str)
+    needs { Crypto, Notes, std.sys.Clock, std.sys.Fs, std.sys.Random, SecretKeyStore, std.test.Asserts } {
+    let pending: Vec<Id<ItemTag>> = []
+    for i in 0..word.len() {
+        match word.byte(i) {
+            'A' => { if (try pair(mut a, "New")) is .Ok(p) { k.pairings.push((p, .Unknown)) } },
+            'E' => { if (try add(mut a, a.vaults()[0].id, "News", "x")) is .Ok(item) { pending.push(item) } },
+            'S' => {
+                Notes.set("writes", "")
+                let result = try a.save()
+                if a.is_read_only() && !a.lost { std.test.assert_msg(Notes.get("writes") == "", "$what: a read-only account wrote${Notes.get("writes")}") }
+                if result is .Ok(_) {
+                    for item in pending { k.items.push(item) }
+                    pending.clear()
+                    for p in listed(a) { std.test.assert_msg(p.4 == .Saved, "$what: ${p.4} after a save that worked") }
+                }
+            },
+            letter => {
+                let at = if letter == 'C' { 0 } else { k.pairings.len() - 1 }
+                let pairing = k.pairings[at].0
+                let result = try a.remove_pairing(pairing)
+                if result is .Ok(_) { k.removed.push(pairing) }
+                std.test.assert_msg(!signs(a, pairing), "$what: it signs after a removal")
+            },
+        }
+        expect_agreement(a, what)
+        for p in k.removed { std.test.assert_msg(claim_of(a, p) != .Signs && !signs(a, p), "$what: a removal that was reported is undone") }
+    }
+    for i in 0..k.pairings.len() { k.pairings[i].1 = claim_of(a, k.pairings[i].0) }
+}
+
+/// What is missing on the disk, so that the account opens read-only.
+@derive(Copy, Eq)
+priv enum Missing { Nothing, Item, Pairing }
+
+/// Stands for a line without a second session.
+priv const NO_OPEN: str = "-"
+
+/// One line of the matrix. The disk breaks right after the first open. The second session opens on the disk
+/// `at_open`, which then becomes `after`. Then comes a power loss or none, and a working disk.
+priv fn run_line(first: str, mode: str, second: str, at_open: str, after: str, cut: Option<u64>, missing: Missing)
+    needs { Crypto, Draws, Notes, SecretKeyStore, std.sim.Disk, std.sys.Clock, std.sys.Fs, std.sys.Random, std.test.Asserts }
+    fails { EditError, OpenError, SaveError, Error, std.sys.IoError } {
+    let what = "$first on '$mode', an open on '$at_open', $second on '$after', cut $cut"
+    let _ = std.sim.Disk.run(.Reset)?
+    Notes.set("mode", "")
+    Notes.set("deleted", "")
+    let read_only = missing != .Nothing
+    let (file, bytes) = ("", Vec.new<u8>())
+    let id = paired_account(["Chrome", "Brave"])?
+    let k = Known { pairings: [], removed: [], items: [] }
+    let brave: Id<PairingTag> = Id { raw: [0u8; 16] }
+    {
+        let a = open_account(SIM_DIR, id)?
+        defer a.lock()
+        let chrome = pairing_named(a, "Chrome")?
+        k.pairings.push((chrome, if missing == .Pairing { .Unknown } else { .Signs }))
+        brave = pairing_named(a, "Brave")?
+        if read_only {
+            let .Some(saved) = a.items[1].saved else { return std.test.fail_msg("the item is not saved") }
+            file = if missing == .Pairing { pairing_file(a, chrome)? } else { std.path.join(objects_dir(id), std.enc.hex_32(saved.hash)) }
+            bytes = std.sys.Fs.read(file)?
+            std.sys.Fs.remove(file)?
+            // Files that a cleanup would delete.
+            for name in ["a".repeat(64), "$BLOCK_PREFIX${"b".repeat(32)}"] { std.sys.Fs.write(std.path.join(objects_dir(id), name), b"x")? }
+        }
+    }
+    Notes.set("deletions", "")
+    let sessions: Vec<(str, str, str)> = [(first.clone(), "", mode.clone())]
+    if at_open != NO_OPEN { sessions.push((second.clone(), at_open.clone(), after.clone())) }
+    for (word, before, disk) in sessions {
+        Notes.set("mode", before)
+        match move (try open_account(SIM_DIR, id)) {
+            .Ok(a) => {
+                defer a.lock()
+                if before == "" { Notes.set("deleted", "") }
+                Notes.set("mode", disk)
+                // What was certain before this open is not the opposite now.
+                for p in k.pairings {
+                    let now = claim_of(a, p.0)
+                    std.test.assert_msg(p.1 == .Unknown || now == .Unknown || now == p.1, "$what: ${p.1} before the open, and $now after it")
+                }
+                take_steps(mut a, word, mut k, what)
+                // `save` flushes what the open found, also in a read-only account.
+                if word.ends_with("S") && !disk.contains("R") && !disk.contains("O") && !disk.contains("F") && !disk.contains("W") && before != "" {
+                    std.test.assert_msg(signs(a, brave), "$what: a flush that worked does not let Brave sign")
+                }
+            },
+            .Err(e) => std.test.assert_msg(before.contains("W"), "$what: the open failed with $e"),
+        }
+    }
+    if read_only { std.test.assert_msg(Notes.get("deletions") == "", "$what: a read-only account tried to delete${Notes.get("deletions")}") }
+    Notes.set("mode", "")
+    if cut is .Some(seed) { let _ = std.sim.Disk.run(.CutCrash { seed })? }
+    // The file is there again, so the account says everything that it knows.
+    if read_only { std.sys.Fs.write(file, bytes)? }
+    let a = open_account(SIM_DIR, id)?
+    defer a.lock()
+    for p in k.pairings {
+        let signed = signs(a, p.0)
+        let right = match p.1 { .Signs => signed, .NeverSigns => !signed, .Unknown => true }
+        std.test.assert_msg(right, "$what: the account said ${p.1}, and a later open lets it sign: $signed")
+    }
+    for p in k.removed { std.test.assert_msg(!signs(a, p), "$what: a removal that was reported is undone") }
+    assert signs(a, brave)
+    std.test.assert_msg(a.damage().is_empty(), "$what: the account is damaged")
+    for item in k.items { std.test.assert_msg(std.slice.any(a.items(a.vaults()[0].id), { i => i.id == item }), "$what: an item is lost") }
+    // A working disk settles everything.
+    a.save()?
+    for p in listed(a) { assert p.4 == .Saved && signs(a, p.0) }
+    std.test.assert_msg(orphans(a)?.is_empty(), "$what: ${orphans(a)?} are left")
+}
+
+/// Every word of at most three steps that saves a changed pairing, or removes one. It leaves out a first save
+/// without an edit and a last edit without a save, because they do not reach the disk. N before any A would
+/// be the same as C. A read-only account refuses A and E.
+priv fn words(read_only: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: Vec<str> = [""]
+    for _ in 0..3 {
+        let longer: Vec<str> = []
+        for word in from {
+            for letter in ["A", "N", "C", "E", "S"] {
+                let same = letter == "N" && !word.contains("A")
+                let refused = read_only && letter != "C" && letter != "S"
+                if !same && !refused { longer.push("$word$letter") }
+            }
+        }
+        for word in longer {
+            let touches = word.contains("C") || word.contains("N") || word.contains("A")
+            let idle = word.starts_with("S") || word.ends_with("A") || word.ends_with("E")
+            if touches && !idle && (word.contains("S") || word.contains("C")) { out.push(word.clone()) }
+        }
+        from = longer
+    }
+    out
+}
+
+priv fn run_mode(mode: str, missing: Missing)
+    needs { Crypto, Draws, Notes, SecretKeyStore, std.sim.Disk, std.sys.Clock, std.sys.Fs, std.sys.Random, std.test.Asserts }
+    fails { EditError, OpenError, SaveError, Error, std.sys.IoError } {
+    let lines: u64 = 0
+    // The disk stays broken in the same way, only its flushes work again, or all of it does.
+    let flushes = mode.replace("R", "").replace("O", "").replace("F", "")
+    for first in words(missing != .Nothing) {
+        for seed in 0u64..2 { run_line(first, mode, "", NO_OPEN, "", .Some((3 * lines + 8 * seed) % 16), missing)? }
+        for (at_open, after) in [(mode.clone(), mode.clone()), (mode.clone(), flushes.clone()), ("", "")] {
+            for second in ["", "S", "CS"] {
+                run_line(first, mode, second, at_open, after, .None, missing)?
+                run_line(first, mode, second, at_open, after, .Some(lines % 16), missing)?
+                lines += 1
+            }
+        }
+    }
+    std.test.assert_msg(lines == (if missing == .Nothing { 297 } else { 63 }), "$lines lines")
+}
+
+test "a pairing whose removal is not confirmed does not disappear in a later open" {
+    provide { MatrixDisk } {
+        for seed in 0u64..16 { run_line("CS", "RC", "", "RC", "RC", .Some(seed), .Nothing)? }
+    }
+}
+
+test "a read-only account lets a pairing sign again after a flush, and never tries to delete anything" {
+    provide { MatrixDisk } {
+        let id = paired_account(["Chrome"])?
+        {
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            let .Some(saved) = a.items[1].saved else { return std.test.fail_msg("the item is not saved") }
+            std.sys.Fs.remove(std.path.join(objects_dir(id), std.enc.hex_32(saved.hash)))?
+        }
+        Notes.set("mode", "RD")
+        let a = open_account(SIM_DIR, id)?
+        defer a.lock()
+        let chrome = pairing_named(a, "Chrome")?
+        assert a.is_read_only() && claim_of(a, chrome) == .Unknown && !signs(a, chrome)
+        // The flush works again, and no block file can be deleted.
+        Notes.set("mode", "D")
+        Notes.set("deletions", "")
+        assert (try a.save()) == .Err(.ReadOnly)
+        std.test.assert_msg(Notes.get("deletions") == "", "it tried to delete${Notes.get("deletions")}")
+        std.test.assert_msg(signs(a, chrome) && claim_of(a, chrome) == .Signs, "the pairing is ${listed(a)[0].4}")
+    }
+}
+
+test "the matrix holds on a working disk" { provide { MatrixDisk } { run_mode("", .Nothing)? } }
+test "the matrix holds if the account directory cannot be flushed" { provide { MatrixDisk } { run_mode("R", .Nothing)? } }
+test "the matrix holds if the objects cannot be flushed" { provide { MatrixDisk } { run_mode("O", .Nothing)? } }
+test "the matrix holds if no block file can be made" { provide { MatrixDisk } { run_mode("C", .Nothing)? } }
+test "the matrix holds if no block file can be deleted" { provide { MatrixDisk } { run_mode("D", .Nothing)? } }
+test "the matrix holds if deleting a block file reports an error and works" { provide { MatrixDisk } { run_mode("L", .Nothing)? } }
+test "the matrix holds if neither the account directory nor a block file works" { provide { MatrixDisk } { run_mode("RC", .Nothing)? } }
+test "the matrix holds if no flush of the account directory and no deletion works" { provide { MatrixDisk } { run_mode("RD", .Nothing)? } }
+test "the matrix holds if neither the objects nor a block file works" { provide { MatrixDisk } { run_mode("OC", .Nothing)? } }
+test "the matrix holds if block files can neither be made nor deleted" { provide { MatrixDisk } { run_mode("CD", .Nothing)? } }
+test "the matrix holds if the deletion of a block file cannot be flushed" { provide { MatrixDisk } { run_mode("F", .Nothing)? } }
+test "the matrix holds if nothing can be written" { provide { MatrixDisk } { run_mode("W", .Nothing)? } }
+test "the matrix holds in a read-only account, and no line writes or deletes more than a removal, part 1" {
+    provide { MatrixDisk } { for mode in ["", "RC"] { run_mode(mode, .Item)? } }
+}
+test "the matrix holds in a read-only account, and no line writes or deletes more than a removal, part 2" {
+    provide { MatrixDisk } { for mode in ["R", "RD"] { run_mode(mode, .Item)? } }
+}
+test "the matrix holds in a read-only account, and no line writes or deletes more than a removal, part 3" {
+    provide { MatrixDisk } { for mode in ["O", "OC"] { run_mode(mode, .Item)? } }
+}
+test "the matrix holds in an account that cannot read a pairing, part 1" {
+    provide { MatrixDisk } { for mode in ["", "RC"] { run_mode(mode, .Pairing)? } }
+}
+test "the matrix holds in an account that cannot read a pairing, part 2" {
+    provide { MatrixDisk } { for mode in ["C", "O"] { run_mode(mode, .Pairing)? } }
+}

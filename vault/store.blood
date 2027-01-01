@@ -7,6 +7,7 @@ priv const OBJECTS: str = "objects"
 priv const HEAD: str = "head"
 priv const LOCK: str = "lock"
 priv const TEMPORARY_PREFIX: str = "tmp-"
+priv const BLOCK_PREFIX: str = "blocked-"
 
 /// Why a file could not be read or written.
 @derive(Eq, Show)
@@ -15,6 +16,11 @@ pub enum StoreError { Rule(Error), Io(std.sys.IoError) }
 priv fn is_temporary(name: str) -> bool {
     name.starts_with(TEMPORARY_PREFIX) && is_lower_hex(name[TEMPORARY_PREFIX.len()..], 32)
 }
+
+/// The file in `objects` that stops a pairing: `vault-format.md`, "Blocked pairings".
+priv fn block_name(pairing: Id<PairingTag>) -> str { "$BLOCK_PREFIX${pairing.hex()}" }
+
+priv fn is_block(name: str) -> bool { name.starts_with(BLOCK_PREFIX) && is_lower_hex(name[BLOCK_PREFIX.len()..], 32) }
 
 /// Refuses a symbolic link and anything else that is not a directory.
 priv fn require_real_dir(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -91,6 +97,52 @@ priv fn put_file(dir: str, name: str, bytes: [u8]) needs { std.sys.Fs, std.sys.R
     }
 }
 
+/// Whether anything has the name of the block file, whatever it is.
+priv fn is_blocked(root: str, pairing: Id<PairingTag>) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    match try std.sys.Fs.stat(std.path.join(std.path.join(root, OBJECTS), block_name(pairing))) {
+        .Ok(_) => true,
+        .Err(e) => {
+            if e.kind != .NotFound { fail e.clone() }
+            false
+        },
+    }
+}
+
+/// Makes the block file of a pairing, or keeps the one that is there. It leaves `dir` to be flushed.
+priv fn put_block(dir: str, pairing: Id<PairingTag>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = std.path.OsPath.from_str(std.path.join(dir, block_name(pairing)))
+    let fd = std.sys.Fs.open_mode_os(path, .ReadWriteCreateNoFollow, FILE_MODE)?
+    defer std.sys.close_quiet(move fd)
+    std.sys.Fs.sync(fd, .Stable)?
+}
+
+/// Blocks a pairing. If this succeeds, no later open lets it sign.
+priv fn block_pairing(root: str, pairing: Id<PairingTag>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = std.path.join(root, OBJECTS)
+    require_real_dir(dir)?
+    put_block(dir, pairing)?
+    flush_dir(dir)?
+}
+
+/// Deletes the block files of pairings whose commit is durable. Returns the ones whose file is gone for
+/// good. Nobody knows that of the others.
+priv fn release_pairings(root: str, pairings: [Id<PairingTag>]) -> Vec<Id<PairingTag>> needs { std.sys.Fs } {
+    let dir = std.path.join(root, OBJECTS)
+    let gone: Vec<Id<PairingTag>> = []
+    let flushed = try {
+        require_real_dir(dir)?
+        for pairing in pairings {
+            if is_gone(try std.sys.Fs.remove(std.path.join(dir, block_name(pairing)))) { gone.push(pairing) }
+        }
+        flush_dir(dir)?
+    }
+    if flushed.is_ok() { gone } else { [] }
+}
+
+priv fn is_gone(removal: Result<(), std.sys.IoError>) -> bool {
+    match removal { .Ok(_) => true, .Err(e) => e.kind == .NotFound }
+}
+
 /// An encoded object, and the hash that names its file.
 priv struct Object { priv hash: [u8; 32], priv bytes: Vec<u8> }
 
@@ -155,11 +207,21 @@ priv enum CommitResult {
     Lost,
 }
 
-/// Steps 2 to 7 of the commit protocol. Fails only before step 6, and then the old state stands.
-priv fn commit(root: str, old_head: [u8], new_head: [u8], objects: [Object], account: Id<AccountTag>, new_key: Option<view SecretKey>)
+/// Steps 2 to 7 of the commit protocol. Fails only before step 6, and then the old state stands. In every
+/// other case, the block files of the new pairings `blocked` are durable.
+priv fn commit(
+    root: str,
+    old_head: [u8],
+    new_head: [u8],
+    objects: [Object],
+    blocked: [Id<PairingTag>],
+    account: Id<AccountTag>,
+    new_key: Option<view SecretKey>,
+)
     -> CommitResult needs { SecretKeyStore, std.sys.Fs, std.sys.Random } fails { StoreError } {
     let dir = std.path.join(root, OBJECTS)
     require_real_dir(dir) catch { e => fail StoreError.Io(e) }
+    for pairing in blocked { put_block(dir, pairing) catch { e => fail StoreError.Io(e) } }
     // The caller puts the manifest last.
     for i in 0..objects.len() {
         if i + 1 == objects.len() {
@@ -196,37 +258,43 @@ priv fn read_head(root: str) -> std.bytes.Bytes needs { std.sys.Fs } fails { std
     std.sys.Fs.read_regular_bounded_nofollow(std.path.join(root, HEAD), MAX_HEAD_READ)?
 }
 
-/// Makes the visible head durable.
+/// Makes the visible head durable, and the block files that are visible or gone.
 priv fn flush_head(root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    flush_dir(std.path.join(root, OBJECTS))?
     flush_file(std.path.join(root, HEAD))?
     flush_dir(root)?
 }
 
 /// Step 9 of the commit protocol. The caller must know that no object is missing or damaged, and
-/// that the head which reaches the files `objects` and the key `secret_key` is durable.
+/// that the head which reaches the files `kept` and the key `secret_key` is durable.
 ///
-/// It deletes only names that this package makes. A failure is harmless, because the next open
-/// tries again.
-priv fn clean_up(root: str, objects: Set<str>, secret_key: Id<SecretKeyTag>)
+/// It deletes only names that this package makes. Returns whether it finished. A failure is harmless,
+/// because the next save and the next open try again.
+priv fn clean_up(root: str, kept: Set<str>, secret_key: Id<SecretKeyTag>) -> bool
     needs { SecretKeyStore, std.sys.Fs } {
-    let _ = try {
+    let complete = true
+    let listed = try {
         let top = std.sys.Fs.list(root)?
         // During a migration, a second head reaches files that this one does not.
         for entry in top {
-            if entry.name.starts_with("head.v") { return }
+            if entry.name.starts_with("head.v") { return true }
         }
         for entry in top {
-            if entry.kind == .File && is_temporary(entry.name) { std.sys.Fs.remove(std.path.join(root, entry.name))? }
+            // One file that cannot be deleted must not keep the others.
+            if entry.kind == .File && is_temporary(entry.name) {
+                complete = (try std.sys.Fs.remove(std.path.join(root, entry.name))).is_ok() && complete
+            }
         }
         let dir = std.path.join(root, OBJECTS)
         require_real_dir(dir)?
         for entry in std.sys.Fs.list(dir)? {
             if entry.kind != .File { continue }
-            let unused = is_lower_hex(entry.name, 64) && !objects.contains(entry.name)
+            let unused = (is_lower_hex(entry.name, 64) || is_block(entry.name)) && !kept.contains(entry.name)
             if is_temporary(entry.name) || unused {
-                std.sys.Fs.remove(std.path.join(dir, entry.name))?
+                complete = (try std.sys.Fs.remove(std.path.join(dir, entry.name))).is_ok() && complete
             }
         }
         SecretKeyStore.remove_others(root, secret_key)?
     }
+    complete && listed.is_ok()
 }

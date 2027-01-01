@@ -7,9 +7,10 @@ priv const COMMITMENT_END: u64 = 64
 /// A sealed 32-byte key.
 pub const SEALED_KEY_LEN: u64 = 112
 
-/// What a sealed box holds. The numbers that are missing belong to sync and backups.
+/// What a sealed box holds. The numbers that are missing belong to objects that this package does not
+/// implement.
 @derive(Copy, Eq)
-pub enum Purpose { AccountKey, VaultKey, ItemKey, ItemVersion, DeviceKeys, Manifest }
+pub enum Purpose { AccountKey, VaultKey, ItemKey, ItemVersion, DeviceKeys, Manifest, Pairing }
 
 pub fn Purpose.number(p: Purpose) -> u16 {
     match p {
@@ -19,6 +20,7 @@ pub fn Purpose.number(p: Purpose) -> u16 {
         .ItemVersion => 4,
         .DeviceKeys => 5,
         .Manifest => 7,
+        .Pairing => 15,
     }
 }
 

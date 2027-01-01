@@ -1,0 +1,311 @@
+/// A pairing with the browser extension in one browser profile: `vault-format.md`, "Type 14: Pairing",
+/// and `browser-extension.md`, "Pairing".
+namespace seirei.vault
+
+pub const MAX_PAIRINGS: u64 = 16
+pub const MAX_PAIRING_NAME_LEN: u64 = 256
+priv const PAIRING_AAD_LEN: u64 = 60
+// The length of the name, the name, two keys, and the time.
+priv const MIN_PAIRING_CONTENT: u64 = 77
+priv const MAX_PAIRING_CONTENT: u64 = 332
+pub const MAX_PAIRING_LEN: u64 = PAIRING_AAD_LEN + MAX_PAIRING_CONTENT + SEAL_OVERHEAD
+/// Every message that a pairing signs starts with this, at least one more byte of the label, and a zero
+/// byte.
+priv const EXTENSION_LABEL: [u8; 25] = b"seirei-pass/extension/v1/"
+
+/// What the next open finds if the account is locked now. Only a `Saved` pairing signs.
+@derive(Copy, Eq, Show)
+pub enum PairingState {
+    /// No save of it has finished. The next open does not let it sign.
+    Unsaved,
+    /// It is saved, but the disk did not confirm that it has no block file. Nobody knows whether the next
+    /// open lets it sign. Call `Account.save` again.
+    SaveUnconfirmed,
+    Saved,
+    /// It was removed, but the disk did not confirm that. Nobody knows whether the next open lets it sign,
+    /// so do not tell the person that it is removed. Call `Account.remove_pairing` again.
+    RemovalUnconfirmed,
+    /// It never signs again. The next save that works leaves it out.
+    Removed,
+}
+
+/// One pairing, as the person may see it.
+pub struct PairingSummary {
+    pub id: Id<PairingTag>
+    /// UTF-8.
+    pub name: Vec<u8>
+    /// The public key of the extension.
+    pub extension_key: [u8; 32]
+    /// Milliseconds since 1970, for display only.
+    pub created_at: u64
+    pub state: PairingState
+    priv guard: NotCloned
+}
+
+/// The pairings of an account, the oldest first. Two of the same time are in the order of their IDs.
+pub struct PairingList { pub pairings: Vec<PairingSummary>, priv guard: NotCloned }
+
+impl std.crypto.Wipe for PairingList {
+    fn wipe_in_place(mut x: Self) {
+        for i in 0..x.pairings.len() { wipe_bytes(mut x.pairings[i].name) }
+    }
+    fn wipe_blank() -> Self { PairingList { pairings: [], guard: not_cloned() } }
+    fn wipe_transfer(mut src: Self, mut dst: Self) {
+        std.crypto.Wipe.wipe_in_place(mut dst)
+        dst = std.mem.replace(mut src, std.crypto.Wipe.wipe_blank())
+    }
+}
+impl std.crypto.SecretStruct for PairingList {}
+
+/// The content of a pairing without the signing seed, which is wiped earlier.
+priv struct PairingDetails {
+    priv name: Vec<u8>
+    priv extension_key: [u8; 32]
+    priv created_at: u64
+    priv guard: NotCloned
+}
+
+impl std.crypto.Wipe for PairingDetails {
+    fn wipe_in_place(mut x: Self) {
+        wipe_bytes(mut x.name)
+        std.mem.volatile_zero(mut x.extension_key)
+        x.created_at = 0
+    }
+    fn wipe_blank() -> Self { PairingDetails { name: [], extension_key: [0u8; 32], created_at: 0, guard: not_cloned() } }
+    fn wipe_transfer(mut src: Self, mut dst: Self) {
+        std.crypto.Wipe.wipe_in_place(mut dst)
+        dst = std.mem.replace(mut src, std.crypto.Wipe.wipe_blank())
+    }
+}
+impl std.crypto.SecretStruct for PairingDetails {}
+
+/// A copy of the parts of a pairing. Only sealing checks the rules of the format.
+priv fn new_pairing_details(name: [u8], extension_key: [u8], created_at: u64) -> std.crypto.Secret<PairingDetails>
+    requires extension_key.len() == 32 {
+    std.crypto.Secret.init_with<PairingDetails>(std.crypto.Wipe.wipe_blank()) { mut d: PairingDetails =>
+        d.name = std.slice.to_vec(name)
+        let _ = std.slice.copy_bytes(mut d.extension_key, extension_key)
+        d.created_at = created_at
+    }
+}
+
+/// An opened pairing.
+priv linear struct Pairing { priv details: std.crypto.Secret<PairingDetails>, priv seed: std.crypto.Secret<[u8; 32]> }
+
+priv fn wipe_pairing(move p: Pairing) {
+    let Pairing { details, seed } = p
+    details.wipe()
+    seed.wipe()
+}
+
+priv fn write_pairing_content(mut w: Writer, d: PairingDetails, seed: [u8]) {
+    w.bytes(d.name)
+    w.raw(d.extension_key)
+    w.raw(seed)
+    w.u64(d.created_at)
+}
+
+/// Fails with the error that a decoder would report if the content breaks a rule.
+priv fn encode_pairing_content(details: std.crypto.Secret<PairingDetails>, seed: [u8]) -> std.crypto.Secret<Vec<u8>>
+    needs { Crypto } fails { Error } {
+    let bytes = match move details.with_secret({ d => try pairing_bytes(d, seed) }) {
+        .Ok(b) => b,
+        .Err(e) => fail e,
+    }
+    let encoded = std.crypto.Secret.from_mut<Vec<u8>>(mut bytes)
+    errdefer encoded.wipe()
+    wipe_pairing(decode_pairing_content(encoded.expose_bytes())?)
+    encoded
+}
+
+priv fn pairing_bytes(d: PairingDetails, seed: [u8]) -> Vec<u8> fails { Error } {
+    let size = Writer.measure()
+    write_pairing_content(mut size, d, seed)
+    // Only the name has no fixed length, and it is the first field.
+    if size.len() < MIN_PAIRING_CONTENT || size.len() > MAX_PAIRING_CONTENT { fail .Limit }
+    let w = size.sized()
+    write_pairing_content(mut w, d, seed)
+    w.finish()
+}
+
+priv fn decode_pairing_content(bytes: [u8]) -> Pairing needs { Crypto } fails { Error } {
+    let r = Reader.new(bytes)
+    let _ = r.text(1, MAX_PAIRING_NAME_LEN)?
+    let name_end = r.position()
+    if !Crypto.ed25519_key_valid(r.raw(32)?) { fail .Value }
+    let key_end = r.position()
+    let _ = r.raw(32)?
+    let seed_end = r.position()
+    let created_at = r.u64()?
+    r.end()?
+    Pairing {
+        details: new_pairing_details(bytes[4..name_end], bytes[name_end..key_end], created_at), seed: secret_32(bytes[key_end..seed_end]),
+    }
+}
+
+@derive(Copy, Eq)
+priv struct PairingRef { priv account_id: Id<AccountTag>, priv pairing_id: Id<PairingTag> }
+
+priv fn seal_pairing(at: PairingRef, details: std.crypto.Secret<PairingDetails>, seed: [u8], account_key: AccountKey) -> Vec<u8>
+    needs { Crypto, std.sys.Random } fails { Error } {
+    let encoded = encode_pairing_content(details, seed)?
+    defer encoded.wipe()
+    let w = Writer.exact(PAIRING_AAD_LEN)
+    write_header(mut w, .Pairing)
+    w.id(at.account_id)
+    w.id(at.pairing_id)
+    w.id(account_key.id)
+    w.count(encoded.expose_bytes().len() + SEAL_OVERHEAD)
+    let out = w.finish()
+    let sealed = seal(account_key.key.expose_bytes(), .Pairing, out, encoded.expose_bytes())?
+    out.push_bytes(sealed)
+    let opened = open_pairing(out, account_key, at)?
+    defer wipe_pairing(move opened)
+    let again = encode_pairing_content(opened.details, opened.seed.expose_bytes())?
+    defer again.wipe()
+    if !Crypto.constant_time_equal(again.expose_bytes(), encoded.expose_bytes()) { fail .Backend }
+    out
+}
+
+priv fn open_pairing(bytes: [u8], account_key: AccountKey, expected: PairingRef) -> Pairing needs { Crypto } fails { Error } {
+    let r = Reader.new(bytes)
+    read_header(mut r, .Pairing)?
+    let at = PairingRef { account_id: r.id<AccountTag>()?, pairing_id: r.id<PairingTag>()? }
+    let key_id = r.id<AccountKeyTag>()?
+    let _ = r.bytes(MIN_PAIRING_CONTENT + SEAL_OVERHEAD, MAX_PAIRING_CONTENT + SEAL_OVERHEAD)?
+    r.end()?
+    if key_id != account_key.id { fail .Context }
+    let plain = open_box(account_key.key.expose_bytes(), .Pairing, bytes[0..PAIRING_AAD_LEN], bytes[PAIRING_AAD_LEN..])?
+    defer plain.wipe()
+    let pairing = decode_pairing_content(plain.expose_bytes())?
+    errdefer wipe_pairing(move pairing)
+    if at != expected { fail .Context }
+    pairing
+}
+
+/// Whether `message` is a labelled value of the browser extension: `vault-format.md`, "Labelled values".
+priv fn has_extension_label(message: [u8]) -> bool {
+    if !message.starts_with(EXTENSION_LABEL) { return false }
+    for i in EXTENSION_LABEL.len()..message.len() {
+        if message[i] == 0 { return i > EXTENSION_LABEL.len() }
+        if message[i] < 0x20 || message[i] > 0x7e { return false }
+    }
+    false
+}
+
+/// What the disk knows about a pairing of an open account. `rules_of` says what follows from it.
+@derive(Copy, Eq)
+priv enum Stage {
+    /// No head names the pairing.
+    Unsaved,
+    /// A head can name the pairing, and the block file is durable.
+    Blocked,
+    /// The commit is durable, but nobody knows whether the block file is gone for good.
+    Releasing,
+    /// An open found no block file, but could not flush the disk first.
+    Unflushed,
+    /// The commit is durable, and there is no block file.
+    Saved,
+    /// Removed in memory. No block file is known to be durable.
+    Unrecorded,
+    /// Removed, and the block file is durable.
+    Removed,
+}
+
+/// What the disk still has to do before the result of a pairing is certain.
+@derive(Copy, Eq)
+priv enum Todo { Nothing, MakeBlock, DeleteBlock, Flush }
+
+@derive(Copy)
+priv struct StageRules {
+    /// What the list shows. `may_sign` depends on nothing else.
+    priv state: PairingState
+    /// Whether the next manifest names the pairing. Only these count toward the limit.
+    ///
+    /// A manifest leaves out a pairing only after its block file is durable. A pairing that an open does not
+    /// list can therefore never sign again, whichever head a power loss brings back.
+    priv kept: bool
+    /// Whether the next save has to write a new head for this.
+    priv unsaved: bool
+    /// Whether a head can name the pairing, so that the cleanup must leave its object and its block file.
+    priv reachable: bool
+    priv todo: Todo
+    /// The stage after a commit whose head can be visible.
+    priv committed: Stage
+    /// The stage after the person removed the pairing, before anything is written for that.
+    priv removed: Stage
+}
+
+/// The one place that says what a stage means. Nothing else may decide it from the stage.
+priv fn rules_of(stage: Stage) -> StageRules {
+    match stage {
+        .Unsaved => StageRules {
+            state: .Unsaved, kept: true, unsaved: true, reachable: false, todo: .MakeBlock, committed: .Blocked, removed: .Removed,
+        },
+        .Blocked => StageRules {
+            state: .Unsaved, kept: true, unsaved: false, reachable: true, todo: .DeleteBlock, committed: .Blocked, removed: .Removed,
+        },
+        .Releasing => StageRules {
+            state: .SaveUnconfirmed, kept: true, unsaved: false, reachable: true, todo: .DeleteBlock, committed: .Releasing, removed: .Unrecorded,
+        },
+        .Unflushed => StageRules {
+            state: .SaveUnconfirmed, kept: true, unsaved: false, reachable: true, todo: .Flush, committed: .Unflushed, removed: .Unrecorded,
+        },
+        .Saved => StageRules {
+            state: .Saved, kept: true, unsaved: false, reachable: true, todo: .Nothing, committed: .Saved, removed: .Unrecorded,
+        },
+        .Unrecorded => StageRules {
+            state: .RemovalUnconfirmed, kept: true, unsaved: false, reachable: true, todo: .MakeBlock, committed: .Unrecorded, removed: .Unrecorded,
+        },
+        .Removed => StageRules {
+            state: .Removed, kept: false, unsaved: true, reachable: true, todo: .Nothing, committed: .Removed, removed: .Removed,
+        },
+    }
+}
+
+// The stage changes in place. A match that takes the seed out of an enum and puts it into another one
+// leaves a copy of it in memory.
+priv linear struct PairingSlot {
+    priv pairing_id: Id<PairingTag>
+    priv hash: [u8; 32]
+    priv details: std.crypto.Secret<PairingDetails>
+    priv stage: Stage
+    /// Present until the pairing is removed.
+    priv seed: Option<std.crypto.Secret<[u8; 32]>>
+    /// The sealed object, until a save has written it.
+    priv unsaved: Vec<u8>
+}
+
+priv fn rules(slot: PairingSlot) -> StageRules { rules_of(slot.stage) }
+
+/// Whether the pairing signs in this session. It must be exactly what the list says.
+priv fn may_sign(slot: PairingSlot) -> bool { rules(slot).state == .Saved }
+
+priv fn wipe_optional_seed(move seed: Option<std.crypto.Secret<[u8; 32]>>) {
+    match move seed { .Some(s) => s.wipe(), .None => {} }
+}
+
+priv fn wipe_pairing_slot(move slot: PairingSlot) {
+    let PairingSlot { details, seed, .. } = slot
+    details.wipe()
+    wipe_optional_seed(move seed)
+}
+
+priv fn list_pairings(slots: Vec<PairingSlot>) -> std.crypto.Secret<PairingList> {
+    std.crypto.Secret.init_with<PairingList>(std.crypto.Wipe.wipe_blank()) { mut out: PairingList =>
+        out.pairings = Vec.with_capacity(slots.len_linear())
+        for i in 0..slots.len_linear() { out.pairings.push(pairing_summary(slots[i])) }
+        out.pairings.sort_by { x, y =>
+            match x.created_at.cmp(y.created_at) { .Equal => x.id.cmp(y.id), order => order }
+        }
+    }
+}
+
+priv fn pairing_summary(slot: PairingSlot) -> PairingSummary {
+    slot.details.with_secret { d =>
+        PairingSummary {
+            id: slot.pairing_id, name: std.slice.to_vec(d.name), extension_key: d.extension_key, created_at: d.created_at,
+            state: rules(slot).state, guard: not_cloned(),
+        }
+    }
+}

@@ -1,0 +1,425 @@
+/// Random edits, saves, locks, failing calls, and power losses, compared with what the caller heard.
+namespace seirei.vault
+
+/// What the account reported to its caller.
+priv struct Model {
+    /// Reported as removed for good.
+    priv stopped: Vec<Id<PairingTag>>
+    /// Reported as saved, and nobody tried to remove them.
+    priv working: Vec<Id<PairingTag>>
+    priv items: Vec<Id<ItemTag>>
+    /// What the list showed right before the last lock.
+    priv shown: Vec<(Id<PairingTag>, PairingState)>
+}
+
+priv fn forget(mut list: Vec<Id<PairingTag>>, id: Id<PairingTag>) { list = list.filter { x => x != id } }
+
+priv fn expect_model(a: Account, m: Model, what: str) needs { Crypto, std.sys.Fs, std.test.Asserts } {
+    std.test.assert_msg(a.damage().is_empty(), "$what: damaged ${a.damage().len()}")
+    for p in m.stopped { std.test.assert_msg(!signs(a, p), "$what: a stopped pairing signs $p") }
+    for p in m.working { std.test.assert_msg(signs(a, p), "$what: a saved pairing does not sign $p") }
+    expect_agreement(a, what)
+    for (pairing, state) in m.shown {
+        let wanted: Option<bool> = match state {
+            .Saved => .Some(true),
+            .Unsaved | .Removed => .Some(false),
+            .SaveUnconfirmed | .RemovalUnconfirmed => .None,
+        }
+        if wanted is .Some(w) { std.test.assert_msg(signs(a, pairing) == w, "$what: shown as $state before the lock, and it signs: ${!w}") }
+    }
+    let have = [i.id for i in a.items(a.vaults()[0].id)]
+    for i in m.items { std.test.assert_msg(have.contains(i), "$what: an item is gone") }
+}
+
+priv fn random_plan(mut r: std.rand.Rng) -> Plan {
+    Plan { at: 1 + r.below(if r.below(2) == 0 { 8 } else { 40 }), after: r.below(2) == 0, sticky: r.below(2) == 0, reads: r.below(3) == 0 }
+}
+
+/// Counts: ok saves, failed, unconfirmed, lost, removals recorded, not recorded, crashes, opens that failed.
+priv fn run_session(seed: u64, mut n: Vec<u64>)
+    needs { Crypto, Draws, Faults, Notes, SecretKeyStore, std.sim.Disk, std.sys.Clock, std.sys.Fs, std.sys.Random, std.test.Asserts }
+    fails { EditError, OpenError, SaveError, Error, std.sys.IoError } {
+    let _ = std.sim.Disk.run(.Reset)?
+    Notes.set("broken", "")
+    Faults.arm(Plan {})
+    let id = paired_account(["A", "B"])?
+    let r = std.rand.seeded(seed)
+    let m = Model { stopped: [], working: [], items: [], shown: [] }
+    {
+        let a = open_account(SIM_DIR, id)?
+        defer a.lock()
+        for p in listed(a) { m.working.push(p.0) }
+    }
+    let log = "seed $seed:"
+    for session in 0..8 {
+        // An open on a disk that can fail.
+        if r.below(3) == 0 {
+            Faults.arm(random_plan(mut r))
+            match move (try open_account(SIM_DIR, id)) {
+                .Ok(a) => {
+                    for p in m.stopped { std.test.assert_msg(!signs(a, p), "$log faulty open: a stopped pairing signs") }
+                    defer a.lock()
+                    expect_agreement(a, "$log faulty open")
+                    for p in listed(a) { std.test.assert_msg(a.confirmed || (p.4 != .Saved && p.4 != .Removed), "$log a state is certain without a flush") }
+                    let removing = [p.0 for p in listed(a) if p.4 == .Removed || p.4 == .RemovalUnconfirmed]
+                    if r.below(2) == 0 {
+                        Faults.arm(Plan {})
+                        if (try a.save()) is .Ok(_) {
+                            log.push(" and a save")
+                            for p in listed(a) { std.test.assert_msg(p.4 == .Saved, "$log ${p.4} after a save that worked") }
+                            for p in removing { m.stopped.push(p) }
+                        }
+                    }
+                    m.shown = [(p.0, p.4) for p in listed(a)]
+                },
+                .Err(_) => n[7] += 1,
+            }
+            Faults.arm(Plan {})
+            log.push(" faulty-open")
+        }
+        {
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            expect_model(a, m, "$log open $session")
+            let pending_items: Vec<Id<ItemTag>> = []
+            let added: Vec<Id<PairingTag>> = []
+            let tried: Vec<Id<PairingTag>> = [p.0 for p in listed(a) if p.4 == .Removed || p.4 == .RemovalUnconfirmed]
+            for p in listed(a) { if p.4 == .Saved { added.push(p.0) } }
+            for _ in 0..(2 + r.below(10)) {
+                match r.below(15) {
+                    0 | 1 | 2 => {
+                        if (try pair(mut a, "P${r.below(1000)}")) is .Ok(p) {
+                            added.push(p)
+                            log.push(" add")
+                        }
+                    },
+                    3 | 4 | 5 => {
+                        let all = listed(a)
+                        if all.len() > 0 {
+                            let p = all[r.below(all.len())].0
+                            forget(mut m.working, p)
+                            forget(mut added, p)
+                            tried.push(p)
+                            let result = try a.remove_pairing(p)
+                            std.test.assert_msg(!signs(a, p), "$log signs after a removal")
+                            if result is .Ok(_) {
+                                m.stopped.push(p)
+                                n[4] += 1
+                                log.push(" rm")
+                            } else {
+                                n[5] += 1
+                                log.push(" rm!")
+                            }
+                        }
+                    },
+                    6 => { if (try add(mut a, a.vaults()[0].id, "I", "x")) is .Ok(i) { pending_items.push(i) } },
+                    7 | 8 | 9 => {
+                        let result = try a.save()
+                        match result {
+                            .Ok(_) => {
+                                n[0] += 1
+                                log.push(" save")
+                                std.test.assert_msg(!a.has_unsaved_changes(), "$log unsaved after Ok")
+                                for p in added { if !m.working.contains(p) { m.working.push(p) } }
+                                for p in tried { m.stopped.push(p) }
+                                for i in pending_items { m.items.push(i) }
+                                for p in listed(a) { std.test.assert_msg(p.4 == .Saved, "$log state ${p.4} after Ok") }
+                            },
+                            .Err(.Failed(_)) => {
+                                n[1] += 1
+                                log.push(" save=F")
+                                std.test.assert_msg(a.has_unsaved_changes(), "$log Failed without unsaved changes")
+                            },
+                            .Err(.Unconfirmed) => {
+                                n[2] += 1
+                                log.push(" save=U")
+                                std.test.assert_msg(!a.has_unsaved_changes(), "$log Unconfirmed with unsaved changes")
+                            },
+                            .Err(.Lost) => {
+                                n[3] += 1
+                                log.push(" save=L")
+                            },
+                            .Err(.ReadOnly) => std.test.assert_msg(a.is_read_only(), "$log ReadOnly"),
+                            .Err(.Rejected(e)) => std.test.assert_msg(false, "$log Rejected $e"),
+                        }
+                    },
+                    10 | 11 | 12 | 13 => {
+                        Faults.arm(random_plan(mut r))
+                        log.push(" arm")
+                    },
+                    _ => {
+                        Faults.arm(Plan {})
+                        log.push(" heal")
+                    },
+                }
+                expect_agreement(a, log)
+                for p in m.stopped { std.test.assert_msg(!signs(a, p), "$log a stopped pairing signs in memory") }
+                for p in m.working { std.test.assert_msg(signs(a, p), "$log a saved pairing stopped in memory") }
+            }
+            m.shown = [(p.0, p.4) for p in listed(a)]
+            if r.below(2) == 0 {
+                Faults.arm(Plan { at: 1, sticky: true })
+                log.push(" kill")
+            }
+        }
+        Faults.arm(Plan {})
+        if r.below(2) == 0 {
+            let _ = std.sim.Disk.run(.CutCrash { seed: r.below(64) })?
+            n[6] += 1
+            log.push(" CUT")
+        }
+        log.push(" |")
+    }
+    // At last, a working disk ends with exactly what the head reaches.
+    let a = open_account(SIM_DIR, id)?
+    defer a.lock()
+    expect_model(a, m, "$log end")
+    a.save()?
+    std.test.assert_msg(orphans(a)?.is_empty(), "$log left ${orphans(a)?}")
+    for p in listed(a) { std.test.assert_msg(p.4 == .Saved && signs(a, p.0), "$log listed ${p.4} at the end") }
+    expect_model(a, m, "$log after the last save")
+}
+
+priv fn run_sessions(from: u64, to: u64) -> Vec<u64>
+    needs { Crypto, Draws, Faults, Notes, SecretKeyStore, std.sim.Disk, std.sys.Clock, std.sys.Fs, std.sys.Random, std.test.Asserts }
+    fails { EditError, OpenError, SaveError, Error, std.sys.IoError } {
+    let n: Vec<u64> = Vec.filled(8, 0u64)
+    for seed in from..to { run_session(seed, mut n)? }
+    n
+}
+
+/// Runs these seeds, and checks that they reached every result of a save and of a removal.
+priv fn expect_sessions(from: u64)
+    needs { Crypto, Draws, Faults, Notes, SecretKeyStore, std.sim.Disk, std.sys.Clock, std.sys.Fs, std.sys.Random, std.test.Asserts }
+    fails { EditError, OpenError, SaveError, Error, std.sys.IoError } {
+    let n = run_sessions(from, from + 800)?
+    std.test.assert_msg(std.slice.all(n, { x => x > 0 }), "$n")
+}
+
+test "every session keeps what the account reported about its pairings and items, part 1" {
+    provide { PairingDisk } { expect_sessions(58_000)? }
+}
+
+test "every session keeps what the account reported about its pairings and items, part 2" {
+    provide { PairingDisk } { expect_sessions(158_000)? }
+}
+
+test "every session keeps what the account reported about its pairings and items, part 3" {
+    provide { PairingDisk } { expect_sessions(258_000)? }
+}
+
+test "every session keeps what the account reported about its pairings and items, part 4" {
+    provide { PairingDisk } { expect_sessions(358_000)? }
+}
+
+// ---- Block files that the disk treats differently from every other file
+
+/// Block files whose creation fails, or whose deletion fails, by name.
+priv layer OddBlocks: std.sys.Fs needs { Notes, std.sys.Fs } {
+    fn open_mode_os(path: std.path.OsPath, how: std.sys.OpenHow, mode: u32) -> std.os.Fd fails { std.sys.IoError } {
+        let p = path.display_safe()
+        if Notes.get("nocreate") != "" && p.ends_with(Notes.get("nocreate")) { fail broken(p) }
+        std.sys.Fs.open_mode_os(path, how, mode)?
+    }
+    fn open(path: str, how: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } {
+        if Notes.get("hide") != "" && path.ends_with(Notes.get("hide")) { fail broken(path) }
+        std.sys.Fs.open(path, how)?
+    }
+    fn remove(path: str) fails { std.sys.IoError } {
+        if Notes.get("stuck") != "" && path.ends_with(Notes.get("stuck")) { fail broken(path) }
+        std.sys.Fs.remove(path)?
+        if Notes.get("liar") != "" && path.ends_with(Notes.get("liar")) { fail broken(path) }
+    }
+    ..
+}
+
+priv fn quiet() needs { Faults, Notes } {
+    Faults.arm(Plan {})
+    for n in ["stuck", "liar", "nocreate", "hide", "broken", "random"] { Notes.set(n, "") }
+}
+
+/// Makes one call fail, one block file odd, or every flush of the account directory fail.
+priv fn disturb(a: Account, mut r: std.rand.Rng) -> str needs { Faults, Notes } {
+    let all = listed(a)
+    match r.below(6) {
+        0 | 1 => {
+            let plan = random_plan(mut r)
+            Faults.arm(plan)
+            "arm ${plan.at} ${plan.after} ${plan.sticky} ${plan.reads}"
+        },
+        2 => {
+            Notes.set("broken", "yes")
+            "broken"
+        },
+        k => {
+            if all.is_empty() { return "-" }
+            let name = if k == 3 { "stuck" } else if k == 4 { "liar" } else { "nocreate" }
+            Notes.set(name, block_name(all[r.below(all.len())].0))
+            name
+        },
+    }
+}
+
+/// Counts: saves that worked, failed, were unconfirmed, and were lost, read-only opens, saves on a healed
+/// disk, states that nobody knows, and power losses.
+priv fn wild_session(seed: u64, mut n: Vec<u64>)
+    needs { Crypto, Draws, Faults, Notes, SecretKeyStore, std.sim.Disk, std.sys.Clock, std.sys.Fs, std.sys.Random, std.test.Asserts }
+    fails { EditError, OpenError, SaveError, Error, std.sys.IoError } {
+    quiet()
+    let _ = std.sim.Disk.run(.Reset)?
+    let id = paired_account(["A", "B", "C"])?
+    let r = std.rand.seeded(seed)
+    let stopped: Vec<Id<PairingTag>> = []
+    let working: Vec<Id<PairingTag>> = []
+    let items: Vec<Id<ItemTag>> = []
+    let before: Vec<(Id<PairingTag>, PairingState)> = []
+    let item_file = ""
+    {
+        let a = open_account(SIM_DIR, id)?
+        defer a.lock()
+        for p in listed(a) { working.push(p.0) }
+        let .Some(saved) = a.items[1].saved else { return }
+        item_file = std.enc.hex_32(saved.hash)
+    }
+    let log = "seed $seed:"
+    for _ in 0..7 {
+        // How the open goes.
+        let healthy = r.below(2) == 0
+        if !healthy {
+            match r.below(4) {
+                0 => Notes.set("broken", "yes"),
+                1 => {
+                    Notes.set("broken", "yes")
+                    Notes.set("hide", item_file)
+                },
+                2 => Notes.set("hide", item_file),
+                _ => Faults.arm(random_plan(mut r)),
+            }
+        }
+        match move (try open_account(SIM_DIR, id)) {
+            .Err(e) => { std.test.assert_msg(!healthy, "$log a healthy open failed: $e") },
+            .Ok(a) => {
+                defer a.lock()
+                quiet()
+                log.push(" | open ${a.confirmed} ro ${a.is_read_only()}")
+                if a.is_read_only() { n[4] += 1 }
+                for p in stopped { std.test.assert_msg(!signs(a, p), "$log stopped $p signs after an open") }
+                if healthy {
+                    for p in working { std.test.assert_msg(signs(a, p), "$log working $p does not sign after a healthy open") }
+                    for (p, state) in before {
+                        if state == .Saved { std.test.assert_msg(signs(a, p), "$log $p was Saved") }
+                        if state == .Removed || state == .Unsaved { std.test.assert_msg(!signs(a, p), "$log $p was $state") }
+                    }
+                }
+                let have = [i.id for i in a.items(a.vaults()[0].id)]
+                if !a.is_read_only() { for i in items { std.test.assert_msg(have.contains(i), "$log item lost") } }
+                let pending: Vec<Id<ItemTag>> = []
+                for _ in 0..(2 + r.below(9)) {
+                    match r.below(12) {
+                        0 | 1 => { if (try pair(mut a, "P")) is .Ok(_) { log.push(" add") } },
+                        2 | 3 => {
+                            let all = listed(a)
+                            if !all.is_empty() {
+                                let p = all[r.below(all.len())].0
+                                forget(mut working, p)
+                                let ok = (try a.remove_pairing(p)) is .Ok(_)
+                                log.push(" rm $ok")
+                                if ok { stopped.push(p) }
+                                std.test.assert_msg(!signs(a, p), "$log signs after remove")
+                                for q in listed(a) { if q.0 == p { std.test.assert_msg((q.4 == .Removed) == ok && (ok || q.4 == .RemovalUnconfirmed), "$log $ok ${q.4}") } }
+                            }
+                        },
+                        4 => { if (try add(mut a, a.vaults()[0].id, "I", "x")) is .Ok(i) { pending.push(i) } },
+                        5 | 6 | 7 => {
+                            let removing = [p.0 for p in listed(a) if p.4 == .Removed || p.4 == .RemovalUnconfirmed]
+                            let result = try a.save()
+                            log.push(" save ${result.is_ok()}")
+                            let waits = std.slice.any(listed(a), { p => p.4 != .Saved })
+                            match result {
+                                .Ok(_) => {
+                                    n[0] += 1
+                                    std.test.assert_msg(!waits && !a.has_unsaved_changes(), "$log Ok, but something waits")
+                                    for p in listed(a) { if !working.contains(p.0) { working.push(p.0) } }
+                                },
+                                .Err(.Failed(_)) => {
+                                    n[1] += 1
+                                    std.test.assert_msg(a.has_unsaved_changes(), "$log Failed without edits")
+                                },
+                                .Err(.Unconfirmed) => {
+                                    n[2] += 1
+                                    std.test.assert_msg(!a.has_unsaved_changes(), "$log Unconfirmed with edits")
+                                },
+                                .Err(.Lost) => n[3] += 1,
+                                .Err(.ReadOnly) => std.test.assert_msg(a.is_read_only(), "$log ro"),
+                                .Err(e) => std.test.assert_msg(false, "$log $e"),
+                            }
+                            if result is .Ok(_) { for p in removing { stopped.push(p) } }
+                            if (result is .Ok(_) || result is .Err(.Unconfirmed)) && a.confirmed { for i in pending { items.push(i) } }
+                        },
+                        8 | 9 | 10 => log.push(" ${disturb(a, mut r)}"),
+                        _ => {
+                            quiet()
+                            log.push(" heal")
+                        },
+                    }
+                    for p in listed(a) {
+                        std.test.assert_msg(signs(a, p.0) == (p.4 == .Saved), "$log sign and list disagree: ${p.4}")
+                        if p.4 == .Removed && !stopped.contains(p.0) { stopped.push(p.0) }
+                    }
+                    for p in working { std.test.assert_msg(!healthy || signs(a, p), "$log a working one stopped") }
+                }
+                if r.below(2) == 0 {
+                    quiet()
+                    log.push(" healed")
+                    if !a.is_read_only() {
+                        let result = try a.save()
+                        std.test.assert_msg(result is .Ok(_), "$log a healthy disk gives $result")
+                        n[5] += 1
+                        for p in listed(a) {
+                            std.test.assert_msg(p.4 == .Saved && signs(a, p.0), "$log ${p.4} on a healthy disk")
+                            if !working.contains(p.0) { working.push(p.0) }
+                        }
+                        std.test.assert_msg(orphans(a)?.is_empty(), "$log orphans ${orphans(a)?}")
+                    } else {
+                        // Nothing is written, but what the open found is certain now.
+                        if !a.lost { assert (try a.save()) == .Err(.ReadOnly) }
+                        for p in listed(a) { std.test.assert_msg(a.lost || p.4 != .SaveUnconfirmed, "$log ${p.4} on a healthy disk") }
+                        for p in listed(a) { if p.4 == .RemovalUnconfirmed { std.test.assert_msg((try a.remove_pairing(p.0)) is .Ok(_), "$log rm on a healthy disk") } }
+                    }
+                }
+                before = [(p.0, p.4) for p in listed(a)]
+                for p in before { if p.1 == .SaveUnconfirmed || p.1 == .RemovalUnconfirmed { n[6] += 1 } }
+                if r.below(2) == 0 {
+                    Faults.arm(Plan { at: 1, sticky: true })
+                    log.push(" kill")
+                }
+            },
+        }
+        quiet()
+        if r.below(2) == 0 {
+            let _ = std.sim.Disk.run(.CutCrash { seed: r.below(64) })?
+            n[7] += 1
+            log.push(" CUT")
+        }
+    }
+}
+
+priv fn wild(from: u64, count: u64)
+    needs { Crypto, Draws, Faults, Notes, SecretKeyStore, std.sim.Disk, std.sys.Clock, std.sys.Fs, std.sys.Random, std.test.Asserts }
+    fails { EditError, OpenError, SaveError, Error, std.sys.IoError } {
+    let n: Vec<u64> = Vec.filled(8, 0u64)
+    for seed in from..from + count { wild_session(seed, mut n)? }
+    std.test.assert_msg(std.slice.all(n[0..8], { x => x > 0 }), "$n")
+}
+
+test "every session stays right if the disk treats a block file differently, part 1" {
+    provide { PairingDisk, OddBlocks } { wild(1, 500)? }
+}
+
+test "every session stays right if the disk treats a block file differently, part 2" {
+    provide { PairingDisk, OddBlocks } { wild(100_001, 500)? }
+}
+
+test "every session stays right if the disk treats a block file differently, part 3" {
+    provide { PairingDisk, OddBlocks } { wild(200_001, 500)? }
+}
