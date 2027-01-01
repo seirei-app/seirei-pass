@@ -78,7 +78,7 @@ The client takes the token from the first of these places that is set:
 
 - There is no flag that takes the token itself, because other users can read command lines on many systems.
 - The client MUST NOT write the token to a file. A token is a plaintext secret. The only place where the client stores one is the operating system's credential store. Otherwise the person's job system keeps it and provides it for each run.
-- `seirei token save` MUST fail with `unsupported` if the system has no credential store that the client can use. It MUST NOT fall back to a file. BLOOD 0.0.29 supports only the macOS Keychain, so on Linux the person provides the token for each run in one of the first three ways.
+- `seirei token save` MUST fail with `unsupported` if the system has no credential store that the client can use. It MUST NOT fall back to a file. BLOOD 0.0.30 supports only the macOS Keychain, so on Linux the person provides the token for each run in one of the first three ways.
 - If a token file can be read by other users, the client MUST refuse it.
 - `SEIREI_TOKEN` is the weakest of the four. Every process of the same user can often read it, also in the environment of `seirei` itself while it waits for a command. A job system that can mount a secret as a file should use `SEIREI_TOKEN_FILE`.
 
@@ -208,15 +208,15 @@ An agent SHOULD stop and tell a person after 4, 5, 7, and 10. It MAY try again a
 
 ## What BLOOD provides
 
-The client is part of the product, so it is written in BLOOD like the app. We read the source at tag [`v0.0.29`](https://github.com/anomalyco/blood/tree/v0.0.29) on 2026-12-31 and ran none of it.
+The client is part of the product, so it is written in BLOOD like the app. We read the source of 0.0.29 on 2026-12-31 and ran none of it. Every file that this section links is the same at tag [`v0.0.30`](https://github.com/anomalyco/blood/tree/v0.0.30).
 
 | Need | What exists |
 | --- | --- |
-| Parse commands and flags | The [`cli`](https://github.com/anomalyco/blood/blob/v0.0.29/std/cli/lib.blood) library derives a parser from a type. |
-| Set the child's exact environment | [`std.sys.Command`](https://github.com/anomalyco/blood/blob/v0.0.29/std/sys.blood#L304) has an `env` field that replaces all of it. |
-| Replace the client with the command | [`std.sys.exec_replace`](https://github.com/anomalyco/blood/blob/v0.0.29/std/sys/process.blood#L1135). It does not search `PATH`. |
-| Tell a regular file from a pipe or a terminal | [`std.sys.Fs`](https://github.com/anomalyco/blood/blob/v0.0.29/std/sys/fs.blood#L155) returns the kind of an open file descriptor. |
-| Credential store | [`ui.desktop.CredentialHost`](https://github.com/anomalyco/blood/blob/v0.0.29/pkg/ui/desktop/cred.blood), only for the macOS Keychain. It takes up to 65,536 bytes. |
+| Parse commands and flags | The [`cli`](https://github.com/anomalyco/blood/blob/v0.0.30/std/cli/lib.blood) library derives a parser from a type. |
+| Set the child's exact environment | [`std.sys.Command`](https://github.com/anomalyco/blood/blob/v0.0.30/std/sys.blood#L304) has an `env` field that replaces all of it. |
+| Replace the client with the command | [`std.sys.exec_replace`](https://github.com/anomalyco/blood/blob/v0.0.30/std/sys/process.blood#L1135). It does not search `PATH`. |
+| Tell a regular file from a pipe or a terminal | [`std.sys.Fs`](https://github.com/anomalyco/blood/blob/v0.0.30/std/sys/fs.blood#L155) returns the kind of an open file descriptor. |
+| Credential store | [`ui.desktop.CredentialHost`](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/ui/desktop/cred.blood), only for the macOS Keychain. It takes up to 65,536 bytes. |
 | Wipe an environment before the command starts | Not found. The environment of a child is a list of `str`, which cannot be the content of a `Secret`. The client would have to wipe it with `std.text.zeroize`. |
 | Turn off core dumps, or lock memory | Not found. No code in `std` or `pkg` sets `RLIMIT_CORE` or calls `mlock`. The client would need its own binding. |
 

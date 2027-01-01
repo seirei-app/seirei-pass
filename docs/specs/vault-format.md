@@ -882,7 +882,7 @@ A device signs with pure Ed25519, over a [labelled value](#labelled-values) that
 
 ### Signature validation
 
-Every implementation MUST apply the one Ed25519 validation rule in the [sync protocol](sync-protocol.md). It MUST NOT rely on what its library accepts. The two BLOOD providers disagreed in 0.0.28, and in 0.0.29 both still accept a signature that the rule rejects.
+Every implementation MUST apply the one Ed25519 validation rule in the [sync protocol](sync-protocol.md). It MUST NOT rely on what its library accepts. The two BLOOD providers disagreed in 0.0.28. In 0.0.30, both still accept a signature that the rule rejects.
 
 We gave the same 10 signatures to `crypto.Crypto.ed25519_verify` with each provider of BLOOD 0.0.28, on 2026-12-30, on macOS arm64. In the cases marked "equation holds", the signature satisfies `[S]B = R + [k]A`, the equation without the cofactor.
 
@@ -901,11 +901,11 @@ We gave the same 10 signatures to `crypto.Crypto.ed25519_verify` with each provi
 
 Bold marks each result that differs from the required one. The source agrees with the measurements:
 
-- In both versions, `std.crypto` [decodes the key](https://github.com/anomalyco/blood/blob/v0.0.29/std/crypto/ed25519.blood#L23) only if it is in the prime-order subgroup and is not the identity. It does not test `R` for small order.
+- In every version since 0.0.28, `std.crypto` [decodes the key](https://github.com/anomalyco/blood/blob/v0.0.30/std/crypto/ed25519.blood#L23) only if it is in the prime-order subgroup and is not the identity. It does not test `R` for small order.
 - In 0.0.28, `crypto.awslc` [calls `ED25519_verify`](https://github.com/anomalyco/blood/blob/v0.0.28/pkg/crypto/awslc/crypto_shim.c) from AWS-LC directly. Its [README](https://github.com/anomalyco/blood/blob/v0.0.28/pkg/crypto/awslc/README.md#ed25519-strictness-vs-cryptounaudited) tells callers to validate the public key first.
-- In 0.0.29, `crypto.awslc` [validates the key](https://github.com/anomalyco/blood/blob/v0.0.29/pkg/crypto/awslc/README.md#ed25519-strictness-vs-cryptounaudited) with `std.crypto.ed25519_public_key_valid` before that call.
+- Since 0.0.29, `crypto.awslc` [validates the key](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/crypto/awslc/README.md#ed25519-strictness-vs-cryptounaudited) with `std.crypto.ed25519_public_key_valid` before that call.
 
-On 2026-12-31, on Linux x86_64, we also ran the vectors in [`ed25519-verify.json`](test-vectors/ed25519-verify.json) through both providers. In 0.0.29, the two agree on every case, and the only wrong result is `ed-06-1`, where `R` is the identity. [R-014](../empirical-research.md#r-014-does-blood-0029-change-what-the-vault-core-relies-on) has the numbers.
+On 2026-12-31, on Linux x86_64, we also ran the vectors in [`ed25519-verify.json`](test-vectors/ed25519-verify.json) through both providers. In 0.0.29, the two agree on every case, and the only wrong result is `ed-06-1`, where `R` is the identity. [R-014](../empirical-research.md#r-014-does-blood-0029-change-what-the-vault-core-relies-on) has the numbers. On 2027-01-01, 0.0.30 gave [the same result for every case](../empirical-research.md#r-017-does-blood-0030-change-the-cryptography-the-vault-format-or-the-wiping).
 
 With either provider, the app MUST reject `R = 01 00...00` itself. It MUST also check that the key is canonical, is in the prime-order subgroup, and is not the identity. Since 0.0.29, `std.crypto.ed25519_public_key_valid` exposes that key check alone.
 
@@ -1002,7 +1002,7 @@ These rules cover errors:
 - A failure in step 9 is harmless. The app MUST try again at the next start.
 - An app MUST NOT delete a file until the head that makes it unreachable has reached stable storage. Step 9 therefore runs only after step 7 succeeded.
 - An app MUST NOT skip a flush to be faster.
-- These guarantees need a flush for directories. BLOOD 0.0.29 has none on Windows. The app MUST NOT hold real passwords on a platform until it has an equivalent there and a test that proves it.
+- These guarantees need a flush for directories. BLOOD 0.0.30 has none on Windows. The app MUST NOT hold real passwords on a platform until it has an equivalent there and a test that proves it.
 
 Step 9 deletes old keysets, but a drive or a backup may still hold them. An app MUST NOT claim that a key change erased the old data.
 
@@ -1054,14 +1054,14 @@ An app can shorten the time that a secret stays in memory. It cannot prove that 
 
 An app MUST follow these rules:
 
-- Hold the password, the Secret Key, and every private or symmetric key in the table under [Key hierarchy](#key-hierarchy) in a type that must be wiped and that does not print its content. In BLOOD 0.0.29 that type is `std.crypto.Secret`.
+- Hold the password, the Secret Key, and every private or symmetric key in the table under [Key hierarchy](#key-hierarchy) in a type that must be wiped and that does not print its content. In BLOOD 0.0.30 that type is `std.crypto.Secret`.
 - Wipe `stretched`, `prk`, `okm`, and the unlock key as soon as the next step has used them.
 - Hold the titles and the websites of the [index](browser-extension.md#index-of-websites) in such a type too, with every changed copy that a search needs, and every result that holds one. They are not keys, but they show where a person has an account. Wipe an entry when an edit replaces or removes it, and never write the index to the disk, a log, or an error.
 - On lock, wipe every key, every decrypted item, and the index, also if it is not complete, and drop the objects that held them.
 - Keep the item keys and decrypted secret fields only while the app needs them.
 - Never use a real secret in a `--dev` build.
 
-BLOOD 0.0.29 sets these limits. [Appendix A](#appendix-a-what-blood-provides) links the evidence.
+BLOOD 0.0.30 sets these limits. [Appendix A](#appendix-a-what-blood-provides) links the evidence.
 
 | Limit | Consequence |
 | --- | --- |
@@ -1073,7 +1073,7 @@ BLOOD 0.0.29 sets these limits. [Appendix A](#appendix-a-what-blood-provides) li
 
 ## Rationale
 
-**AES-256-GCM instead of XChaCha20-Poly1305.** XChaCha20-Poly1305 was the preferred choice because random 192-bit nonces are safe. No BLOOD 0.0.29 package offers it to an app, although the AWS-LC archive behind `crypto.awslc` contains it. The app would need its own HChaCha20 or its own C binding. AES-256-GCM is the only authenticated cipher that both `std.crypto` and `crypto.awslc` offer, and WebCrypto offers it too. Plain AES-GCM has a short nonce, and the sealed box removes that risk with a new key for every encryption. XChaCha20-Poly1305 would still need the key commitment, so it would not make the sealed box simpler. [XAES-256-GCM](https://c2sp.org/XAES-256-GCM) also derives a key per message to extend the nonce.
+**AES-256-GCM instead of XChaCha20-Poly1305.** XChaCha20-Poly1305 was the preferred choice because random 192-bit nonces are safe. No BLOOD 0.0.30 package offers it to an app, although the AWS-LC archive behind `crypto.awslc` contains it. The app would need its own HChaCha20 or its own C binding. AES-256-GCM is the only authenticated cipher that both `std.crypto` and `crypto.awslc` offer, and WebCrypto offers it too. Plain AES-GCM has a short nonce, and the sealed box removes that risk with a new key for every encryption. XChaCha20-Poly1305 would still need the key commitment, so it would not make the sealed box simpler. [XAES-256-GCM](https://c2sp.org/XAES-256-GCM) also derives a key per message to extend the nonce.
 
 **Key commitment.** AES-GCM and XChaCha20-Poly1305 both allow one ciphertext to decrypt under two keys. An attacker who can submit ciphertexts can use that property to test many password guesses at once ([partitioning oracle attacks](https://eprint.iacr.org/2020/1491)). The commitment prevents it. The [AWS Encryption SDK](https://docs.aws.amazon.com/encryption-sdk/latest/developer-guide/algorithms-reference.html) also combines HKDF, AES-GCM, and a key commitment. The exact construction here is ours, so the review in question S4 must cover it.
 
@@ -1091,29 +1091,29 @@ BLOOD 0.0.29 sets these limits. [Appendix A](#appendix-a-what-blood-provides) li
 
 ## Appendix A: What BLOOD provides
 
-This appendix is informative. It describes the source at tag [`v0.0.29`](https://github.com/anomalyco/blood/tree/v0.0.29), commit `e81cbcb1b714fe58b5f7105029795fb684385674`. The installed compiler reports `blood 0.0.29`. `crypto.awslc` is the package in `pkg/crypto/awslc`. It implements the `crypto.Crypto` service from `pkg/crypto`.
+This appendix is informative. It describes the source at tag [`v0.0.30`](https://github.com/anomalyco/blood/tree/v0.0.30), commit `c28f09053cb2fdabfd3bd6ee6aa8222ad3614309`. The installed compiler reports `blood 0.0.30`. `crypto.awslc` is the package in `pkg/crypto/awslc`. It implements the `crypto.Crypto` service from `pkg/crypto`.
 
 | Algorithm | `std.crypto` | `crypto.awslc` |
 | --- | --- | --- |
-| Argon2id | Yes, [`argon2.blood`](https://github.com/anomalyco/blood/blob/v0.0.29/std/crypto/argon2.blood#L744) | Yes, [`argon2_hash_into`](https://github.com/anomalyco/blood/blob/v0.0.29/pkg/crypto/awslc/README.md), without a secret input |
-| HMAC-SHA-256 | Yes, [`hmac.blood`](https://github.com/anomalyco/blood/blob/v0.0.29/std/crypto/hmac.blood#L706) | Yes, `hmac_sha256` |
-| HKDF-SHA-256 | Yes, [`hkdf.blood`](https://github.com/anomalyco/blood/blob/v0.0.29/std/crypto/hkdf.blood#L258) | Not in the binding. The app would build it from `hmac_sha256`. |
-| SHA-256 | Yes, [`sha256.blood`](https://github.com/anomalyco/blood/blob/v0.0.29/std/crypto/sha256.blood#L195) | Not in the binding |
-| AES-256-GCM | Yes, [`aes_gcm.blood`](https://github.com/anomalyco/blood/blob/v0.0.29/std/crypto/aes_gcm.blood#L1615) | Yes, `aes_gcm_seal_into` and `aes_gcm_open_into` |
+| Argon2id | Yes, [`argon2.blood`](https://github.com/anomalyco/blood/blob/v0.0.30/std/crypto/argon2.blood#L744) | Yes, [`argon2_hash_into`](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/crypto/awslc/README.md), without a secret input |
+| HMAC-SHA-256 | Yes, [`hmac.blood`](https://github.com/anomalyco/blood/blob/v0.0.30/std/crypto/hmac.blood#L706) | Yes, `hmac_sha256` |
+| HKDF-SHA-256 | Yes, [`hkdf.blood`](https://github.com/anomalyco/blood/blob/v0.0.30/std/crypto/hkdf.blood#L258) | Not in the binding. The app would build it from `hmac_sha256`. |
+| SHA-256 | Yes, [`sha256.blood`](https://github.com/anomalyco/blood/blob/v0.0.30/std/crypto/sha256.blood#L195) | Not in the binding |
+| AES-256-GCM | Yes, [`aes_gcm.blood`](https://github.com/anomalyco/blood/blob/v0.0.30/std/crypto/aes_gcm.blood#L1615) | Yes, `aes_gcm_seal_into` and `aes_gcm_open_into` |
 | XChaCha20-Poly1305 | No | No. The archive has it, but the binding does not. |
-| ChaCha20-Poly1305, 96-bit nonce | Yes, [`chacha20_poly1305.blood`](https://github.com/anomalyco/blood/blob/v0.0.29/std/crypto/chacha20_poly1305.blood#L1622) | No |
-| Ed25519 | Yes, [`ed25519.blood`](https://github.com/anomalyco/blood/blob/v0.0.29/std/crypto/ed25519.blood#L23) | Yes, `ed25519_public_key`, `ed25519_sign`, and `ed25519_verify` |
+| ChaCha20-Poly1305, 96-bit nonce | Yes, [`chacha20_poly1305.blood`](https://github.com/anomalyco/blood/blob/v0.0.30/std/crypto/chacha20_poly1305.blood#L1622) | No |
+| Ed25519 | Yes, [`ed25519.blood`](https://github.com/anomalyco/blood/blob/v0.0.30/std/crypto/ed25519.blood#L23) | Yes, `ed25519_public_key`, `ed25519_sign`, and `ed25519_verify` |
 | HPKE | No. The app would build it from X25519, HKDF, and AES-GCM. | Not in the binding |
-| X25519 | Yes, [`x25519.blood`](https://github.com/anomalyco/blood/blob/v0.0.29/std/crypto/x25519.blood#L174) | Not in the binding |
-| Constant-time comparison | Yes, [`ct.blood`](https://github.com/anomalyco/blood/blob/v0.0.29/std/crypto/ct.blood#L24) | Not in the binding |
-| Wiped secret type | Yes, [`secret.blood`](https://github.com/anomalyco/blood/blob/v0.0.29/std/crypto/secret.blood#L51) | No, but it clears its own temporary buffers |
-| Random bytes | [`std.sys.Random`](https://github.com/anomalyco/blood/blob/v0.0.29/std/rand.blood#L170), outside `std.crypto` | No |
+| X25519 | Yes, [`x25519.blood`](https://github.com/anomalyco/blood/blob/v0.0.30/std/crypto/x25519.blood#L174) | Not in the binding |
+| Constant-time comparison | Yes, [`ct.blood`](https://github.com/anomalyco/blood/blob/v0.0.30/std/crypto/ct.blood#L24) | Not in the binding |
+| Wiped secret type | Yes, [`secret.blood`](https://github.com/anomalyco/blood/blob/v0.0.30/std/crypto/secret.blood#L51) | No, but it clears its own temporary buffers |
+| Random bytes | [`std.sys.Random`](https://github.com/anomalyco/blood/blob/v0.0.30/std/rand.blood#L170), outside `std.crypto` | No |
 
-The full list of `crypto.awslc` operations is in [`service.blood`](https://github.com/anomalyco/blood/blob/v0.0.29/pkg/crypto/service.blood). [Signature validation](#signature-validation) compares the two Ed25519 implementations.
+The full list of `crypto.awslc` operations is in [`service.blood`](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/crypto/service.blood). [Signature validation](#signature-validation) compares the two Ed25519 implementations.
 
 #### What the `crypto.awslc` binding leaves out
 
-The binding is small. [`crypto_shim.c`](https://github.com/anomalyco/blood/blob/v0.0.29/pkg/crypto/awslc/crypto_shim.c#L75) exports 8 C functions, for HMAC, PBKDF2, Argon2, Ed25519, and AES-GCM. [`crypto_asym_shim.c`](https://github.com/anomalyco/blood/blob/v0.0.29/pkg/crypto/awslc/crypto_asym_shim.c) exports 6 more, for RSA and ECDSA, which this format does not use. [`package.blood`](https://github.com/anomalyco/blood/blob/v0.0.29/pkg/crypto/awslc/package.blood) allows only those 14.
+The binding is small. [`crypto_shim.c`](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/crypto/awslc/crypto_shim.c#L75) exports 8 C functions, for HMAC, PBKDF2, Argon2, Ed25519, and AES-GCM. [`crypto_asym_shim.c`](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/crypto/awslc/crypto_asym_shim.c) exports 6 more, for RSA and ECDSA, which this format does not use. [`package.blood`](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/crypto/awslc/package.blood) allows only those 14.
 
 The package declares the `.Random` capability since 0.0.29, because AWS-LC draws random bytes for RSA and ECDSA. A package that depends on it must grant that capability.
 
@@ -1121,24 +1121,24 @@ The native archive that the package pins contains more. We listed the symbols of
 
 #### Where Argon2id comes from
 
-AWS-LC does not provide the Argon2id that `crypto.awslc` uses. It comes from the reference implementation, `phc-winner-argon2` `20190702`, in a second library of the same archive, `lib/libanomaly_argon2.a`. The function [`blood_crypto_argon2`](https://github.com/anomalyco/blood/blob/v0.0.29/pkg/crypto/awslc/crypto_shim.c#L132) calls `argon2_ctx` with one thread. In `std.crypto`, Argon2id is BLOOD code. In 0.0.28, both gave the same output for the default parameters and for the lower bounds.
+AWS-LC does not provide the Argon2id that `crypto.awslc` uses. It comes from the reference implementation, `phc-winner-argon2` `20190702`, in a second library of the same archive, `lib/libanomaly_argon2.a`. The function [`blood_crypto_argon2`](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/crypto/awslc/crypto_shim.c#L132) calls `argon2_ctx` with one thread. In `std.crypto`, Argon2id is BLOOD code. In 0.0.28, both gave the same output for the default parameters and for the lower bounds.
 
 BLOOD documents this audit status:
 
-- **`std.crypto`** is ["early pre-alpha and unaudited"](https://github.com/anomalyco/blood/blob/v0.0.29/std/crypto/README.md). The BLOOD project runs constant-time checks and [Wycheproof vectors](https://github.com/anomalyco/blood/blob/v0.0.29/tools/wycheproof/README.md) on parts of it. Argon2 is in none of those checks.
-- **`crypto.awslc`** links AWS-LC 5.19.0 and the reference Argon2 `20190702` as prebuilt archives with pinned SHA-256 hashes. Its [README](https://github.com/anomalyco/blood/blob/v0.0.29/pkg/crypto/awslc/README.md) says that the bindings and the C shims are unaudited, and it makes no FIPS claim. It runs native C code in the app's process. BLOOD's Wycheproof run covers `std.crypto` and `pkg/tls`, not `crypto.awslc`.
+- **`std.crypto`** is ["early pre-alpha and unaudited"](https://github.com/anomalyco/blood/blob/v0.0.30/std/crypto/README.md). The BLOOD project runs constant-time checks and [Wycheproof vectors](https://github.com/anomalyco/blood/blob/v0.0.30/tools/wycheproof/README.md) on parts of it. Argon2 is in none of those checks.
+- **`crypto.awslc`** links AWS-LC 5.19.0 and the reference Argon2 `20190702` as prebuilt archives with pinned SHA-256 hashes. Its [README](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/crypto/awslc/README.md) says that the bindings and the C shims are unaudited, and it makes no FIPS claim. It runs native C code in the app's process. BLOOD's Wycheproof run covers `std.crypto` and `pkg/tls`, not `crypto.awslc`.
 
 Other parts of BLOOD that this format depends on:
 
 | Need | What exists |
 | --- | --- |
-| NFC | [`std/text/norm.blood`](https://github.com/anomalyco/blood/blob/v0.0.29/std/text/norm.blood) has the steps for single characters, with Unicode 18.0.0 data. The app would write the loop over a string. |
-| `Cn`, `Cc`, and `Zs` in Unicode 16.0.0 | [`pkg/regex/ucd/ucd.blood`](https://github.com/anomalyco/blood/blob/v0.0.29/pkg/regex/ucd/ucd.blood#L335) |
-| Durable atomic replacement | [`std.sys.Fs.write`](https://github.com/anomalyco/blood/blob/v0.0.29/std/sys/fs.blood#L133) flushes the file, renames it, and flushes the directory. It creates files with mode `0600`. `write_durable` uses `0644` less the umask. |
-| Directory flush on Windows | [A no-op](https://github.com/anomalyco/blood/blob/v0.0.29/std/sys/pal/win/fs/io.blood#L1025). The [commit protocol](#commit-protocol) needs one. |
-| Simulated power loss | [`std.sim.SimFs`](https://github.com/anomalyco/blood/blob/v0.0.29/std/sim/fs.blood) |
-| Operating system credential store | [`ui.desktop.CredentialHost`](https://github.com/anomalyco/blood/blob/v0.0.29/pkg/ui/desktop/cred.blood) in `pkg/ui/desktop`. It uses the [macOS Keychain](https://github.com/anomalyco/blood/blob/v0.0.29/pkg/ui/desktop/cred_darwin.blood) and fails with `Unsupported` on other systems. |
-| Emergency Kit PDF | [`pkg/pdf`](https://github.com/anomalyco/blood/blob/v0.0.29/pkg/pdf/README.md) parses, splits, and merges pages. We found no function that creates a new page. |
+| NFC | [`std/text/norm.blood`](https://github.com/anomalyco/blood/blob/v0.0.30/std/text/norm.blood) has the steps for single characters, with Unicode 18.0.0 data. The app would write the loop over a string. |
+| `Cn`, `Cc`, and `Zs` in Unicode 16.0.0 | [`pkg/regex/ucd/ucd.blood`](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/regex/ucd/ucd.blood#L335) |
+| Durable atomic replacement | [`std.sys.Fs.write`](https://github.com/anomalyco/blood/blob/v0.0.30/std/sys/fs.blood#L133) flushes the file, renames it, and flushes the directory. It creates files with mode `0600`. `write_durable` uses `0644` less the umask. |
+| Directory flush on Windows | [A no-op](https://github.com/anomalyco/blood/blob/v0.0.30/std/sys/pal/win/fs/io.blood#L1025). The [commit protocol](#commit-protocol) needs one. |
+| Simulated power loss | [`std.sim.SimFs`](https://github.com/anomalyco/blood/blob/v0.0.30/std/sim/fs.blood) |
+| Operating system credential store | [`ui.desktop.CredentialHost`](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/ui/desktop/cred.blood) in `pkg/ui/desktop`. It uses the [macOS Keychain](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/ui/desktop/cred_darwin.blood) and fails with `Unsupported` on other systems. |
+| Emergency Kit PDF | [`pkg/pdf`](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/pdf/README.md) parses, splits, and merges pages. We found no function that creates a new page. |
 | QR code | No encoder or decoder found in `std` or `pkg` |
 
 ## Open questions for Guilherme
@@ -1147,6 +1147,6 @@ Other parts of BLOOD that this format depends on:
 - **F2. Is one account key per device the right answer to TM1?** This document proposes it, and it meets VF-4 of the sync protocol. It adds X25519. The other choice is one shared account key. Every revocation would then replace the account key, the Secret Key, and the Emergency Kit on every device.
 - **F3. Is a separate master password on each device acceptable?** It follows from F2. A change on one device does not reach the others, so the person can end up with different passwords.
 - **F4. Are 256 MiB and 3 passes the right cost for Argon2id?** This is part of TM10. Guilherme approved the values [for now](#decisions). They still need a measurement on the slowest computer that the app will support, with an entry in the [research log](../empirical-research.md), before the first release.
-- **F5. Should the app keep the Secret Key in the operating system's credential store?** This is part of TM4. BLOOD 0.0.29 can use the macOS Keychain, but no store on Windows or Linux. With the file, any process that runs as the same user can read the Secret Key.
+- **F5. Should the app keep the Secret Key in the operating system's credential store?** This is part of TM4. BLOOD 0.0.30 can use the macOS Keychain, but no store on Windows or Linux. With the file, any process that runs as the same user can read the Secret Key.
 - **F6. Which backup defaults does the app use?** This is part of V5 and SY-11. The proposal is a backup within 24 hours of a change, 10 files kept, and a warning after 7 days. Each device writes its own backups. The app asks for a folder during setup, but it does not require one.
 - **F7.** Answered. X25519, HKDF, SHA-256, and constant-time comparison come from [`crypto/`](../../crypto/README.md), our own binding to the AWS-LC archive that `crypto.awslc` pins. [Issue #16](https://github.com/seirei-app/seirei-pass/issues/16) records the decision. The answer does not change any byte of this format.

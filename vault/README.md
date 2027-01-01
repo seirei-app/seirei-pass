@@ -82,7 +82,7 @@ F6 is about backups, which do not exist here.
 - `open` does not check or repair the modes of existing files and directories.
 - `std` replaces `F_FULLFSYNC` with `fsync` on a filesystem that lacks it, and does not report this.
 - The checks for symbolic links look at each directory before its use. They do not stop a process of the same user that swaps a directory at the right moment. The [threat model](../docs/threat-model.md#malware-with-the-users-privileges) excludes such a process.
-- The tests have passed on macOS arm64 with BLOOD 0.0.28, and on Linux x86_64 with BLOOD 0.0.28 and 0.0.29. They have not run on Linux arm64.
+- The tests have passed on macOS arm64 with BLOOD 0.0.28, and on Linux x86_64 with BLOOD 0.0.28, 0.0.29, and 0.0.30. They have not run on Linux arm64.
 
 ## Tests
 

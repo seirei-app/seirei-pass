@@ -191,8 +191,8 @@ With a prime-order `A`, S6 forces `R` into the prime-order subgroup. The only sm
 | Deno, WebCrypto | Accepts small-order `A` and `R = O`. Accepts mixed-order `A`. | K4, S5 |
 | Cloudflare Workers without `webcrypto_ed25519_spec_verify` | Same as Bun. Throws on a wrong signature length. | K2, K3, K4, S2, S5 |
 | Cloudflare Workers with `webcrypto_ed25519_spec_verify` | Same as Node | K4 |
-| BLOOD 0.0.29, `std.crypto.ed25519_verify` | Enforces K1 to K4 on every call. Accepts `R = O`. | S5 |
-| BLOOD 0.0.29, `crypto.awslc` | Enforces K1 to K4 on every call. Accepts `R = O`. | S5 |
+| BLOOD 0.0.30, `std.crypto.ed25519_verify` | Enforces K1 to K4 on every call. Accepts `R = O`. | S5 |
+| BLOOD 0.0.30, `crypto.awslc` | Enforces K1 to K4 on every call. Accepts `R = O`. | S5 |
 
 [Evidence](#evidence) says how these results were measured.
 
@@ -1281,5 +1281,5 @@ The facts below support the [Ed25519 rule](#ed25519-verification-rule), the D1 w
 - **Measured: a review broke the first draft, and the corrected rules resist the same attacks.** A second model covers missing parents, parent cycles, logs of several pages, late replies, a fork hidden behind newer statements, and the repair of a restored server. All scenarios pass. Five variants, each with one rule removed, fail. Enrollment, revocation races, and bad key packages were corrected in the text but not modeled again.
 - **Measured: the approval and notice rules hold in a small search.** A script visited every state with two correct devices, one stolen member, up to three signed operations, and up to two approvals. It included crashes, lost replies, and a server that shows each device any valid branch. INV-15 and INV-16 held in all 287,871 states. A device that missed a revocation and then accepted an operation from the revoked device was reachable, as HS-19 describes. Three variants failed: no approval, an approval that covers any change, and a notice in a later write. The script did not cover restores, several vaults, a cancelled change, a stolen signing key, `epoch_change` without a revocation, or the enrollment messages.
 - **Sourced: `webcrypto_ed25519_spec_verify`.** The name, date, and effect come from the [Cloudflare documentation](https://developers.cloudflare.com/workers/configuration/compatibility-flags/#ed25519-cryptosubtleverify-returns-false-for-small-order-points-and-wrong-length-signatures) and the [`workerd` source](https://github.com/cloudflare/workerd/blob/main/src/workerd/io/compatibility-date.capnp).
-- **Measured on 2026-12-31: `crypto.awslc` in BLOOD 0.0.29 checks the key.** [R-014](../empirical-research.md#r-014-does-blood-0029-change-what-the-vault-core-relies-on) compares both BLOOD providers in 0.0.28 and 0.0.29 on Linux x86_64.
+- **Measured on 2026-12-31: `crypto.awslc` in BLOOD 0.0.29 checks the key.** [R-014](../empirical-research.md#r-014-does-blood-0029-change-what-the-vault-core-relies-on) compares both BLOOD providers in 0.0.28 and 0.0.29 on Linux x86_64. In 0.0.30, every result is [the same](../empirical-research.md#r-017-does-blood-0030-change-the-cryptography-the-vault-format-or-the-wiping).
 - **Not tested.** Deployed Cloudflare Workers, deployed Vercel Functions, and real D1.

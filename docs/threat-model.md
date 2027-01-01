@@ -329,19 +329,19 @@ These answers accept more risk than the specification had recommended: filling o
 | T26 | An attacker publishes a fake or altered release. | Signed releases. How to sign and distribute them is open as O3. | Until O3 is answered, a person cannot verify a download. |
 | T34 | A change is merged although its checks failed or never ran. | The checks run through the repository's local check command before a merge, and the pull request notes the results. | GitHub does not enforce this. The note can be wrong, and a compromised computer can report a false result. |
 
-BLOOD's own [security policy](https://github.com/anomalyco/blood/blob/v0.0.29/.github/SECURITY.md) says that a package allowed to run native code has all of the program's privileges, and that its ownership checker still accepts some unsafe programs.
+BLOOD's own [security policy](https://github.com/anomalyco/blood/blob/v0.0.30/.github/SECURITY.md) says that a package allowed to run native code has all of the program's privileges, and that its ownership checker still accepts some unsafe programs.
 
 ### Cryptographic implementation risk
 
 A correct design fails if the code under it is wrong. This is the largest known risk in the project today.
 
-These facts come from the BLOOD v0.0.29 sources, read on 2026-12-31:
+These facts come from the BLOOD v0.0.29 sources, read on 2026-12-31. The v0.0.30 sources have the same `std` and `crypto` packages, compared on 2027-01-01:
 
-- `std.crypto` is ["early pre-alpha and unaudited. Do not use it in production."](https://github.com/anomalyco/blood/blob/v0.0.29/std/crypto/README.md) Its Argon2 code is outside the project's constant-time and Wycheproof checks.
-- [`crypto.awslc`](https://github.com/anomalyco/blood/blob/v0.0.29/pkg/crypto/awslc/README.md) binds AWS-LC and the reference Argon2 code. The bindings are also unaudited.
+- `std.crypto` is ["early pre-alpha and unaudited. Do not use it in production."](https://github.com/anomalyco/blood/blob/v0.0.30/std/crypto/README.md) Its Argon2 code is outside the project's constant-time and Wycheproof checks.
+- [`crypto.awslc`](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/crypto/awslc/README.md) binds AWS-LC and the reference Argon2 code. The bindings are also unaudited.
 - Neither offers XChaCha20-Poly1305, the proposed AEAD. `std.crypto` has ChaCha20-Poly1305 with a 96-bit nonce, and `crypto.awslc` has AES-GCM.
 - Both check that an Ed25519 public key has prime order, and both accept a signature whose `R` is the identity, which the [sync protocol](specs/sync-protocol.md#ed25519-verification-rule) rejects. In 0.0.28, `crypto.awslc` did not check the key.
-- [`Secret<T>`](https://github.com/anomalyco/blood/blob/v0.0.29/std/crypto/secret.blood) erases its contents and refuses to print them. It does not lock memory pages, a runtime trap skips the cleanup, and copies can remain in registers or on the stack.
+- [`Secret<T>`](https://github.com/anomalyco/blood/blob/v0.0.30/std/crypto/secret.blood) erases its contents and refuses to print them. It does not lock memory pages, a runtime trap skips the cleanup, and copies can remain in registers or on the stack.
 
 | ID | Threat | Mitigation | Residual risk |
 | --- | --- | --- | --- |
@@ -403,7 +403,7 @@ Only Guilherme can close these questions, except where an entry says that a reco
 - **TM3.** What does the QR code contain, which device shows it, and does the person compare a short code on both screens? The code must be useless to someone who photographs it.
 - **TM4.** Where does a device keep the Secret Key and its device key? Operating system key storage could strengthen T13, but it depends on B4 and P3.
 - **TM5.** How does a device log in to the server? OPAQUE was proposed. A signature from the device key might be enough. Recovery does not use the server, so a person with no enrolled device does not need to log in.
-- **TM6.** Which AEAD does the project use, given that BLOOD v0.0.29 has no XChaCha20-Poly1305? Does any use need key commitment? This depends on S2.
+- **TM6.** Which AEAD does the project use, given that BLOOD v0.0.30 has no XChaCha20-Poly1305? Does any use need key commitment? This depends on S2.
 - **TM7.** Decided on 2026-12-31: the strict [Ed25519 verification rule](specs/sync-protocol.md#ed25519-verification-rule) of the sync protocol, with the key check K1 to K4 and the signature check S1 to S6. The server and the vault core already implement it. This is a recommended default. It was taken under Guilherme's rule of that date, which settles small details of a specification with the recommended default. Guilherme did not answer this question separately.
 - **TM8.** How do devices compare log heads without trusting the server, and what does the app do after it detects a fork? The sync protocol proposes answers. Guilherme decided in [issue #25](https://github.com/seirei-app/seirei-pass/issues/25) that a [new log](specs/sync-protocol.md#starting-a-new-log) ends the frozen state. How does the app treat an honest device whose own files came from an old copy, which can look like a fork? A device restored from a backup file starts a new log and does not have this problem.
 - **TM9.** Which metadata may the server see, and should the app pad sizes?
