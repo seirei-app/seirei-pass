@@ -1,0 +1,68 @@
+/// BX-01: origins and matches against a second implementation, `scripts/website-match-cases`. It
+/// shares no code with this package. The file comes from `SEIREI_MATCH_CASES`.
+namespace seirei.vault
+
+priv fn match_cases() -> Vec<str>
+    needs { std.sys.Env, std.sys.Fs, std.test.Asserts } fails { std.sys.IoError, std.Malformed } {
+    let path = std.sys.Env.var("SEIREI_MATCH_CASES") ?? ""
+    std.test.assert_msg(path != "", "SEIREI_MATCH_CASES is not set. Run scripts/checks/vault.")
+    std.sys.Fs.read_text(path)?.lines()
+}
+
+priv fn site_text(o: Origin) -> str {
+    let .Some(start) = o.site_start else { return "exact" }
+    std.bytes.to_str(o.text[start..o.host_end]) ?? "?"
+}
+
+priv fn from_hex(text: str) -> Vec<u8> fails { std.Malformed } { std.enc.hex_decode_vec(text)? }
+
+test "origins and sites agree with the second implementation" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        // How many cases are invalid, exact, and in a site.
+        let counts: [u64; 3] = [0u64; 3]
+        for line in match_cases()? {
+            let fields = line.split("\t")
+            if fields[0] != "origin" { continue }
+            let text = from_hex(fields[1])?
+            let found = match Origin.parse(text) { .Some(o) => site_text(o), .None => "invalid" }
+            std.test.assert_eq("the site of ${fields[1]}", found, fields[2])
+            counts[match fields[2] { "invalid" => 0, "exact" => 1, _ => 2 }] += 1
+        }
+        std.test.assert_msg(counts[0] > 1_000 && counts[1] > 1_000 && counts[2] > 1_000, "too few cases of a kind")
+    }
+}
+
+priv fn mode_named(name: str) -> Option<WebsiteMode> {
+    match name { "SameSite" => .Some(.SameSite), "ExactHost" => .Some(.ExactHost), "Never" => .Some(.Never), _ => .None }
+}
+
+priv fn kind_name(kind: Option<MatchKind>) -> str {
+    match kind {
+        .Some(.SameHost) => "SameHost",
+        .Some(.OtherHost) => "OtherHost",
+        .Some(.ShortcutOnly) => "ShortcutOnly",
+        .None => "none",
+    }
+}
+
+test "matches agree with the second implementation" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs } {
+        let counts: Map<str, u64> = Map.new()
+        for line in match_cases()? {
+            let fields = line.split("\t")
+            if fields[0] != "match" { continue }
+            let .Some(saved) = Origin.parse(from_hex(fields[1])?) else { fail std.Malformed { at: 1 } }
+            let .Some(mode) = mode_named(fields[2]) else { fail std.Malformed { at: 2 } }
+            let .Some(page) = Origin.parse(from_hex(fields[3])?) else { fail std.Malformed { at: 3 } }
+            let found = kind_name(match_website(saved, mode, page))
+            std.test.assert_eq("${fields[2]} ${fields[1]} on ${fields[3]}", found, fields[4])
+            let key = "${fields[2]} ${fields[4]}"
+            counts.insert(key.clone(), (counts.lookup(key) ?? 0) + 1)
+        }
+        for key in ["SameSite SameHost", "SameSite OtherHost", "SameSite none", "ExactHost SameHost", "ExactHost ShortcutOnly",
+            "ExactHost none", "Never none"] {
+            std.test.assert_msg((counts.lookup(key) ?? 0) > 1_000, "too few cases of: $key")
+        }
+        std.test.assert_msg(counts.len() == 7, "an unexpected kind of case")
+    }
+}
