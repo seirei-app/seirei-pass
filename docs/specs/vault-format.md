@@ -197,6 +197,7 @@ A decoder MUST NOT return part of an object. It MUST NOT return plaintext before
 | Fields per item | 0 | 1,024 |
 | Field label | 0 bytes | 1,024 bytes |
 | Field value | 0 bytes | 131,072 bytes |
+| Origin of a website | 1 byte | 300 bytes |
 | Parents of an item version | 0 | 256 |
 | Encoded item version | | 261,120 bytes |
 | Item versions in a change set | 1 | 1,024 |
@@ -460,10 +461,43 @@ An `item_id` belongs to one vault. To move an item, the app creates a new item i
 | `item_type` | 3 | Device name. `item_id` MUST equal the first 16 bytes of the `device_id`, and `title` is the name. |
 | Field `kind` | 1 | Text that the app may show. `value` MUST be well-formed UTF-8. |
 | Field `kind` | 2 | Text that the app hides by default. `value` MUST be well-formed UTF-8. |
+| Field `kind` | 3 | Website of a login. `value` MUST be exactly one encoded [`Website`](#website). |
 
 An item version does not hold its `vault_id`, so its decoder cannot check types 2 and 3. The caller MUST check the `item_id` of type 2, and a mismatch is `E_CONTEXT`. The app MUST ignore a version of type 3 that matches no device that it knows.
 
 More numbers depend on question P5 of the [project goals](../project-goals.md#product). A new number does not need a new format version. A decoder MUST accept an `item_type` or a `kind` that it does not know, and it MUST keep the bytes. An app MUST treat such an item as read-only, except that it may delete the item.
+
+### Website
+
+The `value` of a field of kind 3 holds these fields, and nothing else:
+
+| Field | Type | Rule |
+| --- | --- | --- |
+| `origin` | `str` | A canonical origin, 1 to 300 bytes |
+| `mode` | `u8` | 1 is exact host, 2 is same site, 3 is never |
+
+The [browser extension](browser-extension.md#websites) says which pages each mode matches. A new website has the mode 2, unless the person chooses another one.
+
+An origin is canonical if its scheme is `https` or `http` and it is byte for byte the serialized origin that the [URL standard](https://url.spec.whatwg.org/#concept-url-origin) gives for that text. It therefore has no path, not even a `/` at the end, no username, no uppercase letter, and no port that is the default of its scheme. An international name is in its `xn--` form. A decoder does not check that an `xn--` label decodes.
+
+A decoder checks the `value` when it reads it, like the UTF-8 of kinds 1 and 2. It follows the [decoder rules](#decoder-rules) and treats the `value` as the whole input:
+
+| Defect | Error |
+| --- | --- |
+| The length of `origin` is 0 or above 300 | `E_LIMIT` |
+| `value` ends before a field does, also if it is empty | `E_TRUNCATED` |
+| `origin` is not well-formed UTF-8 | `E_UTF8` |
+| `origin` is not canonical, or has another scheme | `E_VALUE` |
+| `mode` is not 1, 2, or 3 | `E_VALUE` |
+| Bytes remain after `mode` | `E_TRAILING` |
+
+The checks of `origin` come before the check of `mode`. An encoder MUST refuse the same values with the same errors.
+
+These rules apply to the field as a whole:
+
+- The `label` is text for the person. An app MUST NOT read a website from a label, a title, or a field of kind 1 or 2.
+- An item can have several websites, in display order. Two of them can have the same origin. Each one counts on its own.
+- Whether an origin is canonical MUST NOT depend on the Public Suffix List. A new list would otherwise make a saved item unreadable.
 
 ## Values for sync
 
