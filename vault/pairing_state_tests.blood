@@ -317,6 +317,82 @@ test "a pairing that an open cannot read can be removed for good" {
     }
 }
 
+test "a lock records the removal of a pairing that the open could not read" {
+    provide { PairingDisk, OddBlocks } {
+        let id = paired_account(["Chrome", "Brave"])?
+        let chrome: Id<PairingTag> = Id { raw: [0u8; 16] }
+        let file = ""
+        {
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            chrome = pairing_named(a, "Chrome")?
+            file = pairing_file(a, chrome)?
+        }
+        let bytes = std.sys.Fs.read(file)?
+        std.sys.Fs.remove(file)?
+        {
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            Notes.set("nocreate", block_name(chrome))
+            assert (try a.remove_pairing(chrome)) == .Err(.NotRecorded)
+            Notes.set("nocreate", "")
+        }
+        std.sys.Fs.write(file, bytes)?
+        let a = open_account(SIM_DIR, id)?
+        defer a.lock()
+        std.test.assert_msg(!signs(a, chrome), "the pairing signs again")
+    }
+}
+
+test "a flush that works later settles a block file of any kind" {
+    provide { PairingDisk } {
+        for missing in [false, true] {
+            let _ = std.sim.Disk.run(.Reset)?
+            Notes.set("broken", "")
+            let id = paired_account(["Chrome", "Brave"])?
+            let chrome: Id<PairingTag> = Id { raw: [0u8; 16] }
+            {
+                let a = open_account(SIM_DIR, id)?
+                defer a.lock()
+                chrome = pairing_named(a, "Chrome")?
+                let .Some(saved) = a.items[1].saved else { return std.test.fail_msg("the item is not saved") }
+                if missing { std.sys.Fs.remove(std.path.join(objects_dir(id), std.enc.hex_32(saved.hash)))? }
+            }
+            std.sys.Fs.create_dir_mode(std.path.join(objects_dir(id), block_name(chrome)), DIR_MODE)?
+            Notes.set("broken", "yes")
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            assert shown(a, chrome) == "PairingState.RemovalUnconfirmed"
+            Notes.set("broken", "")
+            let result = try a.save()
+            if missing {
+                std.test.assert_msg(result == .Err(.ReadOnly) && shown(a, chrome) == "PairingState.Removed", "$result ${shown(a, chrome)}")
+            } else {
+                std.test.assert_msg(result is .Ok(_) && shown(a, chrome) == "not listed", "$result ${shown(a, chrome)}")
+            }
+            assert signs(a, pairing_named(a, "Brave")?)
+        }
+    }
+}
+
+test "a save records a removal also if the head cannot be flushed" {
+    provide { PairingDisk } {
+        let id = paired_account(["Chrome", "Brave"])?
+        let a = open_account(SIM_DIR, id)?
+        defer a.lock()
+        // The head is not confirmed.
+        Notes.set("broken", "yes")
+        let _ = add(mut a, a.vaults()[0].id, "News", "second")?
+        assert (try a.save()) == .Err(.Unconfirmed)
+        let chrome = pairing_named(a, "Chrome")?
+        Faults.arm(Plan { at: 1, sticky: true })
+        assert (try a.remove_pairing(chrome)) == .Err(.NotRecorded)
+        Faults.arm(Plan {})
+        assert (try a.save()) is .Err(_)
+        std.test.assert_msg(shown(a, chrome) == "PairingState.Removed" && is_blocked(a.root, chrome)?, shown(a, chrome))
+    }
+}
+
 priv const STAGES: [Stage; 7] = [.Unsaved, .Blocked, .Releasing, .Unflushed, .Saved, .Unrecorded, .Removed]
 
 // `pairing_model_tests.blood` and `pairing_matrix_tests.blood` compare the same table with the disk.
