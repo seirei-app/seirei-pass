@@ -195,14 +195,19 @@ priv fn run_line(first: str, mode: str, second: str, at_open: str, after: str, c
 }
 
 /// Every word of at most three steps that saves a changed pairing, or removes one. It leaves out a first save
-/// without an edit and a last edit without a save, because they do not reach the disk.
-priv fn words() -> Vec<str> {
+/// without an edit and a last edit without a save, because they do not reach the disk. N before any A would
+/// be the same as C. A read-only account refuses A and E.
+priv fn words(read_only: bool) -> Vec<str> {
     let out: Vec<str> = []
     let from: Vec<str> = [""]
     for _ in 0..3 {
         let longer: Vec<str> = []
         for word in from {
-            for letter in ["A", "N", "C", "E", "S"] { longer.push("$word$letter") }
+            for letter in ["A", "N", "C", "E", "S"] {
+                let same = letter == "N" && !word.contains("A")
+                let refused = read_only && letter != "C" && letter != "S"
+                if !same && !refused { longer.push("$word$letter") }
+            }
         }
         for word in longer {
             let touches = word.contains("C") || word.contains("N") || word.contains("A")
@@ -220,7 +225,7 @@ priv fn run_mode(mode: str, missing: Missing)
     let lines: u64 = 0
     // The disk stays broken in the same way, only its flushes work again, or all of it does.
     let flushes = mode.replace("R", "").replace("O", "").replace("F", "")
-    for first in words() {
+    for first in words(missing != .Nothing) {
         for seed in 0u64..2 { run_line(first, mode, "", NO_OPEN, "", .Some((3 * lines + 8 * seed) % 16), missing)? }
         for (at_open, after) in [(mode.clone(), mode.clone()), (mode.clone(), flushes.clone()), ("", "")] {
             for second in ["", "S", "CS"] {
@@ -230,7 +235,7 @@ priv fn run_mode(mode: str, missing: Missing)
             }
         }
     }
-    std.test.assert_msg(lines > 300, "only $lines lines")
+    std.test.assert_msg(lines == (if missing == .Nothing { 297 } else { 63 }), "$lines lines")
 }
 
 test "a pairing whose removal is not confirmed does not disappear in a later open" {
