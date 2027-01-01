@@ -22,6 +22,7 @@ priv fn fresh_disk() needs { Draws, Notes, std.sys.Fs } fails { std.sys.IoError 
     // The same draws in each run keep the Argon2id cache useful.
     Draws.restart()
     Notes.set("saved", "")
+    Notes.set("removed", "")
     std.sys.Fs.make_dir_all("/data")?
 }
 
@@ -60,6 +61,7 @@ priv fn change_account() needs { Crypto, Notes, SecretKeyStore, std.sys.Clock, s
         let _ = add(mut a, vault, "News", "second")?
         let _ = a.add_vault(b"Work")?
         a.remove_pairing(pairing_named(a, "Chrome")?)?
+        Notes.set("removed", "yes")
         let _ = pair(mut a, "Firefox")?
     } catch { _ => fail sim_error() }
     Notes.set("new", describe(a) catch { _ => fail sim_error() })
@@ -67,13 +69,18 @@ priv fn change_account() needs { Crypto, Notes, SecretKeyStore, std.sys.Clock, s
     Notes.set("saved", "yes")
 }
 
-/// Whether the account opens without damage in exactly the old or the new state, and in the new
-/// one if `save` reported success. It must still be so after the cleanup of that open.
+/// Whether the account opens without damage in exactly the old or the new state, and in the new one if
+/// `save` reported success. It must still be so after the cleanup of that open.
+///
+/// A pairing has one more step on each side of the commit. The removed one never signs again after
+/// `remove_pairing` succeeded, and the new one signs only if `save` did, or if its last step took effect.
 priv fn old_or_new() -> bool needs { Crypto, Notes, SecretKeyStore, std.sys.Fs } fails { std.sys.IoError } {
     let first = current_state()?
     let second = current_state()?
-    let is_new = first == Notes.get("new")
-    first == second && (is_new || (first == Notes.get("old") && Notes.get("saved") == ""))
+    let (old, new) = (Notes.get("old"), Notes.get("new"))
+    let unfinished = first == without_pairing(old, "Chrome") || first == without_pairing(new, "Firefox")
+    let untouched = first == old && Notes.get("removed") == ""
+    first == second && (first == new || (Notes.get("saved") == "" && (unfinished || untouched)))
 }
 
 priv fn current_state() -> str needs { Crypto, Notes, SecretKeyStore, std.sys.Fs } fails { std.sys.IoError } {
@@ -332,8 +339,10 @@ priv fn expect_no_early_cleanup(next: AfterUnconfirmed)
         Notes.set("broken", "")
         let _ = std.sim.Disk.run(.CutCrash { seed })?
         let found = current_state()?
-        assert found == Notes.get("old") || found == Notes.get("new")
-        if found == Notes.get("old") { old += 1 }
+        // The old head brings the items back, but not the pairings.
+        let before = without_pairing(without_pairing(Notes.get("old"), "Chrome"), "Brave")
+        assert found == before || found == Notes.get("new")
+        if found == before { old += 1 }
     }
     // Otherwise no cut brought the old head back, and the test showed nothing.
     assert old > 0

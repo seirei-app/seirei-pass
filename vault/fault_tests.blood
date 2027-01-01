@@ -117,8 +117,8 @@ priv const ALL_PLANS: [Plan; 6] = [
     Plan { at: 1, reads: true }, Plan { at: 1, after: true, sticky: true, reads: true },
 ]
 
-/// Edits in memory what `change_account` edits, without a save.
-priv fn edit(mut a: Account) needs { Crypto, std.sys.Clock, std.sys.Fs, std.sys.Random } fails { EditError } {
+/// Edits what `change_account` edits, without a save. Returns the name of the pairing that it removed.
+priv fn edit(mut a: Account) -> str needs { Crypto, std.sys.Clock, std.sys.Fs, std.sys.Random } fails { EditError } {
     let vault = a.vaults()[0].id
     let items = a.items(vault)
     for item in items {
@@ -126,8 +126,10 @@ priv fn edit(mut a: Account) needs { Crypto, std.sys.Clock, std.sys.Fs, std.sys.
         update(mut a, vault, item.id, "Edited", "second")?
     }
     let _ = add(mut a, vault, "News", "second")?
-    a.remove_pairing(listed(a)[0].0)?
+    let removed = listed(a)[0]
+    a.remove_pairing(removed.0)?
     let _ = pair(mut a, "Firefox")?
+    removed.1.clone()
 }
 
 test "a save that fails at any call keeps the edits and tells the truth about the disk" {
@@ -143,12 +145,14 @@ test "a save that fails at any call keeps the edits and tells the truth about th
                     let _ = std.sim.Disk.run(.Reset)?
                     set_up_account()?
                     let new = ""
+                    let old = ""
                     let result: Result<(), SaveError> = .Ok(())
                     let hit = false
                     {
                         let a = open_account(SIM_DIR, noted_id()?)?
                         defer a.lock()
-                        edit(mut a)?
+                        // The removal is on the disk before the save.
+                        old = without_pairing(Notes.get("old"), edit(mut a)?)
                         new = describe(a)?
                         Faults.arm(Plan { at, ..kind })
                         result = try a.save()
@@ -168,8 +172,9 @@ test "a save that fails at any call keeps the edits and tells the truth about th
                     }
                     if crash { let _ = std.sim.Disk.run(.CutCrash { seed: at })? }
                     let found = current_state()?
-                    let old = Notes.get("old")
-                    std.test.assert_msg(found == old || found == new, "call $at left a mixture")
+                    // The new pairing does not sign if the last step of the save did not work.
+                    let held = found == without_pairing(new, "Firefox") && result is .Err(.Unconfirmed | .Lost)
+                    std.test.assert_msg(found == old || found == new || held, "call $at left a mixture")
                     match result {
                         .Ok(_) => {
                             assert found == new
@@ -275,7 +280,7 @@ test "a full disk at any point of a save keeps the old state and the edits" {
             for file in snapshot(SIM_DIR)? { used += file.1.len() / 2 }
             let a = open_account(SIM_DIR, noted_id()?)?
             defer a.lock()
-            edit(mut a)?
+            let _ = edit(mut a)?
             let new = describe(a)?
             std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: used + spare })
             let result = try a.save()
@@ -306,7 +311,7 @@ test "no two sealed boxes share a salt" {
         let a = open_account(SIM_DIR, noted_id()?)?
         defer a.lock()
         for _ in 0..20 {
-            edit(mut a)?
+            let _ = edit(mut a)?
             a.save()?
             for file in snapshot(SIM_DIR)? {
                 let bytes = std.enc.hex_decode_vec(file.1)?

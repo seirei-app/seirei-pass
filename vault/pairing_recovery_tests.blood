@@ -211,16 +211,17 @@ priv fn orphans(a: Account) -> Vec<str> needs { Crypto, std.sys.Fs } fails { Err
 
 test "a cleanup between two failed saves does not forget the object of a pairing that is then removed" {
     provide { PairingDisk, BreakableRandom } {
-        let id = paired_account(["Chrome"])?
         let left_behind: u64 = 0
         for at in 1u64..24 {
+            let _ = std.sim.Disk.run(.Reset)?
+            let id = paired_account(["Chrome"])?
             let a = open_account(SIM_DIR, id)?
             defer a.lock()
             let late = pair(mut a, "Late")?
             Faults.arm(Plan { at })
             let first = try a.save()
             Faults.arm(Plan {})
-            if !(first is .Err(.Failed(_))) { break }
+            if !(first is .Err(.Failed(_))) { continue }
             left_behind += pairing_files(id)? - 1
             // This save cleans up, and then fails before it writes.
             Notes.set("random", "broken")

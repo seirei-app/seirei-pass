@@ -185,6 +185,15 @@ priv fn describe(a: Account) -> str needs { Crypto, std.sys.Fs } fails { EditErr
     std.text.join(lines, "\n")
 }
 
+/// What `describe` gives for the same account if the pairing `name` cannot sign.
+priv fn without_pairing(text: str, name: str) -> str {
+    let kept: Vec<str> = []
+    for line in text.lines() {
+        if !(line.starts_with("pairing ") && line.contains(" $name ")) { kept.push(line.clone()) }
+    }
+    std.text.join(kept, "\n")
+}
+
 priv fn describe_version(v: ItemVersion) -> str {
     let out = "${std.bytes.to_str(v.content.title) ?? "?"} ${v.state} type ${v.content.item_type}"
     for i in 0..v.content.tags.len() { out.push(" #${std.enc.hex_str(v.content.tags[i])}") }

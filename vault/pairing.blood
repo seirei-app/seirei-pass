@@ -16,11 +16,11 @@ priv const EXTENSION_LABEL: [u8; 25] = b"seirei-pass/extension/v1/"
 /// Where a pairing is between memory and the disk.
 @derive(Copy, Eq, Show)
 pub enum PairingState {
-    /// No save has worked since the pairing was added.
+    /// No save has worked since the pairing was added. If the account is locked now, it never signs again.
     Unsaved,
     Saved,
-    /// The person removed it, but no save has worked since then. It cannot sign. It is still on the disk,
-    /// or can be after a save that ended as `Lost`, so it can come back if the account is locked now.
+    /// The person removed it, or an earlier save of it did not finish. It cannot sign, and the next save that
+    /// works deletes it.
     Removed,
 }
 
@@ -188,51 +188,53 @@ priv fn has_extension_label(message: [u8]) -> bool {
     false
 }
 
-/// What a pairing of an open account can still do. Only a state that can sign holds a seed.
-priv linear enum SlotState {
-    /// `bytes` is the sealed object, which a save has to write.
-    Unsaved { seed: std.crypto.Secret<[u8; 32]>, bytes: Vec<u8> },
-    Saved { seed: std.crypto.Secret<[u8; 32]> },
-    /// The head on the disk still reaches the object.
+/// What the disk knows about a pairing of an open account.
+@derive(Copy, Eq)
+priv enum Stage {
+    /// No head reaches the object.
+    Unsaved,
+    /// The head can reach the object, and the block file is durable. The next open does not let it sign.
+    Blocked,
+    /// The commit is durable. Deleting the block file failed, so nobody knows whether it is still there.
+    Releasing,
+    Saved,
+    /// Removed in memory. The next open can let it sign, because no block file is known to be durable.
+    Unrecorded,
+    /// Removed for good. A head can still reach the object, and the block file is durable.
     Removed,
 }
 
+priv fn is_removed(stage: Stage) -> bool { stage == .Unrecorded || stage == .Removed }
+
+// The stage changes in place. A match that takes the seed out of an enum and puts it into another one
+// leaves a copy of it in memory.
 priv linear struct PairingSlot {
     priv pairing_id: Id<PairingTag>
     priv hash: [u8; 32]
     priv details: std.crypto.Secret<PairingDetails>
-    priv state: SlotState
+    priv stage: Stage
+    /// Present until the pairing is removed.
+    priv seed: Option<std.crypto.Secret<[u8; 32]>>
+    /// The sealed object, until a save has written it.
+    priv unsaved: Vec<u8>
 }
 
 priv fn state_of(slot: PairingSlot) -> PairingState {
-    match slot.state { .Unsaved { .. } => .Unsaved, .Saved { .. } => .Saved, .Removed => .Removed }
+    match slot.stage {
+        .Unsaved | .Blocked | .Releasing => .Unsaved,
+        .Saved => .Saved,
+        .Unrecorded | .Removed => .Removed,
+    }
 }
 
-priv fn wipe_slot_state(move state: SlotState) {
-    match move state {
-        .Unsaved { seed, bytes: _ } => seed.wipe(),
-        .Saved { seed } => seed.wipe(),
-        .Removed => {},
-    }
+priv fn wipe_optional_seed(move seed: Option<std.crypto.Secret<[u8; 32]>>) {
+    match move seed { .Some(s) => s.wipe(), .None => {} }
 }
 
 priv fn wipe_pairing_slot(move slot: PairingSlot) {
-    let PairingSlot { pairing_id: _, hash: _, details, state } = slot
+    let PairingSlot { details, seed, .. } = slot
     details.wipe()
-    wipe_slot_state(move state)
-}
-
-/// What a slot becomes when a commit without the removed pairings worked.
-priv fn after_commit(move slot: PairingSlot) -> Option<PairingSlot> {
-    let PairingSlot { pairing_id, hash, details, state } = slot
-    match move state {
-        .Unsaved { seed, bytes: _ } | .Saved { seed } =>
-            .Some(PairingSlot { pairing_id, hash, details: move details, state: .Saved { seed: move seed } }),
-        .Removed => {
-            details.wipe()
-            .None
-        },
-    }
+    wipe_optional_seed(move seed)
 }
 
 priv fn list_pairings(slots: Vec<PairingSlot>) -> std.crypto.Secret<PairingList> {

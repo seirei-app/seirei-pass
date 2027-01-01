@@ -813,13 +813,16 @@ priv fn run_account(input: std.json.Value, output: Option<std.json.Value>) -> Op
         }
     }
     let pairings = list(v, "pairings")?
-    if pairings.len() != a.pairings.len() { fail Mismatch { what: "another number of pairings" } }
+    // A blocked pairing is not in the value, because it cannot sign.
+    let active: Vec<u64> = [i for i in 0..a.pairings.len() if state_of(a.pairings[i]) != .Removed]
+    if pairings.len() != active.len() { fail Mismatch { what: "another number of pairings" } }
     for i in 0..pairings.len() {
         let theirs = pairing_value(pairings[i], ["pairing_id"])?
         defer wipe_pairing(move theirs)
-        same("pairing_id", a.pairings[i].pairing_id.bytes(), hex(pairings[i], "pairing_id")?)?
-        let .Saved { seed } = a.pairings[i].state else { fail Mismatch { what: "a pairing is not saved" } }
-        same_pairing(a.pairings[i].details, seed.expose_bytes(), theirs)?
+        let slot = active[i]
+        same("pairing_id", a.pairings[slot].pairing_id.bytes(), hex(pairings[i], "pairing_id")?)?
+        let .Some(seed) = a.pairings[slot].seed else { fail Mismatch { what: "a pairing is removed" } }
+        same_pairing(a.pairings[slot].details, seed.expose_bytes(), theirs)?
     }
     .None
 }

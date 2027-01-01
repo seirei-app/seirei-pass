@@ -20,7 +20,8 @@ priv fn pairing_file(a: Account, pairing: Id<PairingTag>) -> str fails { EditErr
 priv fn pairing_files(id: Id<AccountTag>) -> u64 needs { std.sys.Fs } fails { std.sys.IoError } {
     let count: u64 = 0
     for entry in std.sys.Fs.list(objects_dir(id))? {
-        if std.sys.Fs.read(std.path.join(objects_dir(id), entry.name))?[7] == 14 { count += 1 }
+        let bytes = std.sys.Fs.read(std.path.join(objects_dir(id), entry.name))?
+        if bytes.len() > 8 && bytes[7] == 14 { count += 1 }
     }
     count
 }
@@ -210,9 +211,10 @@ test "a removed pairing cannot sign, and a save that works deletes its object" {
         a.remove_pairing(chrome)?
         assert names_of(a).contains("Chrome PairingState.Removed") && a.has_unsaved_changes()
         assert !signs(a, chrome) && (try a.sign_for_pairing(chrome, PAIRING_MESSAGE)) is .Err(.NotFound)
-        assert (try a.remove_pairing(chrome)) == .Err(.NotFound)
-        assert std.sys.Fs.exists(file)?
+        // Removing it again changes nothing.
+        assert (try a.remove_pairing(chrome)) is .Ok(_) && std.sys.Fs.exists(file)?
         a.save()?
+        assert (try a.remove_pairing(chrome)) == .Err(.NotFound)
         assert names_of(a) == ["Brave PairingState.Saved"] && !std.sys.Fs.exists(file)? && !a.has_unsaved_changes()
         // A pairing that was never saved leaves nothing behind.
         let files = snapshot(SIM_DIR)?
@@ -242,7 +244,7 @@ test "a save of other edits keeps every pairing and does not write it again" {
     }
 }
 
-test "a read-only account lists its pairings and signs, adds none, and removes one only until the next open" {
+test "a read-only account lists its pairings and signs, adds none, and removes one for good" {
     provide { PairingDisk } {
         let id = paired_account(["Chrome", "Brave"])?
         let item_file = ""
@@ -267,11 +269,17 @@ test "a read-only account lists its pairings and signs, adds none, and removes o
             a.remove_pairing(chrome)?
             assert !signs(a, chrome) && signs(a, pairing_named(a, "Brave")?)
             assert names_of(a).contains("Chrome PairingState.Removed")
-            assert (try a.save()) == .Err(.ReadOnly) && snapshot(SIM_DIR)? == files
+            assert (try a.save()) == .Err(.ReadOnly)
         }
+        // The block file is new. Every other file is as before.
+        let block = std.path.join(objects_dir(id), block_name(chrome))
+        assert std.sys.Fs.exists(block)?
+        std.sys.Fs.remove(block)?
+        assert snapshot(SIM_DIR)? == files
+        std.sys.Fs.write(block, [])?
         let b = open_account(SIM_DIR, id)?
         defer b.lock()
-        assert b.is_read_only() && signs(b, chrome) && snapshot(SIM_DIR)? == files
+        assert b.is_read_only() && !signs(b, chrome) && names_of(b).contains("Chrome PairingState.Removed")
     }
 }
 
@@ -449,8 +457,8 @@ test "a pairing that the person removed stays on the disk until a commit without
                     defer a.lock()
                     std.test.assert_msg(a.damage().is_empty(), "call $at damaged the account")
                     let names = names_of(a)
-                    let back = names.contains("Chrome PairingState.Saved")
-                    for p in listed(a) { assert signs(a, p.0) }
+                    let back = names.contains("Chrome PairingState.Removed")
+                    for p in listed(a) { assert signs(a, p.0) == (p.1 == "Brave") }
                     assert names.contains("Brave PairingState.Saved") && names.len() == (if back { 2 } else { 1 })
                     match result {
                         .Ok(_) => {
@@ -482,8 +490,8 @@ test "an added and a removed pairing are right in memory and on the disk after a
         let late = pair(mut a, "Late")?
         Notes.set("broken", "yes")
         assert (try a.save()) == .Err(.Unconfirmed) && (try a.save()) == .Err(.Unconfirmed)
-        assert names_of(a).contains("Late PairingState.Saved") && !a.has_unsaved_changes() && signs(a, late)
-        // The app then removes the pairing again. This works only with a commit.
+        assert names_of(a).contains("Late PairingState.Unsaved") && !a.has_unsaved_changes()
+        // The app then removes the pairing again. Only a commit deletes its object.
         a.remove_pairing(late)?
         assert !signs(a, late) && names_of(a).contains("Late PairingState.Removed") && pairing_files(id)? == 2
         assert (try a.save()) is .Err(.Failed(_)) && names_of(a).contains("Late PairingState.Removed") && pairing_files(id)? == 2
