@@ -1,8 +1,8 @@
 /// Helpers for the tests of this package. All data is synthetic.
 namespace seirei.vault
 
-/// Remembers every Argon2id result, and otherwise passes calls on. Sweeps open the same account
-/// thousands of times.
+/// Remembers the results of the slow functions: Argon2id, and the two that check a public key. Sweeps
+/// open the same account thousands of times.
 priv shareable service DeriveCache {
     fn find(name: str) -> Option<Vec<u8>>
     fn put(name: str, value: Vec<u8>)
@@ -12,7 +12,13 @@ priv layer DeriveCache.Memory(): DeriveCache {
     fn find(name: str) -> Option<Vec<u8>> { map.with_mutex { mut m => m.lookup(name) } }
     fn put(name: str, value: Vec<u8>) { map.with_mutex { mut m => m.insert(name.clone(), value.clone()) } }
 }
-priv layer CachedArgon: Crypto needs { Crypto, DeriveCache } {
+priv fn remembered(name: str, check: () -> bool) -> bool needs { DeriveCache } {
+    if DeriveCache.find(name) is .Some(known) { return known[0] == 1 }
+    let result = check()
+    DeriveCache.put(name, [if result { 1 } else { 0 }])
+    result
+}
+priv layer CachedCrypto: Crypto needs { Crypto, DeriveCache } {
     fn argon2id(password: [u8], salt: [u8], mem_kib: u32, iterations: u32, mut out: [u8]) fails { Error } {
         let name = "${std.enc.hex_str(password)}/${std.enc.hex_str(salt)}/$mem_kib/$iterations/${out.len()}"
         if DeriveCache.find(name) is .Some(known) {
@@ -22,12 +28,19 @@ priv layer CachedArgon: Crypto needs { Crypto, DeriveCache } {
         Crypto.argon2id(password, salt, mem_kib, iterations, mut out)?
         DeriveCache.put(name, std.slice.to_vec(out))
     }
+    fn ed25519_key_valid(public_key: [u8]) -> bool {
+        remembered("key/${std.enc.hex_str(public_key)}") { Crypto.ed25519_key_valid(public_key) }
+    }
+    fn ed25519_verify(public_key: [u8], message: [u8], signature: [u8]) -> bool {
+        let name = "signature/${std.enc.hex_str(public_key)}/${std.enc.hex_str(message)}/${std.enc.hex_str(signature)}"
+        remembered(name) { Crypto.ed25519_verify(public_key, message, signature) }
+    }
     ..
 }
 
-/// Real cryptography, except that a repeated Argon2id call answers from memory.
+/// Real cryptography, except that a repeated call of a slow function answers from memory.
 priv layer FastCrypto = {
-    crypto.awslc.Sys, crypto.awslc.Live, seirei.crypto.Sys, seirei.crypto.AwsLc, Native, DeriveCache.Memory, CachedArgon,
+    crypto.awslc.Sys, crypto.awslc.Live, seirei.crypto.Sys, seirei.crypto.AwsLc, Native, DeriveCache.Memory, CachedCrypto,
 }
 priv layer RealDisk = { std.sys.SystemEnv, std.sys.SystemFs, std.sys.Random.Live, std.sys.Clock.Live }
 
@@ -119,13 +132,54 @@ priv fn open_account(dir: str, id: Id<AccountTag>) -> Account
     Account.open(dir, id, password, .None)?
 }
 
-/// Everything that a person can see in the account, as text.
+/// A message that a pairing signs.
+priv const PAIRING_MESSAGE: [u8; 37] = b"seirei-pass/extension/v1/test\x00message"
+
+/// Adds a pairing in memory, and checks that it signs with the key that the extension got.
+priv fn pair(mut a: Account, name: str) -> Id<PairingTag>
+    needs { Crypto, std.sys.Clock, std.sys.Random } fails { EditError } {
+    let app_key = a.start_pairing()?
+    let id = a.finish_pairing(std.bytes.of_str(name), extension_key(name)?)?
+    let signature = a.sign_for_pairing(id, PAIRING_MESSAGE)?
+    if !Crypto.ed25519_verify(app_key, PAIRING_MESSAGE, signature) { fail .Rejected(.KeyPair) }
+    id
+}
+
+/// The public key of the extension in the browser `name`.
+priv fn extension_key(name: str) -> [u8; 32] needs { Crypto } fails { EditError } {
+    Crypto.ed25519_public_key(Crypto.sha256(std.bytes.of_str(name))) catch { e => fail EditError.Rejected(e) }
+}
+
+/// What the app can show about its pairings: the ID, the name, the key, the time, and the state of each.
+priv fn listed(a: Account) -> Vec<(Id<PairingTag>, str, [u8; 32], u64, PairingState)> {
+    let list = a.pairings()
+    defer list.wipe()
+    list.with_secret { l =>
+        [(l.pairings[i].id, std.bytes.to_str(l.pairings[i].name) ?? "?", l.pairings[i].extension_key, l.pairings[i].created_at,
+            l.pairings[i].state) for i in 0..l.pairings.len()]
+    }
+}
+
+priv fn pairing_named(a: Account, name: str) -> Id<PairingTag> fails { EditError } {
+    for p in listed(a) {
+        if p.1 == name && p.4 != .Removed { return p.0 }
+    }
+    fail .NotFound
+}
+
+/// Everything that a person can see in the account, as text, and what each pairing signs. Ed25519 is
+/// deterministic, so an equal signature comes from an equal seed.
 priv fn describe(a: Account) -> str needs { Crypto, std.sys.Fs } fails { EditError } {
     let lines: Vec<str> = []
     for vault in a.vaults() {
         for item in a.items(vault.id) {
             lines.push(a.with_item(vault.id, item.id) { v => describe_version(v) }?)
         }
+    }
+    for p in listed(a) {
+        if p.4 == .Removed { continue }
+        let signature = a.sign_for_pairing(p.0, PAIRING_MESSAGE)?
+        lines.push("pairing ${p.0} ${p.1} ${std.enc.hex_str(p.2)} ${p.3} signs ${std.enc.hex_str(signature)}")
     }
     lines.sort()
     std.text.join(lines, "\n")

@@ -19,6 +19,8 @@ pub struct ItemTag {}
 pub struct ChangeTag {}
 @derive(Copy)
 pub struct RecordTag {}
+@derive(Copy)
+pub struct PairingTag {}
 
 /// A 16-byte `id` of the thing that `K` names. It is never all zero.
 @derive(Copy, Eq, Ord, Hash)

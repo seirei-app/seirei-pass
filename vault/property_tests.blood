@@ -97,6 +97,7 @@ priv fn draw_version(mut t: std.Tape) -> std.crypto.Secret<ItemVersion> {
 priv fn draw_manifest(mut t: std.Tape) -> ManifestContent {
     let m = ManifestContent {
         keyset_hash: draw_hash(mut t), device_key_hash: draw_hash(mut t), vaults: [], keys: [], items: [], sync_records: [],
+        pairings: [], deferred: no_deferred(),
     }
     for _ in 0..t.pick(4) {
         let vault_id = draw_id<VaultTag>(mut t)
@@ -113,11 +114,45 @@ priv fn draw_manifest(mut t: std.Tape) -> ManifestContent {
             m.sync_records.push(SyncRecordEntry { vault_id, record_id: draw_id<RecordTag>(mut t), hash: draw_hash(mut t) })
         }
     }
+    for _ in 0..t.pick(4) {
+        let p = PairingEntry { pairing_id: draw_id<PairingTag>(mut t), hash: draw_hash(mut t) }
+        if !std.slice.any(m.pairings, { x => x.pairing_id == p.pairing_id }) { m.pairings.push(p) }
+    }
+    // The vault of these entries can be gone. Few agents and vaults, so that every part of the key decides.
+    for _ in 0..t.pick(5) {
+        let vault_id = if m.vaults.is_empty() || t.pick(3) == 0 { draw_id<VaultTag>(mut t) } else { m.vaults[0].vault_id }
+        let agent_id: [u8; 32] = [t.pick(3).to_u8(); 32]
+        let s = UseLogSegmentEntry { vault_id, agent_id, first_position: 1 + draw_number(mut t, MAX_U64 - 1), hash: draw_hash(mut t) }
+        if !std.slice.any(m.deferred.use_log_segments, { x => use_log_order(x, s) is .Equal }) { m.deferred.use_log_segments.push(move s) }
+        let e = ExposedVersionsEntry { vault_id, agent_id, part: 1 + draw_number(mut t, 0xffff_fffe).to_u32(), hash: draw_hash(mut t) }
+        if !std.slice.any(m.deferred.exposed_versions, { x => exposed_order(x, e) is .Equal }) { m.deferred.exposed_versions.push(move e) }
+    }
+    if t.pick(2) == 1 { m.deferred.extension_limits_hash = draw_hash(mut t) }
+    if t.pick(2) == 1 { m.deferred.extension_never_sites_hash = draw_hash(mut t) }
+    m.pairings.sort_by { a, b => a.pairing_id.cmp(b.pairing_id) }
+    m.deferred.use_log_segments.sort_by { a, b => use_log_order(a, b) }
+    m.deferred.exposed_versions.sort_by { a, b => exposed_order(a, b) }
     m.vaults.sort_by { a, b => a.vault_id.cmp(b.vault_id) }
     m.keys.sort_by { a, b => key_order(a, b) }
     m.items.sort_by { a, b => item_order(a, b) }
     m.sync_records.sort_by { a, b => a.vault_id.cmp(b.vault_id) }
     m
+}
+
+/// The keys of 8 extensions. A random key is almost never valid.
+priv fn extension_keys() -> Vec<[u8; 32]> needs { Crypto } fails { EditError } { [extension_key("Browser $i")? for i in 0..8] }
+
+/// The bytes of a pairing, built here and not by the package.
+priv fn draw_pairing_bytes(mut t: std.Tape, keys: [[u8; 32]]) -> Vec<u8> {
+    let name = draw_text(mut t, MAX_PAIRING_NAME_LEN)
+    if name.is_empty() { name.push(0x61) }
+    let out = std.bytes.Bytes.new()
+    out.push_u32_be(name.len().to_u32())
+    out.push_bytes(name)
+    out.push_bytes(keys[t.pick(keys.len())])
+    out.push_bytes(draw_hash(mut t))
+    out.push_u64_be(draw_number(mut t, MAX_U64))
+    std.bytes.Bytes.into_vec(move out)
 }
 
 /// One to three changes that a damaged or hostile file can have.
@@ -172,6 +207,64 @@ priv fn manifest_is_canonical(bytes: [u8], mut accepted: u64) -> bool {
             (try encode_manifest_content(m)) == .Ok(std.slice.to_vec(bytes))
         },
         .Err(_) => true,
+    }
+}
+
+priv fn pairing_is_canonical(bytes: [u8], mut accepted: u64) -> bool needs { Crypto } {
+    match move (try decode_pairing_content(bytes)) {
+        .Ok(p) => {
+            defer wipe_pairing(move p)
+            accepted += 1
+            pairing_content_bytes(p.details, p.seed.expose_bytes()) == .Ok(std.slice.to_vec(bytes))
+        },
+        .Err(_) => true,
+    }
+}
+
+test "every generated pairing decodes to itself" {
+    provide { FastCrypto } {
+        let keys = extension_keys()?
+        verify.property(seed: 57_001, trials: 4_000) { mut t =>
+            let accepted: u64 = 0
+            pairing_is_canonical(draw_pairing_bytes(mut t, keys), mut accepted) && accepted == 1
+        }
+    }
+}
+
+test "a damaged pairing is refused or encodes to the same bytes" {
+    provide { FastCrypto } {
+        let keys = extension_keys()?
+        let accepted: u64 = 0
+        verify.property(seed: 57_002, trials: 20_000) { mut t =>
+            pairing_is_canonical(damage_bytes(mut t, draw_pairing_bytes(mut t, keys)), mut accepted)
+        }
+        std.test.assert_msg(accepted > 1_000 && accepted < 19_000, "$accepted accepted")
+    }
+}
+
+test "random bytes never crash the decoder of a pairing" {
+    provide { FastCrypto } {
+        let keys = extension_keys()?
+        let accepted: u64 = 0
+        let r = std.rand.seeded(57_003)
+        for n in 0..20_000 {
+            let bytes = std.rand.stream_bytes(r.next(), r.below(400))
+            // Three quarters have a length that fits. Of these, two thirds have a name of ASCII and a good key.
+            if n % 4 != 0 && bytes.len() > MIN_PAIRING_CONTENT {
+                let len = bytes.len() - 76
+                let header: [u8; 4] = [0, 0, (len >> 8).to_u8(), len.to_u8()]
+                let _ = std.slice.copy_bytes(mut bytes[0..4], header)
+                if n % 4 != 1 {
+                    for i in 4..4 + len { bytes[i] &= 0x7f }
+                    let _ = std.slice.copy_bytes(mut bytes[4 + len..36 + len], keys[n % 8])
+                }
+                // Half of the times are not too large.
+                if n % 4 == 3 { bytes[68 + len] = 0 }
+                if n % 4 == 3 { bytes[69 + len] &= 0x1f }
+            }
+            assert pairing_is_canonical(bytes, mut accepted)
+        }
+        std.test.assert_msg(accepted > 1_000 && accepted < 10_000, "$accepted accepted")
     }
 }
 
@@ -285,17 +378,28 @@ test "a damaged manifest is refused or encodes to the same bytes" {
 }
 
 test "random bytes never crash a decoder" {
-    provide { FastCrypto } {
+    provide { RepeatableCrypto } {
+        let account_key = new_account_key()?
+        defer wipe_account_key(move account_key)
+        let at = PairingRef { account_id: Id.random<AccountTag>()?, pairing_id: Id.random<PairingTag>()? }
         let r = std.rand.seeded(26_005)
         for n in 0..20_000 {
             let bytes = std.rand.stream_bytes(r.next(), r.below(400))
             // Half of the inputs have a good header, so that they reach the fields.
             if n % 2 == 0 && bytes.len() >= 8 {
-                let header: [u8; 8] = [0x53, 0x52, 0x50, 0x56, 0, 1, 0, (1 + r.below(8)).to_u8()]
+                let header: [u8; 8] = [0x53, 0x52, 0x50, 0x56, 0, 1, 0, [1u8, 2, 3, 4, 5, 6, 7, 8, 14][r.below(9)]]
                 let _ = std.slice.copy_bytes(mut bytes[0..8], header)
             }
             let accepted: u64 = 0
             assert version_is_canonical(bytes, mut accepted) && manifest_is_canonical(bytes, mut accepted)
+            assert (try decode_stored_manifest_content(bytes)) is .Err(_) && pairing_is_canonical(bytes, mut accepted)
+            match move (try open_pairing(bytes, account_key, at)) {
+                .Ok(p) => {
+                    wipe_pairing(move p)
+                    assert false
+                },
+                .Err(_) => {},
+            }
             assert (try decode_head(bytes)) is .Err(_)
             assert (try decode_item(bytes)) is .Err(_)
             assert (try decode_keyset(bytes)) is .Err(_)
@@ -367,6 +471,21 @@ test "a sealed object with any changed byte does not open, even if its hash is n
             match move (try open_device_key(bad, account_key, account)) {
                 .Ok(k) => {
                     k.wipe()
+                    assert false
+                },
+                .Err(_) => {},
+            }
+        }
+        let ref_to = PairingRef { account_id: account, pairing_id: Id.random<PairingTag>()? }
+        let details = new_pairing_details(b"Chrome", extension_key("Chrome")?, 7)
+        defer details.wipe()
+        let pairing = seal_pairing(ref_to, details, [5u8; 32], account_key)?
+        for i in 0..pairing.len() {
+            let bad = pairing.clone()
+            bad[i] ^= 0x10
+            match move (try open_pairing(bad, account_key, ref_to)) {
+                .Ok(p) => {
+                    wipe_pairing(move p)
                     assert false
                 },
                 .Err(_) => {},
