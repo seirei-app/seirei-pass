@@ -201,9 +201,9 @@ The script has two versions. The second one adds the [website field](../vault-fo
 
 The second version changes only `item-version.json`. The website cases are at the end, from `item-version-127`. One older case changed, `item-version-023`. It used kind 3 for an unknown kind, with a value that is not a website. Kind 3 now has a meaning, so a decoder must reject that value. The case now uses kind 65535. Every other case is the same, byte for byte.
 
-The script is not in the repository, because TypeScript is the only approved exception to BLOOD. The comments on PR_LINK contain the second version. [Pull request #34](https://github.com/seirei-app/seirei-pass/pull/34) contains the first version, with the SHA-256 `7c672f7556f373d3216d2d01165e33d01701e7acdc227e8500cf99dfe2d18c70`. To regenerate the files:
+The script is not in the repository, because TypeScript is the only approved exception to BLOOD. The comments on [pull request #54](https://github.com/seirei-app/seirei-pass/pull/54) contain the second version. [Pull request #34](https://github.com/seirei-app/seirei-pass/pull/34) contains the first version, with the SHA-256 `7c672f7556f373d3216d2d01165e33d01701e7acdc227e8500cf99dfe2d18c70`. To regenerate the files:
 
-1. Join the code blocks of the comments on PR_LINK, in order, into `generate_vault_vectors_v2.py`. Its SHA-256 is `cb78b9272fed6e7eb3664df4897c8dcc142d28211a1424939a48b054ed092483`.
+1. Join the code blocks of the comments on [pull request #54](https://github.com/seirei-app/seirei-pass/pull/54), in order, into `generate_vault_vectors_v2.py`. Its SHA-256 is `cb78b9272fed6e7eb3664df4897c8dcc142d28211a1424939a48b054ed092483`.
 2. Run it with an empty directory as its argument. It needs [uv](https://docs.astral.sh/uv/), and takes about a minute.
 
    ```sh
