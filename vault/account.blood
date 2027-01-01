@@ -562,7 +562,11 @@ pub fn Account.build_index(mut a: Account, max_items: u64) -> u64 needs { Crypto
     if a.index.state == .Ready {
         // A new failure goes to the end, so an item that stays unreadable cannot hold up the others.
         let again = std.num.min(max_items, a.index.unread.len())
-        for u in a.index.unread[0..again] { a.index.pending.push((u.vault_id, u.item_id)) }
+        // The reads below take the last one first.
+        for i in 0..again {
+            let u = a.index.unread[again - 1 - i]
+            a.index.pending.push((u.vault_id, u.item_id))
+        }
         a.index.unread.drop_front(again)
     }
     for _ in 0..max_items {

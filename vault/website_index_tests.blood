@@ -289,6 +289,32 @@ test "an item that stays unreadable does not hold up the others that the build r
     }
 }
 
+test "the build reads again first what waited longest, also with several items in one call" {
+    provide { SimulationDisk } {
+        fresh_disk()?
+        Notes.set("random", "")
+        Notes.set("head", "")
+        let a = create_account(SIM_DIR)?
+        defer a.lock()
+        let vault = a.vaults()[0].id
+        for i in 0..5 { let _ = add_login(mut a, vault, "Login $i", ["same https://a.test"])? }
+        a.save()?
+        Faults.arm(Plan { at: 1, sticky: true, reads: true })
+        build_all(mut a)
+        // While every read fails, each call moves the items that it tried to the end, in their order.
+        let waiting: Vec<Id<ItemTag>> = [u.item_id for u in a.unread_items()]
+        for count in [1u64, 2, 3, 5, 9] {
+            assert a.build_index(count) == 0
+            for _ in 0..std.num.min(count, 5) {
+                let first = waiting.remove(0)?
+                waiting.push(first)
+            }
+            assert [u.item_id for u in a.unread_items()] == waiting
+        }
+        Faults.arm(Plan {})
+    }
+}
+
 test "edits during and after the build are in the index at once" {
     provide { RulesDisk } {
         std.sys.Fs.make_dir_all("/data")?

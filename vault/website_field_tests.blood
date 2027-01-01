@@ -180,9 +180,12 @@ test "a field of another kind is no website, whatever it holds" {
     }
 }
 
-test "a huge origin is refused in every mode" {
+test "a huge origin is refused in every mode, and not copied" {
     let huge: Vec<u8> = Vec.filled(67_108_864, 'a')
+    let before = std.perf.heap_bytes()
     for mode in 1u8..4 { assert made_from(huge, mode_of(mode)) == .Err(.Limit) }
+    // It is refused before anything copies it.
+    assert std.perf.heap_bytes() - before < 65_536
 }
 
 test "unknown kinds are kept byte for byte, and only they make an item unknown" {
