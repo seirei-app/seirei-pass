@@ -145,7 +145,7 @@ The operations of the vault groups use these JSON fields:
 `seal_salts` follow the order of the sealed boxes in the object. The names inside `value` are those of the specification, with these exceptions:
 
 - A computed field is left out: `checksum` in `Head`, `check` and `secret_key_id` in `SecretKeyFile`, and every sealed length.
-- A sealed box appears as its plaintext: `account_key`, `vault_key`, `item_key`, `version`, `content`, or `signing_seed` and `agreement_private_key`.
+- A sealed box appears as its plaintext: `account_key`, `vault_key`, `item_key`, `version`, `content`, or `signing_seed` and `agreement_private_key`. The fields of `PairingContent` are directly in the value of `Pairing`.
 
 These structures also need `keys` and a `reference`. A reference that does not match is `E_CONTEXT`.
 
@@ -156,10 +156,11 @@ These structures also need `keys` and a `reference`. A reference that does not m
 | `DeviceKey` | `account_key`, `account_key_id` | `account_id` |
 | `Item` | `vault_keys`, a list of `vault_id`, `epoch`, and `key` | `vault_id`, `item_id`, `change_id` |
 | `Manifest` | `account_key`, `account_key_id` | `account_id`, `sequence`, `keyset_hash` |
+| `Pairing` | `account_key`, `account_key_id` | `account_id`, `pairing_id` |
 
-`decode` of a `ManifestContent` does not check the rules between its lists. `open_object` of a `Manifest` does.
+`decode` of a `ManifestContent` does not check the rules between its lists. `open_object` of a `Manifest` does. `decode` accepts only the complete form, and `open_object` and `check_account` also accept [the earlier draft](../vault-format.md#manifests-of-the-earlier-draft). The value of such a manifest has empty lists and zero hashes in the missing fields.
 
-In `check_account`, `files` maps each path inside the account directory to its bytes. The error is the first one that [opening the account](../vault-format.md#opening-an-account) meets. A missing file is `E_HASH`. The case fails also where the app would ask for the Secret Key or open the account as read-only.
+In `check_account`, `files` maps each path inside the account directory to its bytes. The error is the first one that [opening the account](../vault-format.md#opening-an-account) meets. A missing file is `E_HASH`. The case fails also where the app would ask for the Secret Key or open the account as read-only. The value has the fields `account_id`, `sequence`, `vaults`, and `pairings`. Each pairing has `pairing_id` and the fields of `PairingContent`, in the order of the manifest. No case has a manifest with an entry in a [field without an object](../vault-format.md#fields-without-an-object-yet), because the result changes when the object exists.
 
 ### Sync structures
 
@@ -237,7 +238,9 @@ Each structure below needs its own positive and negative cases.
 | `device-key` | Device key |
 | `sync-state` | Sync state |
 | `sync-record` | Sync record |
-| `manifest` | Manifest, `ManifestContent`, `VaultEntry`, `VaultKeyEntry`, `ItemEntry`, and `SyncRecordEntry` |
+| `manifest` | Manifest, `ManifestContent`, `VaultEntry`, `VaultKeyEntry`, `ItemEntry`, and `SyncRecordEntry`. The fields after `sync_records` are empty here. |
+| `manifest-agent-extension` | The same, with `PairingEntry`, `UseLogSegmentEntry`, `ExposedVersionsEntry`, and the two hashes for the browser extension |
+| `extension-pairing` | Pairing and `PairingContent` |
 | `head` | Head |
 | `secret-key-file` | Secret Key file |
 | `key-package` | Key package |
@@ -300,6 +303,10 @@ A structure without a header, a list, or a sealed box skips the cases that do no
 - `backup` needs a wrong password, which is `E_COMMITMENT`, and a wrong Secret Key, which is `E_SECRET_KEY`. It also needs the keyset of another account with the same two secrets, which is `E_COMMITMENT` on `sealed_backup_key`.
 - `item-version` needs these cases for the order of the checks: two tags in the wrong order and a trailing byte (`E_ORDER`), a second parent that is all zero (`E_VALUE`), a count of 3 tags followed by one tag of length 0 (`E_LIMIT`), and a deleted version with a title that is also cut short (`E_TRUNCATED`).
 - `head` and `secret-key-file` need a wrong checksum, which is `E_CHECKSUM`.
+- `manifest-agent-extension` needs each new list alone and all of them together, each list at its maximum count, and entries of `use_log_segments` and `exposed_versions` whose vault is not in `vaults`, which is allowed. Each part of a sort key needs a pair of entries that differ only there.
+- `manifest-agent-extension` needs a manifest of [the earlier draft](../vault-format.md#manifests-of-the-earlier-draft), which opens, and the same content with 1 and 75 more bytes, which is `E_TRUNCATED`. A `decode` of the earlier content is `E_TRUNCATED` too.
+- `extension-pairing` needs names of 1 and 256 bytes, and of 0 and 257 bytes, which are `E_LIMIT`. It needs an `extension_key` that fails each rule of the [key check](../sync-protocol.md#key-check), which is `E_VALUE`.
+- `extension-pairing` needs a `sealed_length` of 156 and 413, which is `E_LIMIT`, a box that another purpose sealed, which is `E_COMMITMENT`, and content that is valid except for a cut or an extra byte.
 
 ### Keys and algorithms
 
@@ -311,6 +318,7 @@ A structure without a header, a list, or a sealed box skips the cases that do no
 | `sealed-box` | Empty, 1-byte, 32-byte, and 1 MiB plaintext, and each purpose | A wrong key, purpose, and associated data, and a box of 79 bytes |
 | `labelled-value` | Each label with its fields | A wrong label, and a label without its zero byte |
 | `padding` | Content of 0, 508, 509, and 262,140 bytes | Each `E_PADDING` condition |
+| `account-pairing` | An account with one pairing, with 16 pairings, and with none left after a removal, an account whose manifest has the form of [the earlier draft](../vault-format.md#manifests-of-the-earlier-draft), and the state after a master password change | A missing pairing and a changed one, which are `E_HASH`, and the files of two pairings that changed places in the manifest, which is `E_CONTEXT`. Also a pairing of another account and one under another account key, which are `E_CONTEXT`. |
 | `account` | A new account, and the state after each row of the [key change table](../vault-format.md#key-changes) | A missing object and a changed file, which are `E_HASH`, a head and a manifest that disagree, an old keyset with the current manifest, and an item under an old epoch |
 
 A wrong purpose changes the commitment, so its error is `E_COMMITMENT`. Wrong associated data is `E_AUTH`. A box shorter than 80 bytes is `E_TRUNCATED`, and a wrong label is `E_VALUE`.

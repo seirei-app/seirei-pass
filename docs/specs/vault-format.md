@@ -1,7 +1,7 @@
 # Vault format and key hierarchy
 
 - Format version: 1
-- Status: Draft. The [vault core](../../vault/README.md) implements accounts, items, and [local storage](#local-storage). Nothing implements the values for sync, backup files, the Emergency Kit, key changes, or migration yet.
+- Status: Draft. The [vault core](../../vault/README.md) implements accounts, items, [pairings](#type-14-pairing), and [local storage](#local-storage). Nothing implements the values for sync, backup files, the Emergency Kit, key changes, or migration yet.
 
 This document specifies how Seirei Pass derives keys, encrypts vault data, encodes it as bytes, and stores it on a device. Two implementations that follow it, one in BLOOD and one in TypeScript, produce the same bytes from the same inputs.
 
@@ -131,7 +131,7 @@ A value that is signed, hashed, or used as context for a key starts with a label
 enc(label, field, field, ...) = label || 0x00 || the encoding of each field in order
 ```
 
-A label is ASCII text without a zero byte. Each field has a type from the table above. A field whose length can vary MUST be a `bytes`, a `str`, or a `list`, so its length comes first. Two different lists of fields therefore never have the same encoding. Each kind of structure has its own label, so bytes of one kind never pass as another kind. Labels in this document start with `seirei-pass/v1/`. Labels in the sync protocol start with `seirei-pass/sync/v1/`. To decode a labelled value, compare the label and the zero byte first, and then follow the [decoder rules](#decoder-rules). A wrong label is `E_VALUE`.
+A label is ASCII text without a zero byte. Each field has a type from the table above. A field whose length can vary MUST be a `bytes`, a `str`, or a `list`, so its length comes first. Two different lists of fields therefore never have the same encoding. Each kind of structure has its own label, so bytes of one kind never pass as another kind. Labels in this document start with `seirei-pass/v1/`. Labels in the sync protocol start with `seirei-pass/sync/v1/`. Labels that start with `seirei-pass/extension/v1/` are reserved for the [browser extension](browser-extension.md). To decode a labelled value, compare the label and the zero byte first, and then follow the [decoder rules](#decoder-rules). A wrong label is `E_VALUE`.
 
 ### Object header
 
@@ -207,9 +207,15 @@ A decoder MUST NOT return part of an object. It MUST NOT return plaintext before
 | Sync state of a vault, before sealing | 0 bytes | 16,777,216 bytes |
 | Sync record, before sealing | 0 bytes | 1,048,576 bytes |
 | Sync records per account | 0 | 100,000 |
-| Manifest, before sealing | 80 bytes | 16,777,216 bytes |
+| Pairings per account | 0 | 16 |
+| Name of a pairing | 1 byte | 256 bytes |
+| Use log segments per account | 0 | 16,384 |
+| Parts of exposed versions per account | 0 | 4,096 |
+| Manifest, before sealing | 156 bytes | 16,777,216 bytes |
 | Item versions in a backup | 0 | 100,000 |
 | Backup content | 8 bytes | 27,000,000,000 bytes |
+
+A manifest at every maximum count has 16,413,084 bytes, so the counts always reach their limits first. A reader also accepts the 80 bytes of [an earlier draft](#manifests-of-the-earlier-draft).
 
 The largest item version fits in the largest sync payload, 256 KiB. A writer MUST check every limit before it writes. If a change from another device would pass a limit of the account, the app MUST stop before that change and report it. It MUST NOT drop the change.
 
@@ -323,6 +329,7 @@ flowchart TD
     K -->|seals| V[Vault key, one per vault and epoch]
     K -->|seals| D[Device private keys]
     K -->|seals| M[Manifest, sync state, and sync records]
+    K -->|seals| E[Pairing signing seed, one per browser pairing]
     K -->|seals| B[Backup key, one per backup file]
     B -->|seals| BC[Backup content]
     V -->|seals| I[Item key, one per item version]
@@ -340,17 +347,19 @@ flowchart TD
 | Backup key | 32 bytes | `random(32)` | `backup_id` |
 | Device signing seed | 32 bytes | `random(32)` | `device_id` |
 | Device agreement key | 32 bytes | `random(32)`, an X25519 private key | `device_id` |
+| Pairing signing seed | 32 bytes | `random(32)`, one for each [pairing](#type-14-pairing) | `pairing_id` |
 
 These rules apply:
 
-- The unlock key and the device private keys MUST NOT leave the device, even in encrypted form.
+- The unlock key, the device private keys, and the pairing signing seeds MUST NOT leave the device, even in encrypted form.
+- No key in this table ever goes to the browser extension. The extension gets only the public key of a pairing signing seed.
 - The account key MUST leave the device only inside the keyset of a [backup file](#backup-files).
 - A vault key MUST leave the device only in a [key package](#key-package).
 - Each new keyset MUST have a new account key. A keyset and its account key therefore always change together.
 - Each new item version MUST have a new item key. An item key exists only on the device that generated it.
 - `epoch` starts at 1 and grows by 1 with every new vault key. Only the vault key with the highest epoch is current. An app MUST NOT seal anything with an older one.
 - A new vault key MUST come from `random(32)`. It MUST NOT be derived from another key.
-- An app MUST use a key only for the purposes in this document. The sync protocol may also use the device's private keys, with a [label](#labelled-values) of its own.
+- An app MUST use a key only for the purposes in this document. The sync protocol may also use the device's private keys, with a [label](#labelled-values) of its own. A pairing signing seed signs only values whose label starts with `seirei-pass/extension/v1/`.
 
 One account key per device is a proposal, and it is open as [F2](#open-questions-for-guilherme). The threat model asks in TM1 what a revocation must rotate. If all devices shared one account key, a revoked device could use it to open every later vault key that the server gives it. Here, no other device's files or messages depend on a key that the revoked device holds, so a new vault key is enough.
 
@@ -398,8 +407,11 @@ These rules cover the nonce:
 | 9 | Account key | Backup key | Backup bytes `[0..230]` |
 | 10 | Backup key | One chunk of backup content | See [Backup files](#backup-files) |
 | 11 | Account key | Sync record | Sync record bytes `[0..76]` |
+| 15 | Account key | Pairing | Pairing bytes `[0..60]` |
 
-For purposes 1 to 7, 9, and 11, the associated data starts at the object header. It therefore binds the format version, the object type, and every ID, key ID, and length that comes before the sealed box.
+Purposes 12 to 14 and 16 to 18 are [reserved](#reserved-numbers).
+
+For purposes 1 to 7, 9, 11, and 15, the associated data starts at the object header. It therefore binds the format version, the object type, and every ID, key ID, and length that comes before the sealed box.
 
 ### Padding
 
@@ -587,10 +599,25 @@ The sync protocol lists its [requirements on the vault format](sync-protocol.md#
 | 8 | Secret Key file | The Secret Key |
 | 9 | Backup file | A copy of the vaults. See [Backup files](#backup-files). |
 | 10 | Sync record | One entry that the sync protocol stores, such as a notice, a log entry, or a payload in the outbox |
+| 14 | Pairing | The keys of one [browser extension pairing](browser-extension.md#pairing) |
 
 An app MUST NOT send any of these objects to a sync server. Type 9 is the only one that belongs outside the account directory.
 
 `account_id` names the account on this device. Another device of the same person has another `account_id`.
+
+### Reserved numbers
+
+These numbers belong to objects that this document does not define yet. Nothing else may use them. The owner of each row defines the object.
+
+| Object type | Purpose | Key | Object | Owner |
+| --- | --- | --- | --- | --- |
+| 11 | 12, for the content | Scope key | Bundle | [VA-3 to VA-5](agent-access.md#vault-format) |
+| 12 | None, because it uses HPKE | | Use record | [VA-5](agent-access.md#vault-format) |
+| 13 | 14 | Account key | Use log segment | [VA-6](agent-access.md#vault-format) |
+| 15 | 16 | Account key | Exposed versions | [VA-6](agent-access.md#vault-format) |
+| 16 | 17 | Account key | Limits of the browser extension | [XV-9](browser-extension.md#vault-format) |
+| 17 | 18 | Account key | Websites without save offers | [XV-10](browser-extension.md#vault-format) |
+| None, because it is part of an operation | 13 | Vault key | Agent details | [VA-3](agent-access.md#vault-format) |
 
 ### Type 1: Keyset
 
@@ -687,6 +714,11 @@ The plaintext is `ManifestContent`, without padding:
 | `keys` | `list<VaultKeyEntry>` | Sorted by `vault_id \|\| epoch` |
 | `items` | `list<ItemEntry>` | Sorted by `vault_id \|\| item_id \|\| change_id` |
 | `sync_records` | `list<SyncRecordEntry>` | Sorted by `vault_id \|\| record_id` |
+| `pairings` | `list<PairingEntry>` | Sorted by `pairing_id` |
+| `use_log_segments` | `list<UseLogSegmentEntry>` | Sorted by `vault_id \|\| agent_id \|\| first_position` |
+| `exposed_versions` | `list<ExposedVersionsEntry>` | Sorted by `vault_id \|\| agent_id \|\| part` |
+| `extension_limits_hash` | `bytes[32]` | The [limits](browser-extension.md#change-the-limits) of the browser extension. 32 zero bytes mean that the account uses the defaults. |
+| `extension_never_sites_hash` | `bytes[32]` | The [websites without save offers](browser-extension.md#websites-without-save-offers). 32 zero bytes mean that the list is empty. |
 
 | Structure | Fields in order |
 | --- | --- |
@@ -694,17 +726,38 @@ The plaintext is `ManifestContent`, without padding:
 | `VaultKeyEntry` | `vault_id: id`, `epoch: u32` (not 0), `hash: bytes[32]` |
 | `ItemEntry` | `vault_id: id`, `item_id: id`, `change_id: id`, `hash: bytes[32]` |
 | `SyncRecordEntry` | `vault_id: id`, `record_id: id`, `hash: bytes[32]` |
+| `PairingEntry` | `pairing_id: id`, `hash: bytes[32]` |
+| `UseLogSegmentEntry` | `vault_id: id`, `agent_id: bytes[32]`, `first_position: u64` (not 0), `hash: bytes[32]` |
+| `ExposedVersionsEntry` | `vault_id: id`, `agent_id: bytes[32]`, `part: u32` (not 0), `hash: bytes[32]` |
 
 A hash is the SHA-256 of the complete bytes of the object. A `sync_state_hash` of 32 zero bytes means that the vault does not sync. These rules hold for every manifest, and a violation is `E_CONTEXT`. A rule that the content of the manifest alone can break makes the manifest damaged. A rule about a referenced object makes that object damaged. [Opening an account](#opening-an-account) says what the app does in each case.
 
 - Each `vault_id` in `keys`, `items`, and `sync_records` has an entry in `vaults`. A vault with sync records has a sync state.
 - The `epoch` in a `VaultEntry` is the highest epoch in `keys` for that vault, and it is not missing from `keys`.
-- Each referenced object has the type, account, vault, epoch, item, version, and record that its entry names.
+- Each referenced object has the type, account, vault, epoch, item, version, record, and pairing that its entry names.
 - The `epoch` in each item is the one in the `VaultEntry`.
 - Each `account_key_id` is the one in the keyset.
 - The Secret Key file has the `account_id` and the `secret_key_id` that the keyset names.
 
 An item has more than one entry only while it is in conflict. If a vault does not sync, each item MUST have exactly one entry.
+
+An entry in `use_log_segments` or `exposed_versions` can name a vault that is not in `vaults`. This is not an error. A vault can get a new `vault_id` or go away, and the record of what an agent could read there has to stay.
+
+#### Fields without an object yet
+
+Nobody has defined the objects behind `use_log_segments`, `exposed_versions`, `extension_limits_hash`, and `extension_never_sites_hash`. [Reserved numbers](#reserved-numbers) says who will. The fields exist now so that the bytes of the manifest change only once. Until an app implements the object of a field, these rules apply:
+
+- The app MUST write an empty list or 32 zero bytes, and it MUST keep that value in every save.
+- The app MUST decode the field and apply every rule of this section to it.
+- If the field is not empty, a newer app wrote it, and this app cannot check the object. The app MUST NOT open the account, not even as read-only. It MUST tell the person to update the app, as for `E_VERSION`. It MUST NOT write or delete any file.
+
+The app refuses the account, because every other answer hides something. If it ignored the limits, a compromised extension would get more than the person allowed. If it dropped an entry, the next save would delete the object.
+
+#### Manifests of the earlier draft
+
+Before [issue #57](https://github.com/seirei-app/seirei-pass/issues/57), `ManifestContent` ended after `sync_records`, and its smallest size was 80 bytes. An app MUST also open a manifest whose content ends exactly there, and it MUST read the missing fields as empty. The smallest `sealed_length` that a reader accepts is therefore 160. Content that ends later, but before the end of the last field, is `E_TRUNCATED`.
+
+An app MUST NOT write the earlier form. The first save of such an account writes the complete one. Opening the account does not write a manifest. This exception ends when version 1 is final.
 
 ### Type 7: Head
 
@@ -750,6 +803,41 @@ Type 9 is described under [Backup files](#backup-files).
 | 76 | `sealed_record` | `bytes[sealed_length]` |
 
 The [sync protocol](sync-protocol.md) defines the plaintext and says when to add and remove a record.
+
+### Type 14: Pairing
+
+One [pairing](browser-extension.md#pairing) of this account with the extension in one browser profile.
+
+| Offset | Field | Type |
+| --- | --- | --- |
+| 0 | Header, type 14 | `bytes[8]` |
+| 8 | `account_id` | `id` |
+| 24 | `pairing_id` | `id` |
+| 40 | `account_key_id` | `id` |
+| 56 | `sealed_length` | `u32` |
+| 60 | `sealed_pairing` | `bytes[sealed_length]` |
+
+The plaintext is `PairingContent`, without padding:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `name` | `str` | 1 to 256 bytes, for the person |
+| `extension_key` | `bytes[32]` | The Ed25519 public key of the extension |
+| `signing_seed` | `bytes[32]` | The Ed25519 seed of the app for this pairing |
+| `created_at` | `time` | When the person confirmed the pairing |
+
+- `sealed_length` is 157 to 412, which is the content and the 80 bytes that a sealed box adds. Any other value is `E_LIMIT`.
+- `extension_key` MUST pass the [key check](sync-protocol.md#key-check). Otherwise it is `E_VALUE`. A decoder checks this when it reads the field.
+- The app sends the public key of `signing_seed` to the extension, which stores it as `app_key`. The object does not hold it, because the app can derive it.
+- Each pairing has its own `signing_seed`. An app MUST NOT use one for two pairings.
+- The length of the file shows the length of the name. We accept this, because the name says only which browser it is.
+
+A pairing belongs to one account on one device:
+
+- It never syncs, and the sync protocol has no message for it. A newly enrolled device has no pairing.
+- It is not in a [backup file](#backup-files), so a restored account has none.
+- A [key change](#key-changes) that writes a new account key seals every pairing again. The pairing keeps its content and its `pairing_id`, so the person does not connect the browser again.
+- An app that restores a [copy of the account directory](#opening-an-account) on another computer deletes every pairing.
 
 ## Recovery
 
@@ -833,6 +921,7 @@ A backup leaves out these things:
 
 - The Secret Key. The app MUST NOT write it to the backup folder.
 - Vault keys, device private keys, and sync state. Someone who opens a backup cannot read later sync data or act as a device.
+- [Pairings](#type-14-pairing). Someone who opens a backup cannot act as the app toward a browser.
 - Deleted versions, and items of type 3.
 - Every [archived vault](sync-protocol.md#the-archive). A backup has no mark for an archive, so a restore would otherwise turn it into an active vault.
 
@@ -869,6 +958,7 @@ These rules apply to the import:
 - Each item version becomes a new item, with a new `item_id`, a new `change_id`, and no `parents`. `wall` and `counter` are set as for a local edit. An item in conflict therefore becomes several items. The vault settings item gets the new `vault_id` as its `item_id`. If it is in conflict, the app keeps only the version with the greatest `wall`, then `counter`, then `change_id`.
 - On a device without an account, the app creates a new account with its own `account_id`, account key, and device keys. It MAY use the same master password and Secret Key.
 - The app MUST NOT use the keyset or the account key of the backup for anything else.
+- The import adds no pairing, and it does not change the pairings that the account already has.
 
 ## Device keys
 
@@ -921,9 +1011,11 @@ To seal something again, the app opens it and seals the same plaintext with a ne
 
 | Change | New values | Objects written again |
 | --- | --- | --- |
-| Master password, KDF parameters, or account key | KDF salt, account key, `account_key_id` | Keyset, every vault key, device key, every sync state, and every sync record |
+| Master password, KDF parameters, or account key | KDF salt, account key, `account_key_id` | Keyset, every vault key, device key, every sync state, every sync record, and every pairing |
 | Secret Key | The same, and the Secret Key and `secret_key_id` | The same, and the Secret Key file |
 | Vault key | Vault key, next `epoch` | Vault key, and `epoch` and `sealed_item_key` in every item of the vault |
+
+Whoever defines an object for a [reserved number](#reserved-numbers) under the account key adds it to the first row.
 
 Every change also writes a new manifest and a new head. A change that writes a keyset needs a new unlock key, so the app MUST ask for the master password first and MUST open the current keyset with it.
 
@@ -971,7 +1063,7 @@ accounts/<account_id>/
 ```
 
 - `<account_id>`, `<secret_key_id>`, and `<sha256>` are lowercase hexadecimal.
-- `objects/` holds types 1 to 6 and type 10. The name of each file is the SHA-256 of its bytes. An app MUST NOT change a file in this directory after it has its final name.
+- `objects/` holds types 1 to 6, type 10, and type 14. The name of each file is the SHA-256 of its bytes. An app MUST NOT change a file in this directory after it has its final name.
 - `head` is a type 7 object. `secret-keys/` holds type 8 objects.
 - On macOS and Linux, directories MUST have mode `0700` and files MUST have mode `0600`. On Windows, only the user's account may have access.
 - To create an account, the app creates the directories and flushes their parents before the first commit.
@@ -983,7 +1075,7 @@ The platform's data directory that contains `accounts/` is a product decision.
 
 ### Commit protocol
 
-A save changes any number of objects: items, vault keys, sync states, and sync records such as notices and log entries. It becomes visible at one moment, when the new head replaces the old one. "Flush" means that the bytes reach stable storage. On macOS, that needs `F_FULLFSYNC`, because `fsync` alone does not flush the drive's cache. There, the app MAY use `fsync` in steps 2 to 4, because the `F_FULLFSYNC` in step 5 also flushes what `fsync` sent to the drive before it.
+A save changes any number of objects: items, vault keys, pairings, sync states, and sync records such as notices and log entries. It becomes visible at one moment, when the new head replaces the old one. "Flush" means that the bytes reach stable storage. On macOS, that needs `F_FULLFSYNC`, because `fsync` alone does not flush the drive's cache. There, the app MAY use `fsync` in steps 2 to 4, because the `F_FULLFSYNC` in step 5 also flushes what `fsync` sent to the drive before it.
 
 1. Encode every new object in memory. Decode each one again, and compare the result with the input.
 2. For each new object, write a temporary file in the target directory, flush it, close it, and rename it to its final name. If a file with that name exists and its hash matches, flush it and keep it.
@@ -1000,7 +1092,7 @@ These rules cover errors:
 - If a step before step 6 fails, the save failed and the old state stands.
 - If step 6 or step 7 fails, the result is unknown. The app MUST read `head` again and continue from the state that it finds. It MUST NOT report success until a flush succeeds.
 - A failure in step 9 is harmless. The app MUST try again at the next start.
-- An app MUST NOT delete a file until the head that makes it unreachable has reached stable storage. Step 9 therefore runs only after step 7 succeeded.
+- An app MUST NOT delete a file until the head that makes it unreachable has reached stable storage. Step 9 therefore runs only after step 7 succeeded. An object that the person removed in memory, such as a pairing, stays reachable until then.
 - An app MUST NOT skip a flush to be faster.
 - These guarantees need a flush for directories. BLOOD 0.0.30 has none on Windows. The app MUST NOT hold real passwords on a platform until it has an equivalent there and a test that proves it.
 
@@ -1025,9 +1117,9 @@ The flush in step 8 matters after a crash between steps 6 and 7 of a commit. The
 
 If the directory has no `head`, the creation of the account did not finish. The app MUST ask the person before it deletes that directory.
 
-If the app finds a missing or damaged object after step 6, it MUST report the object and open the account as read-only. If a vault key is damaged, the items that it opens are `E_CONTEXT`. It MUST NOT delete the entry, replace it with an empty one, or save until the person decides what to do. If `head`, the keyset, or the manifest is damaged, the app MUST stop. It MUST NOT delete any file in that case.
+If the app finds a missing or damaged object after step 6, it MUST report the object and open the account as read-only. If a vault key is damaged, the items that it opens are `E_CONTEXT`. A damaged pairing does not stop the other pairings, which keep working in a read-only account. It MUST NOT delete the entry, replace it with an empty one, or save until the person decides what to do. If `head`, the keyset, or the manifest is damaged, the app MUST stop. It MUST NOT delete any file in that case.
 
-A copy of the account directory also holds the device's private keys. If it is opened on two computers, both act as the same device. An app that restores a copy on another computer MUST generate new device keys, and the person must enroll that device again.
+A copy of the account directory also holds the device's private keys. If it is opened on two computers, both act as the same device. An app that restores a copy on another computer MUST generate new device keys, and the person must enroll that device again. It MUST also delete every pairing in the same commit, because the browsers of the first computer trust those keys. The same commit deletes the objects behind `extension_limits_hash` and `extension_never_sites_hash`, once they exist.
 
 ## Versions and migration
 
@@ -1035,6 +1127,8 @@ A copy of the account directory also holds the device's private keys. If it is o
 - All objects that a head reaches MUST have the same format version as the head. The keyset in a backup MUST have the same version as the backup. Another version is `E_VERSION`.
 - An app that finds a newer version MUST NOT write to the account directory. It MUST tell the person to update the app.
 - An app MUST NOT write a version older than the one it found.
+
+The first rule applies once version 1 is final. Until then, [version 1 can change](#vault-format-and-key-hierarchy) and keeps its number. The [design principles](../design-principles.md#proof-for-each-change-type) still require that an app opens an account that `main` wrote before the change, so a change to the draft says how. So far there is one such change, the [new fields of the manifest](#manifests-of-the-earlier-draft). An older build of the app cannot open an account after a newer build saved it. It reports a damaged manifest and deletes nothing.
 
 A migration follows these steps:
 
@@ -1057,7 +1151,8 @@ An app MUST follow these rules:
 - Hold the password, the Secret Key, and every private or symmetric key in the table under [Key hierarchy](#key-hierarchy) in a type that must be wiped and that does not print its content. In BLOOD 0.0.30 that type is `std.crypto.Secret`.
 - Wipe `stretched`, `prk`, `okm`, and the unlock key as soon as the next step has used them.
 - Hold the titles and the websites of the [index](browser-extension.md#index-of-websites) in such a type too, with every changed copy that a search needs, and every result that holds one. They are not keys, but they show where a person has an account. Wipe an entry when an edit replaces or removes it, and never write the index to the disk, a log, or an error.
-- On lock, wipe every key, every decrypted item, and the index, also if it is not complete, and drop the objects that held them.
+- Hold the content of a [pairing](#type-14-pairing) in such a type. Wipe its `signing_seed` as soon as the person removes the pairing or cancels an attempt to pair, also before the commit.
+- On lock, wipe every key, every decrypted item, every pairing, and the index, also if it is not complete, and drop the objects that held them.
 - Keep the item keys and decrypted secret fields only while the app needs them.
 - Never use a real secret in a `--dev` build.
 
@@ -1083,7 +1178,7 @@ BLOOD 0.0.30 sets these limits. [Appendix A](#appendix-a-what-blood-provides) li
 
 **A fixed layout instead of CBOR.** BLOOD has a `cbor` package with deterministic encoding. A CBOR decoder must still reject long integer forms, indefinite lengths, unsorted maps, and duplicate keys, and two libraries must agree on all of those cases. A fixed layout has no such choices, and its header bytes serve directly as associated data. The cost is that every new field needs a new format version.
 
-**Files instead of SQLite.** BLOOD has a SQLite implementation, `bsqlite`. This format needs one operation from a database, an atomic change of many objects. Immutable files and one rename provide it with less code to trust. The cost is that each save writes a new manifest, which can reach 15 MB at the maximum counts.
+**Files instead of SQLite.** BLOOD has a SQLite implementation, `bsqlite`. This format needs one operation from a database, an atomic change of many objects. Immutable files and one rename provide it with less code to trust. The cost is that each save writes a new manifest, which can reach 16 MB at the maximum counts.
 
 **One lane for Argon2id.** `crypto.awslc` and `std.crypto` both compute all lanes on one thread. More lanes would help an attacker with parallel hardware and would not make unlocking faster. RFC 9106 recommends 3 passes and 64 MiB when memory is limited. The default here uses 4 times that memory.
 

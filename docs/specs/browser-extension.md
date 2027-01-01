@@ -302,12 +302,14 @@ Whoever stands between the two must choose a key in step 2 or 3 before it knows 
 
 The extension keeps its key pair in IndexedDB as a `CryptoKey` that cannot be exported, and the `app_key`.
 
-The app keeps a **pairing object** in the account: a random `pairing_id`, a name, the extension's public key, the app's signing seed, and the time of the pairing. The account key seals it, like the device keys. [XV-4](#vault-format) lists what the vault format needs for this.
+The app keeps a **pairing object** in the account: a random `pairing_id`, a name, the extension's public key, the app's signing seed, and the time of the pairing. The account key seals it, like the device keys. The vault format defines [its bytes](vault-format.md#type-14-pairing).
 
-- The app stores a new pairing with one [commit](vault-format.md#commit-protocol), after the person confirmed it and before it tells the extension that the pairing worked. If the commit fails, the pairing failed. If it stays `Unconfirmed` after another `save`, the app also reports a failure, and removes the pairing again with the next commit that works. Until then, its list shows the pairing. This commit also saves the person's other edits, because the vault core has one commit for all changes.
+The app makes the signing seed in step 3, before the person has confirmed anything. Until step 6, the seed is only in memory, in a type that is wiped. A failed or cancelled attempt, a new attempt, and a lock wipe it.
+
+- The app stores a new pairing with one [commit](vault-format.md#commit-protocol), after the person confirmed it and before it tells the extension that the pairing worked. If the commit fails, the pairing failed. If it stays `Unconfirmed` after another `save`, the app also reports a failure, and removes the pairing again with the next commit that works. Until then, its list shows the pairing, and the pairing cannot sign. This commit also saves the person's other edits, because the vault core has one commit for all changes.
 - An account that is open as read-only cannot get a new pairing. Its stored pairings keep working.
 - The app lists every pairing with its name, its day, and its last use since the app started. It MUST NOT write to the disk for a last use, because each write is a full commit.
-- The person can remove a pairing without the master password. The commit removes the object, and the app ends the session at once.
+- The person can remove a pairing without the master password. The app ends the session and wipes the signing seed at once, and the commit removes the object. If the commit fails, the pairing is still on the disk and comes back at the next unlock. The app MUST say so, and the next commit that works removes it.
 - A pairing belongs to one device. It never syncs, and it is not in a backup file.
 
 ### Session
@@ -934,23 +936,29 @@ This page changes no other specification. The changes below are needed before an
 - **XV-3. Confirmation.** Add a field kind for "confirm in the app before filling", with one `u8` as its value. [EX-6](#decisions) decides this setting. It also covers a `copy` ([EX-24](#decisions)). An item without the field does not ask.
 
   An app that does not know a kind treats the whole item as [read-only](vault-format.md#item-type-numbers). Every device needs each of XV-1 to XV-3 and XV-8 before the first login uses it.
-- **XV-4. Pairing object.** Add an object type and a sealed box purpose, with the account key as the key.
+- **XV-4. Pairing object.** Done in [issue #57](https://github.com/seirei-app/seirei-pass/issues/57). [Type 14](vault-format.md#type-14-pairing), with the purpose 15, holds one pairing. These details were open, and the recommended defaults are:
+  - A name has 1 to 256 bytes, like the name of an agent. The app does not look at its characters.
+  - The content has no padding. The size of the file shows only the length of the name.
+  - A stored `extension_key` that fails the key check is `E_VALUE`.
+  - Two pairings can have the same name or the same `extension_key`. The `pairing_id` tells them apart.
+
+  This is what the change had to do:
   - Like the [device key](vault-format.md#type-4-device-key), the object names the account, itself, the `account_key_id`, and the `sealed_length` in front of the sealed box, and these bytes are the associated data. The plaintext is `name: str`, `extension_key: bytes[32]`, `signing_seed: bytes[32]`, and `created_at: time`.
-  - The [manifest](vault-format.md#type-6-manifest) needs a new list, `pairings`, with `pairing_id: id` and `hash: bytes[32]`, sorted by `pairing_id`. Without an entry, the [commit protocol](vault-format.md#commit-protocol) deletes the object as unreachable. The manifest has a fixed list of fields, so this changes the bytes of every manifest, its smallest size, and its test vectors. The format permits this until version 1 is final. VA-6 of [agent access](agent-access.md#required-changes-to-other-specs) also adds lists, so one change should define the order of all of them.
+  - The [manifest](vault-format.md#type-6-manifest) needs a new list, `pairings`, with `pairing_id: id` and `hash: bytes[32]`, sorted by `pairing_id`. Without an entry, the [commit protocol](vault-format.md#commit-protocol) deletes the object as unreachable. The manifest has a fixed list of fields, so this changes the bytes of every manifest, its smallest size, and its test vectors. The format permits this until version 1 is final. VA-6 of [agent access](agent-access.md#required-changes-to-other-specs) also adds lists, so the same change defined the order of all of them, with the fields of XV-9 and XV-10.
   - Each [key change](vault-format.md#key-changes) that writes a new account key must seal every pairing again. An app that restores a copy of the account on another computer makes new device keys, and it must delete the pairings then.
   - A limit of 16 pairings for each account.
-- **XV-5. Labels.** Reserve `seirei-pass/extension/v1/` for the labels on this page. The format says today that its labels start with `seirei-pass/v1/`.
-- **XV-6. Key hierarchy.** Add two rows to the [key table](vault-format.md#key-hierarchy): the signing seed of a pairing, 32 bytes, `random(32)`, sealed with the account key, and the two keys of a session, 32 bytes each, derived and never stored. State that a pairing seed never leaves the device, and that no key of the vault goes to the extension. The rule that a key serves only the purposes in that document then covers both.
-- **XV-7. Test vectors.** Add the groups `extension-pairing`, `extension-session`, `extension-limits`, and `extension-never-sites` to the [plan](test-vectors/README.md#plan).
+- **XV-5. Labels.** Done in [issue #57](https://github.com/seirei-app/seirei-pass/issues/57). The format [reserves](vault-format.md#labelled-values) `seirei-pass/extension/v1/` for the labels on this page.
+- **XV-6. Key hierarchy.** Done in [issue #57](https://github.com/seirei-app/seirei-pass/issues/57) for the signing seed of a pairing. The [key table](vault-format.md#key-hierarchy) has its row, and the rules say that the seed never leaves the device and that no key of the vault goes to the extension. Still missing is the row for the two keys of a session, 32 bytes each, derived and never stored. It belongs to the change that defines the exact bytes of a [session](#session).
+- **XV-7. Test vectors.** The group `extension-pairing` exists for the pairing object. Still missing are its cases for the messages and the code of a [pairing](#pairing), and the groups `extension-session`, `extension-limits`, and `extension-never-sites` in the [plan](test-vectors/README.md#plan).
 - **XV-8. Previous passwords.** Add a field kind for a password that an update replaced, with the password and the time of the change, and a limit of 5 for each item, the newest first. An item version has at most 261,120 bytes and one password can have 131,072, so very long passwords may not fit five times. The app then drops the oldest ones until the item fits, and says so before the person confirms the change. The format has no history of an item today: an item version replaces its parents. [EX-27](#decisions) decides this. Old passwords then also stay in each backup file.
-- **XV-9. Limits.** Add an object type for the [limits](#change-the-limits) and a sealed box purpose, with the account key as the key.
+- **XV-9. Limits.** Add an object type for the [limits](#change-the-limits) and a sealed box purpose, with the account key as the key. The format [reserves](vault-format.md#reserved-numbers) type 16 and purpose 17.
   - The object names the account and the `account_key_id` in front of the sealed box, and these bytes are the associated data. The plaintext is eight `u32` values in this order: items in a minute and in a day, sites in a minute and in a day, searches in a minute, windows for writes in a minute and in a day, and other windows in a minute. A value outside its range is `E_VALUE`.
-  - The [manifest](vault-format.md#type-6-manifest) needs one new field, `extension_limits_hash: bytes[32]`. 32 zero bytes mean that the account uses the defaults. This changes the bytes of every manifest, so it belongs into the same change as the lists of XV-4 and VA-6.
+  - The [manifest](vault-format.md#type-6-manifest) has the field `extension_limits_hash: bytes[32]` since [issue #57](https://github.com/seirei-app/seirei-pass/issues/57). 32 zero bytes mean that the account uses the defaults. Until the object exists, the app [refuses an account](vault-format.md#fields-without-an-object-yet) with another value.
   - Each [key change](vault-format.md#key-changes) that writes a new account key must seal the object again. An app that restores a copy of the account on another computer deletes it together with the pairings. The object never syncs and is not in a backup file.
-- **XV-10. Websites without save offers.** Add an object type for [this list](#websites-without-save-offers) and a sealed box purpose, with the account key as the key.
+- **XV-10. Websites without save offers.** Add an object type for [this list](#websites-without-save-offers) and a sealed box purpose, with the account key as the key. The format [reserves](vault-format.md#reserved-numbers) type 17 and purpose 18.
   - The object names the account, the `account_key_id`, and the `sealed_length` in front of the sealed box, and these bytes are the associated data. The content is `sites: list<str>`, sorted by the UTF-8 bytes. Add its [limits](vault-format.md#limits): 1 to 1,000 entries of 1 to 253 bytes each. The [decoder rules](vault-format.md#decoder-rules) give the errors for a wrong count, length, or order. An entry that is not a site or a host in the form of [rule 2](#rules) is `E_VALUE`.
   - The content is [padded](vault-format.md#padding) like an item on disk, so that the size of the file does not show the exact number of entries.
-  - The [manifest](vault-format.md#type-6-manifest) needs one new field, `extension_never_sites_hash: bytes[32]`. 32 zero bytes mean that the list is empty. This belongs into the same change as XV-4, XV-9, and VA-6.
+  - The [manifest](vault-format.md#type-6-manifest) has the field `extension_never_sites_hash: bytes[32]` since [issue #57](https://github.com/seirei-app/seirei-pass/issues/57). 32 zero bytes mean that the list is empty. Until the object exists, the app [refuses an account](vault-format.md#fields-without-an-object-yet) with another value.
   - The rules of XV-9 for key changes, for a restored copy, for sync, and for backup files apply. [EX-34](#open-questions) can change the last two.
 
 ### Vault core
@@ -958,7 +966,11 @@ This page changes no other specification. The changes below are needed before an
 The code in [`vault/`](../../vault/README.md) follows the format, so the changes above also change it. It needs these parts in addition:
 
 - **XC-1.** Done in [issue #49](https://github.com/seirei-app/seirei-pass/issues/49). The [`Crypto`](../../vault/crypto.blood) interface signs with Ed25519, checks a key and a signature by the [verification rule](sync-protocol.md#ed25519-verification-rule), and computes X25519 shared secrets.
-- **XC-2.** `Account` needs functions to add, list, use, and remove a pairing. The signing seed SHOULD stay inside: the app passes the bytes to sign and gets the signature.
+- **XC-2.** Done in [issue #57](https://github.com/seirei-app/seirei-pass/issues/57). The signing seed stays inside `Account`:
+  - `start_pairing` makes the key pair of step 3 and returns `app_key`. `cancel_pairing` ends the attempt.
+  - `finish_pairing` takes the name and the `extension_key` after step 6, and adds the pairing in memory. `save` commits it. The app calls it only after the person confirmed the code and entered the master password. The function cannot check either. Still missing is a function that [checks the master password](vault-format.md#checking-the-master-password), which XC-6 needs too.
+  - `pairings` lists the pairings. `sign_for_pairing` signs a value whose label starts with `seirei-pass/extension/v1/`, and refuses any other. Neither one writes to the disk, and both work in a read-only account.
+  - `remove_pairing` wipes the signing seed at once. The next `save` that works removes the object.
 - **XC-3.** Done in [issue #51](https://github.com/seirei-app/seirei-pass/issues/51), and in [issue #53](https://github.com/seirei-app/seirei-pass/issues/53) for the stored websites. This page said before that `items` and `with_item` are enough. They are enough to read the items, but `Account` must own the [index](#index-of-websites), so that each edit updates it and `lock` wipes it. `build_index` reads the items in steps, `unread_items` lists those that it could not read, `match_page` answers a `match`, with or without the shortcut, and `search_items` answers a `search`. `Field.website` makes a website field, and `Field.as_website` reads one. Still missing for the messages: a check of one login against an origin, for a `fill` and for the mark of a search result.
 - **XC-4.** Add a function that generates a password from `std.sys.Random`, with every allowed character equally likely. The result MUST be in a type that is wiped.
 - **XC-5.** Saving needs no new function to write: `add_item`, `update_item`, and `save` exist. The app needs a way to undo one edit that is not saved, for a commit that ended with `Rejected` or `Failed`. A later `save` would otherwise store a login that the person believes was not saved. This does not help after `Unconfirmed`, because the item then counts as saved. The app calls `save` again there. An undo must also update the [index](#index-of-websites), through the same function as every other edit.
@@ -968,7 +980,7 @@ The code in [`vault/`](../../vault/README.md) follows the format, so the changes
 
 ### Sync protocol
 
-- **XS-1.** No change to messages or the server. State that pairings, the limits of XV-9, and the list of XV-10 never sync, and that a restored or newly enrolled device has none. A login that the browser saved is an ordinary edit, so it needs no change either.
+- **XS-1.** No change to messages or the server. Done for pairings in [issue #57](https://github.com/seirei-app/seirei-pass/issues/57): the [sync protocol](sync-protocol.md#roles-and-trust) says that they never sync. Still missing is the same for the limits of XV-9 and the list of XV-10, and that a restored or newly enrolled device has none. A login that the browser saved is an ordinary edit, so it needs no change either.
 
 ### Agent access and command-line client
 

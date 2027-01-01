@@ -66,6 +66,7 @@ This protocol is secure only if `docs/specs/vault-format.md` provides the follow
 The server is an untrusted store. It keeps encrypted, signed operations in order and returns them. It does not merge, decrypt, or interpret vault data.
 
 - The client MUST NOT send plaintext, a vault key, an account key, an item key, a private key, the master password, the Secret Key, or any value derived from the master password or the Secret Key.
+- The client MUST NOT send a [pairing](vault-format.md#type-14-pairing) with the browser extension or anything from one, not even encrypted. A pairing belongs to one device. A newly enrolled or restored device has none, and no operation mentions them.
 - The client MUST treat every server response as hostile input. A `200` status is a claim, not evidence.
 - The client MUST verify every operation itself before it uses the operation, even if the server claims to have verified it.
 - Every feature except sync MUST work without a server. A sync failure MUST NOT block reading or editing the local vault.
