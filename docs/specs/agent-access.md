@@ -704,7 +704,7 @@ new:     agent agreement key -> scope key (one per bundle) -> displayed versions
 
   The [manifest](vault-format.md#type-6-manifest) has the list `use_log_segments`, sorted by `vault_id || agent_id || first_position`, and a second list, `exposed_versions`, sorted by `vault_id || agent_id || part`. An entry of the second list names an object of type 15, under purpose 16. It holds the [exposed versions](#exposure-list) that the log does not hold, as pairs of `item_id` and `change_id`. `part` counts from 1, so that a list can outgrow one object. Until the objects exist, the app [refuses an account](vault-format.md#fields-without-an-object-yet) in which one of the lists is not empty.
 
-  This page said before that the second list is "in the same object", which could mean the manifest or the segment. It is in the manifest, for these reasons:
+  This page said before that the second list is "in the same object", which could mean the manifest or the segment. It is in the manifest. Guilherme decided this on 2027-01-01, for [pull request #58](https://github.com/seirei-app/seirei-pass/pull/58), for these reasons:
   - **A segment can lose them.** An agent that never used a secret has no segment, but it can have many exposed versions. A segment without records has no first position of its own, so two of them would have the same key in the sorted list. The app also rewrites segments to delete old records, and it never deletes an exposed version.
   - **The manifest itself cannot hold them all.** One bundle can expose 1,024 versions, and each save writes the whole manifest. The manifest therefore holds only the hash of each part.
   - **There is one place for them.** An exposed version is never in a segment, so two places cannot disagree.
