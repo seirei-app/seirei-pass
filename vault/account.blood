@@ -1048,8 +1048,11 @@ priv fn Account.clean_up_files(mut a: Account) needs { SecretKeyStore, std.sys.F
 /// Wipes every key, every decrypted item, every pairing, an unfinished attempt to pair, and the index, and
 /// releases the lock. Unsaved edits are lost. It tries once more to record a removal after `NotRecorded`.
 pub fn Account.lock(move a: Account) needs { std.sys.Fs } {
-    for i in 0..a.pairings.len() { let _ = a.record_removal(i) }
-    let Account { lock_file, key, keys, items, pairings, pairing_attempt, index, .. } = a
+    let unrecorded: Vec<Id<PairingTag>> = []
+    for i in 0..a.pairings.len() {
+        if a.pairings[i].stage == .Unrecorded { unrecorded.push(a.pairings[i].pairing_id) }
+    }
+    let Account { root, lock_file, key, keys, items, pairings, pairing_attempt, index, .. } = a
     wipe_account_key(move key)
     Vec.drain_with(move keys) { move slot =>
         let VaultKeySlot { key, hash: _, unsaved: _ } = slot
@@ -1059,5 +1062,7 @@ pub fn Account.lock(move a: Account) needs { std.sys.Fs } {
     Vec.drain_with(move pairings) { move slot => wipe_pairing_slot(move slot) }
     wipe_optional_seed(move pairing_attempt)
     wipe_index(move index)
+    // After the wipes, because a broken disk can keep a write waiting.
+    for pairing in unrecorded { let _ = try block_pairing(root, pairing) }
     std.sys.close_quiet(move lock_file)
 }

@@ -291,3 +291,22 @@ test "the next open finishes a cleanup that failed before a lock" {
         let _ = unfinished
     }
 }
+
+test "a lock records a removal that the disk refused before" {
+    provide { PairingDisk } {
+        let id = paired_account(["Chrome", "Brave"])?
+        let chrome: Id<PairingTag> = Id { raw: [0u8; 16] }
+        let brave = chrome
+        {
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            chrome = pairing_named(a, "Chrome")?
+            brave = pairing_named(a, "Brave")?
+            Faults.arm(Plan { at: 1, sticky: true })
+            assert (try a.remove_pairing(chrome)) == .Err(.NotRecorded) && (try a.remove_pairing(chrome)) == .Err(.NotRecorded)
+            assert !signs(a, chrome) && names_of(a).contains("Chrome PairingState.Removed")
+            Faults.arm(Plan {})
+        }
+        expect_stopped(id, chrome, brave, "after the lock")?
+    }
+}

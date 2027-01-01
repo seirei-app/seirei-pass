@@ -323,6 +323,13 @@ priv fn pairings_work(accounts: str, id: seirei.vault.Id<seirei.vault.AccountTag
         if !check(restored, "With the files back, the account is not read-only, and both pairings sign.") { return false }
         a.remove_pairing(chrome.id)?
         if !check(!signs(a, chrome), "The first pairing is removed without a password, and cannot sign, also before the save.") { return false }
+    }
+    {
+        let a = seirei.vault.Account.open(accounts, id, password, .None)?
+        defer a.lock()
+        std.sys.Stdio.eprintln("After a lock without a save, and another open:")
+        let stopped = list_pairings(a) == 2 && !signs(a, chrome) && signs(a, brave)
+        if !check(stopped, "The removed pairing still cannot sign. The other one does.") { return false }
         a.save()?
     }
     let a = seirei.vault.Account.open(accounts, id, password, .None)?
