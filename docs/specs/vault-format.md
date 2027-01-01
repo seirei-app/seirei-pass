@@ -135,7 +135,7 @@ A label is printable ASCII text, so it has no zero byte. Each field has a type f
 
 ### Object header
 
-Every file in this format, except the lock file, starts with this header:
+Every file in this format, except the lock file and the [block files](#blocked-pairings), starts with this header:
 
 | Offset | Field | Type | Value |
 | --- | --- | --- | --- |
@@ -842,6 +842,22 @@ A pairing belongs to one account on one device:
 - A [key change](#key-changes) that writes a new account key seals every pairing again. The pairing keeps its content and its `pairing_id`, so the person does not connect the browser again.
 - An app that restores a [copy of the account directory](#opening-an-account) on another computer deletes every pairing.
 
+#### Blocked pairings
+
+A commit can end without a clear result. If the app then reports that a pairing failed, and the disk does not accept another commit, the next open would find the pairing and use it. The same happens if the person removes a pairing and the commit of the removal fails. A **block file** prevents both. Its path is `objects/blocked-<pairing_id>`.
+
+- **A blocked pairing MUST NOT sign.** While anything has the name of its block file, the app MUST NOT use the pairing, whatever the file contains, and also if it is not a regular file. If the app cannot tell whether the file exists, the pairing counts as missing, which is `E_HASH`.
+- **A new pairing starts blocked.** The app makes the block file in step 2 of the [commit protocol](#commit-protocol), so it is on stable storage before a head can reach the pairing. After step 7, the app deletes the block file and flushes `objects/`. Only then does it report success. If this last part fails, the save is not confirmed, and the next save tries it again.
+- **A removal blocks first.** The app makes the block file and flushes `objects/` before it tells the person that the pairing is removed. This also works in a read-only account. A pairing that is still blocked from its own commit needs no second write. If the app cannot make the file, it MUST say that the removal is not stored and that the pairing can come back.
+- At an open, the app treats a blocked pairing as one that the person removed. It reports no damage, and the next commit leaves the pairing out.
+- The app deletes a block file in step 9 if the durable head has no entry for its pairing. It MUST NOT delete one in any other case, except after the commit of a new pairing as above.
+
+A crash between step 7 and the end of a save can therefore leave everything in the new state except a new pairing, which stays blocked. Nobody has told the extension yet that it works, so the person connects the browser again.
+
+One case has no answer, because no write can prove its own failure. If the deletion of the block file takes effect, reports an error, and the disk then accepts nothing more, the app cannot know whether the next open finds the file. It MUST NOT report such a pairing as failed or removed. It says that the result is unknown.
+
+A block file is empty, and the app does not read it. It has no protection against someone who can write to the account directory. Such a person can also put back an [old copy](../threat-model.md#devices) of the account (T20).
+
 ## Recovery
 
 Guilherme chose two recovery aids for the first version: a mandatory Emergency Kit and periodic encrypted backup files. The first version has no recovery through a server, email, security questions, or a secret shared among other people. The app MUST tell the person before setup ends that nobody can recover a forgotten master password.
@@ -1063,10 +1079,11 @@ accounts/<account_id>/
     head
     secret-keys/<secret_key_id>
     objects/<sha256>
+    objects/blocked-<pairing_id>
 ```
 
-- `<account_id>`, `<secret_key_id>`, and `<sha256>` are lowercase hexadecimal.
-- `objects/` holds types 1 to 6, type 10, and type 14. The name of each file is the SHA-256 of its bytes. An app MUST NOT change a file in this directory after it has its final name.
+- `<account_id>`, `<secret_key_id>`, `<sha256>`, and `<pairing_id>` are lowercase hexadecimal.
+- `objects/` holds types 1 to 6, type 10, and type 14, and the empty [block files](#blocked-pairings). The name of each object is the SHA-256 of its bytes. An app MUST NOT change a file in this directory after it has its final name.
 - `head` is a type 7 object. `secret-keys/` holds type 8 objects.
 - On macOS and Linux, directories MUST have mode `0700` and files MUST have mode `0600`. On Windows, only the user's account may have access.
 - To create an account, the app creates the directories and flushes their parents before the first commit.
@@ -1081,20 +1098,21 @@ The platform's data directory that contains `accounts/` is a product decision.
 A save changes any number of objects: items, vault keys, pairings, sync states, and sync records such as notices and log entries. It becomes visible at one moment, when the new head replaces the old one. "Flush" means that the bytes reach stable storage. On macOS, that needs `F_FULLFSYNC`, because `fsync` alone does not flush the drive's cache. There, the app MAY use `fsync` in steps 2 to 4, because the `F_FULLFSYNC` in step 5 also flushes what `fsync` sent to the drive before it.
 
 1. Encode every new object in memory. Decode each one again, and compare the result with the input.
-2. For each new object, write a temporary file in the target directory, flush it, close it, and rename it to its final name. If a file with that name exists and its hash matches, flush it and keep it.
+2. For each new object, write a temporary file in the target directory, flush it, close it, and rename it to its final name. If a file with that name exists and its hash matches, flush it and keep it. Also make and flush the [block file](#blocked-pairings) of each new pairing.
 3. Do the same for a new Secret Key file or credential store entry, and then for the new manifest. The manifest's `sequence` is the current value + 1.
 4. Flush the directories `objects/` and `secret-keys/`.
 5. Write the new head to a temporary file, flush it, and close it.
 6. Rename that file over `head`. This step is the commit.
 7. Flush the account directory.
-8. Report success.
-9. Delete the objects, Secret Key files, and temporary files that the new head does not reach. Leave every file whose name does not have one of the forms in the [layout](#layout).
+8. Delete the block file of each new pairing, and flush `objects/`. Report success.
+9. Delete the objects, block files, Secret Key files, and temporary files that the new head does not reach. A file that cannot be deleted MUST NOT stop the deletion of the others. Leave every file whose name does not have one of the forms in the [layout](#layout).
 
 These rules cover errors:
 
 - If a step before step 6 fails, the save failed and the old state stands. The objects that it already wrote are unreachable. The app SHOULD delete them at the start of the next save, also if that save has nothing left to write, and MUST try at the next start.
 - If step 6 or step 7 fails, the result is unknown. The app MUST read `head` again and continue from the state that it finds. It MUST NOT report success until a flush succeeds.
-- A failure in step 9 is harmless. The app MUST try again at the next start.
+- If step 8 fails, the commit stands, but the app MUST NOT report success. It tries step 8 again with the next save.
+- A failure in step 9 is harmless. The app MUST try again with the next save and at the next start. The directory itself shows what is left, so nothing else has to be remembered.
 - An app MUST NOT delete a file until the head that makes it unreachable has reached stable storage. Step 9 therefore runs only after step 7 succeeded. A pairing that the person removed in memory stays reachable until then.
 - An app MUST NOT skip a flush to be faster.
 - These guarantees need a flush for directories. BLOOD 0.0.30 has none on Windows. The app MUST NOT hold real passwords on a platform until it has an equivalent there and a test that proves it.
@@ -1111,7 +1129,7 @@ A filesystem that cannot replace a file with an atomic rename cannot hold an acc
 4. Read the Secret Key file, or the credential store entry, that the keyset names. If it is missing or damaged, ask the person for the Secret Key.
 5. Derive the unlock key, and open the keyset.
 6. Read and open the manifest. Compare it with the head. Stop if a [field without an object](#fields-without-an-object-yet) is not empty.
-7. Read the other objects. Check the hash of each one before decoding it.
+7. Read the other objects. Check the hash of each one before decoding it. Look for the [block file](#blocked-pairings) of each pairing.
 8. Flush `head` and the account directory. If that succeeds and no object is missing or damaged, delete unreachable files.
 
 If the person typed the Secret Key and no object is missing or damaged, the app writes the Secret Key file or the credential store entry again after step 8, with steps 2 to 4 of the [commit protocol](#commit-protocol). It does not need a new head, because the keyset already names this Secret Key. A failure does not affect the open account. The app asks for the Secret Key again next time.
@@ -1122,7 +1140,7 @@ If the directory has no `head`, the creation of the account did not finish. The 
 
 If the app finds a missing or damaged object after step 6, it MUST report the object and open the account as read-only. If a vault key is damaged, the items that it opens are `E_CONTEXT`. A damaged pairing does not stop the other pairings, which keep working in a read-only account. The app MUST NOT delete the entry, replace it with an empty one, or save until the person decides what to do. If `head`, the keyset, or the manifest is damaged, the app MUST stop. It MUST NOT delete any file in that case.
 
-A copy of the account directory also holds the device's private keys. If it is opened on two computers, both act as the same device. An app that restores a copy on another computer MUST generate new device keys, and the person must enroll that device again. It MUST also delete every pairing in the same commit, because the browsers of the first computer trust those keys. The same commit deletes the objects behind `extension_limits_hash` and `extension_never_sites_hash`, once they exist.
+A copy of the account directory also holds the device's private keys. If it is opened on two computers, both act as the same device. An app that restores a copy on another computer MUST generate new device keys, and the person must enroll that device again. It MUST also delete every pairing in the same commit, because the browsers of the first computer trust those keys, and then the block files. The same commit deletes the objects behind `extension_limits_hash` and `extension_never_sites_hash`, once they exist.
 
 ## Versions and migration
 
