@@ -142,6 +142,8 @@ pub linear struct Account {
     /// The signing seed of a pairing that the person has not confirmed yet.
     priv pairing_attempt: Option<std.crypto.Secret<[u8; 32]>>
     priv damage: Vec<Damage>
+    /// The pairings in `damage` whose removal the disk has not confirmed.
+    priv damaged_removals: Vec<Id<PairingTag>>
     // The greatest timestamp of every known version.
     priv clock: Timestamp
     priv index: WebsiteIndex
@@ -181,7 +183,7 @@ pub fn Account.create(accounts_dir: str, password: Password, secret_key: SecretK
         root, id, lock_file: move lock_file, key: move key, secret_key_id: secret_key.id(), head: [], sequence: 0,
         confirmed: true, lost: false, keyset_hash: objects[0].hash, manifest_hash: [0u8; 32],
         device_key_hash: objects[1].hash, vaults: [],
-        keys: Vec.new_linear(), items: Vec.new_linear(), pairings: Vec.new_linear(), pairing_attempt: .None, damage: [],
+        keys: Vec.new_linear(), items: Vec.new_linear(), pairings: Vec.new_linear(), pairing_attempt: .None, damage: [], damaged_removals: [],
         clock: Timestamp { wall: 0, counter: 0 }, index: new_index(), leftovers: false,
     }
     errdefer account.lock()
@@ -237,7 +239,7 @@ pub fn Account.open(accounts_dir: str, id: Id<AccountTag>, password: Password, m
         sequence: head.sequence, confirmed: flushed, lost: false, keyset_hash: head.keyset_hash,
         manifest_hash: head.manifest_hash,
         device_key_hash: manifest.device_key_hash, vaults: manifest.vaults.clone(), keys: Vec.new_linear(),
-        items: Vec.new_linear(), pairings: Vec.new_linear(), pairing_attempt: .None, damage: [],
+        items: Vec.new_linear(), pairings: Vec.new_linear(), pairing_attempt: .None, damage: [], damaged_removals: [],
         clock: Timestamp { wall: 0, counter: 0 }, index: new_index(), leftovers: true,
     }
     account.load_objects(manifest)
@@ -858,9 +860,12 @@ pub fn Account.remove_pairing(mut a: Account, pairing: Id<PairingTag>) needs { s
 }
 
 /// The manifest names the pairing, but this open could not read it.
-priv fn Account.remove_damaged_pairing(a: Account, pairing: Id<PairingTag>) needs { std.sys.Fs } fails { EditError } {
+priv fn Account.remove_damaged_pairing(mut a: Account, pairing: Id<PairingTag>) needs { std.sys.Fs } fails { EditError } {
     if !std.slice.any(a.damage, { d => d.object == .Pairing { pairing_id: pairing } }) { fail .NotFound }
-    block_pairing(a.root, pairing) catch { _ => fail EditError.NotRecorded }
+    if (try block_pairing(a.root, pairing)) is .Err(_) {
+        a.damaged_removals.push(pairing)
+        fail .NotRecorded
+    }
 }
 
 /// Makes the block file of a removed pairing, if it is not durable yet. Returns whether it is now.
@@ -869,6 +874,30 @@ priv fn Account.record_removal(mut a: Account, i: u64) -> bool needs { std.sys.F
     if (try block_pairing(a.root, a.pairings[i].pairing_id)) is .Err(_) { return false }
     a.pairings[i].stage = .Removed
     true
+}
+
+/// Flushes the disk and then looks for the block files again, if the head or a pairing is not certain. What
+/// it finds after the flush is certain. Fails only if the head stays unconfirmed.
+priv fn Account.settle(mut a: Account) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let waiting: Vec<u64> = [i for i in 0..a.pairings.len()
+        if rules(a.pairings[i]).todo == .Flush || rules(a.pairings[i]).state == .RemovalUnconfirmed]
+    if a.confirmed && waiting.is_empty() { return }
+    if (try flush_head(a.root)) is .Err(e) {
+        if a.confirmed { return }
+        fail e.clone()
+    }
+    a.confirmed = true
+    for i in waiting {
+        match try is_blocked(a.root, a.pairings[i].pairing_id) {
+            .Ok(true) => {
+                wipe_optional_seed(std.mem.replace(mut a.pairings[i].seed, .None))
+                a.pairings[i].stage = .Removed
+            },
+            .Ok(false) => { if rules(a.pairings[i]).todo == .Flush { a.pairings[i].stage = .Saved } },
+            // Nobody can tell, so the next save looks again.
+            .Err(_) => {},
+        }
+    }
 }
 
 /// Deletes the block files of new pairings whose commit is durable. Each pairing stands for itself, so one
@@ -914,21 +943,21 @@ priv fn next_timestamp(last: Timestamp, now: u64) -> Timestamp {
 /// open that could not flush the disk.
 pub fn Account.save(mut a: Account) needs { Crypto, SecretKeyStore, std.sys.Fs, std.sys.Random } fails { SaveError } {
     if a.lost { fail .ReadOnly }
-    if !a.confirmed {
-        if (try flush_head(a.root)) is .Err(e) {
+    // Also if the head cannot be flushed.
+    if !a.is_read_only() {
+        for i in 0..a.pairings.len() { let _ = a.record_removal(i) }
+    }
+    match try a.settle() {
+        .Ok(_) => {},
+        .Err(e) => {
             if a.is_read_only() { fail .ReadOnly }
             // `Unconfirmed` promises that every edit is visible on the disk.
             if a.has_unsaved_changes() { fail .Failed(e.clone()) }
             fail .Unconfirmed
-        }
-        a.confirmed = true
-        for i in 0..a.pairings.len() {
-            if rules(a.pairings[i]).todo == .Flush { a.pairings[i].stage = .Saved }
-        }
+        },
     }
     if a.is_read_only() { fail .ReadOnly }
     // A pairing that still waits must not stop the cleanup or the other edits.
-    for i in 0..a.pairings.len() { let _ = a.record_removal(i) }
     a.release_pairings()
     // Before the write, so that failed saves cannot fill the disk.
     if a.leftovers { a.clean_up_files() }
@@ -1075,7 +1104,7 @@ priv fn Account.clean_up_files(mut a: Account) needs { SecretKeyStore, std.sys.F
 /// Wipes every key, every decrypted item, every pairing, an unfinished attempt to pair, and the index, and
 /// releases the lock. Unsaved edits are lost. It tries once more to record a removal after `NotRecorded`.
 pub fn Account.lock(move a: Account) needs { std.sys.Fs } {
-    let unrecorded: Vec<Id<PairingTag>> = []
+    let unrecorded = a.damaged_removals.clone()
     for i in 0..a.pairings.len() {
         if rules(a.pairings[i]).state == .RemovalUnconfirmed { unrecorded.push(a.pairings[i].pairing_id) }
     }
