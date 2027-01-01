@@ -7,7 +7,7 @@ Package {
     caps: []
     ffi: Ffi {
         symbols: ["seirei_argon2id"]
-        // The same archives as `crypto.awslc` in BLOOD 0.0.29.
+        // The same archives as `crypto.awslc` in BLOOD 0.0.30.
         archives: [
             Archive {
                 target: "linux-x64"

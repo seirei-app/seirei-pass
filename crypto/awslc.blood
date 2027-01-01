@@ -77,7 +77,7 @@ pub shareable extern service Sys {
         tag_len: std.ffi.CSize,
     ) -> Option<AeadContext> = "anomaly_awslc_EVP_AEAD_CTX_new"
 
-    // Takes the raw pointer because BLOOD 0.0.29 does not count passing a `linear` value to C as
+    // Takes the raw pointer because BLOOD 0.0.30 does not count passing a `linear` value to C as
     // using it up. Call `free_aead_ctx` instead.
     priv fn aead_ctx_free(ctx: u64) = "anomaly_awslc_EVP_AEAD_CTX_free"
 

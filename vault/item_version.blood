@@ -1,6 +1,6 @@
 /// One saved state of an item, as in `vault-format.md`, "Item version".
 ///
-/// Loops over fields use indexes, because BLOOD 0.0.29 refuses `for x in v` if `x` has no `clone`.
+/// Loops over fields use indexes, because BLOOD 0.0.30 refuses `for x in v` if `x` has no `clone`.
 namespace seirei.vault
 
 pub const MAX_TITLE_LEN: u64 = 1024
