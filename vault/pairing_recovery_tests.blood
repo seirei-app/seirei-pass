@@ -310,3 +310,66 @@ test "a lock records a removal that the disk refused before" {
         expect_stopped(id, chrome, brave, "after the lock")?
     }
 }
+
+test "a blocked pairing does not sign if any read of the open fails" {
+    provide { PairingDisk } {
+        let id = paired_account(["Chrome", "Brave"])?
+        let chrome: Id<PairingTag> = Id { raw: [0u8; 16] }
+        {
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            chrome = pairing_named(a, "Chrome")?
+            a.remove_pairing(chrome)?
+        }
+        let opened: u64 = 0
+        for sticky in [false, true] {
+            let at: u64 = 1
+            loop {
+                Faults.arm(Plan { at, sticky, reads: true })
+                let result = try open_account(SIM_DIR, id)
+                let hit = Faults.was_hit()
+                Faults.arm(Plan {})
+                match move result {
+                    .Ok(a) => {
+                        defer a.lock()
+                        std.test.assert_msg(!signs(a, chrome), "call $at let it sign")
+                        opened += 1
+                    },
+                    .Err(_) => {},
+                }
+                if !hit { break }
+                at += 1
+            }
+        }
+        assert opened > 10
+    }
+}
+
+test "a directory, a link, and a file with content block a pairing too" {
+    provide { RealDisk, FastCrypto, SecretKeyStore.File } {
+        for kind in 0..3 {
+            let tmp = std.test.TempDir.with_prefix("seirei-vault")?
+            defer std.test.TempDir.close_quiet(move tmp)
+            let dir = tmp.join("accounts")?
+            let id: Id<AccountTag> = Id { raw: [0u8; 16] }
+            let chrome: Id<PairingTag> = Id { raw: [0u8; 16] }
+            {
+                let a = create_account(dir)?
+                defer a.lock()
+                id = a.id()
+                chrome = pair(mut a, "Chrome")?
+                a.save()?
+            }
+            let path = std.path.join(std.path.join(std.path.join(dir, id.hex()), OBJECTS), block_name(chrome))
+            assert !std.sys.Fs.exists(path)?
+            match kind {
+                0 => std.sys.Fs.create_dir_mode(path, DIR_MODE)?,
+                1 => std.sys.Fs.symlink("nowhere", path)?,
+                _ => std.sys.Fs.write(path, b"x")?,
+            }
+            let a = open_account(dir, id)?
+            defer a.lock()
+            std.test.assert_msg(!signs(a, chrome) && names_of(a) == ["Chrome PairingState.Removed"], "kind $kind")
+        }
+    }
+}
