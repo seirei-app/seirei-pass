@@ -1025,6 +1025,7 @@ Everything ran on `arch-vm`, on Linux x86_64 with btrfs.
 
 - We compared the source at tags `v0.0.29` and `v0.0.30`.
 - We built [`vault/smoke`](../vault/smoke/main.blood) from commit `64a8938` of `main` with each version, and compared the programs. We repeated both builds with empty caches, because the two versions use the same cache format.
+- Each version refuses the `package.lock` of the other one. To build one revision with both, use a temporary copy of it for each compiler, and put the lockfile of that compiler's version into the copy.
 - We ran the checks for [`crypto/`](../scripts/checks/crypto-vectors) and [`vault/`](../scripts/checks/vault) with each version.
 - The throwaway program of R-014, built with each version, ran [`ed25519-verify.json`](specs/test-vectors/ed25519-verify.json) through `crypto.Unaudited` and `crypto.awslc`. It also opened an account that `vault/smoke` wrote, and copies of it with one changed bit in each file, in all four combinations of writer and reader.
 - We compiled small changes to the vault core and the crypto binding with both versions, to see which limits of R-010 and R-014 remain.
