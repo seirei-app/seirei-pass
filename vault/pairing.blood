@@ -13,15 +13,19 @@ pub const MAX_PAIRING_LEN: u64 = PAIRING_AAD_LEN + MAX_PAIRING_CONTENT + SEAL_OV
 /// byte.
 priv const EXTENSION_LABEL: [u8; 25] = b"seirei-pass/extension/v1/"
 
-/// Where a pairing is between memory and the disk.
+/// What the next open finds if the account is locked now. Only a `Saved` pairing signs.
 @derive(Copy, Eq, Show)
 pub enum PairingState {
-    /// No save has worked since the pairing was added. After a lock, it does not sign again, unless the last
-    /// step of a save took effect and reported an error. Only `Account.remove_pairing` makes sure of it.
+    /// No save of it has finished. The next open does not let it sign.
     Unsaved,
+    /// It is saved, but the disk did not confirm that its block file is gone. Nobody knows whether the next
+    /// open lets it sign. Call `Account.save` again.
+    SaveUnconfirmed,
     Saved,
-    /// The person removed it, or an earlier save of it did not finish. It cannot sign, and the next save that
-    /// works deletes it.
+    /// It was removed, but the disk did not confirm that. Nobody knows whether the next open lets it sign,
+    /// so do not tell the person that it is removed. Call `Account.remove_pairing` again.
+    RemovalUnconfirmed,
+    /// It never signs again. The next save that works deletes it.
     Removed,
 }
 
@@ -189,23 +193,74 @@ priv fn has_extension_label(message: [u8]) -> bool {
     false
 }
 
-/// What the disk knows about a pairing of an open account.
+/// What the disk knows about a pairing of an open account. `rules_of` says what follows from it.
 @derive(Copy, Eq)
 priv enum Stage {
     /// No head reaches the object.
     Unsaved,
-    /// The head can reach the object, and the block file is durable. The next open does not let it sign.
+    /// The head can reach the object, and the block file is durable.
     Blocked,
-    /// The commit is durable. Deleting the block file failed, so nobody knows whether it is still there.
+    /// A head names the pairing, but nobody knows whether the block file is gone for good.
     Releasing,
+    /// The commit is durable, and the block file is gone.
     Saved,
-    /// Removed in memory. The next open can let it sign, because no block file is known to be durable.
+    /// Removed in memory. No block file is known to be durable.
     Unrecorded,
-    /// Removed for good. A head can still reach the object, and the block file is durable.
+    /// Removed, and the block file is durable. A head can still reach the object.
     Removed,
 }
 
-priv fn is_removed(stage: Stage) -> bool { stage == .Unrecorded || stage == .Removed }
+@derive(Copy)
+priv struct StageRules {
+    /// What the list shows. `may_sign` depends on nothing else.
+    priv state: PairingState
+    /// Whether the next manifest names the pairing. Only these count toward the limit.
+    priv kept: bool
+    /// Whether the head that is visible on the disk still has to change.
+    priv unsaved: bool
+    /// Whether a head can reach the object, so that the cleanup must leave it and the block file.
+    priv reachable: bool
+    /// Whether the save has to delete the block file after the commit is durable.
+    priv waits: bool
+    /// Whether the next commit has to make the block file first.
+    priv needs_block: bool
+    /// The stage after a commit that reached step 6, whatever its result is.
+    priv committed: Stage
+    /// The stage after the person removed the pairing, before anything is written for that.
+    priv removed: Stage
+    /// The stage if an open found this one, but could not flush what it saw.
+    priv unflushed: Stage
+}
+
+/// The one place that says what a stage means. Nothing else may decide it from the stage.
+priv fn rules_of(stage: Stage) -> StageRules {
+    match stage {
+        .Unsaved => StageRules {
+            state: .Unsaved, kept: true, unsaved: true, reachable: false, waits: false, needs_block: true, committed: .Blocked, removed: .Removed,
+            unflushed: .Unsaved,
+        },
+        .Blocked => StageRules {
+            state: .Unsaved, kept: true, unsaved: false, reachable: true, waits: true, needs_block: false, committed: .Blocked, removed: .Removed,
+            unflushed: .Blocked,
+        },
+        .Releasing => StageRules {
+            state: .SaveUnconfirmed, kept: true, unsaved: false, reachable: true, waits: true, needs_block: false, committed: .Releasing,
+            removed: .Unrecorded, unflushed: .Releasing,
+        },
+        .Saved => StageRules {
+            state: .Saved, kept: true, unsaved: false, reachable: true, waits: false, needs_block: false, committed: .Saved,
+            removed: .Unrecorded, unflushed: .Releasing,
+        },
+        .Unrecorded => StageRules {
+            state: .RemovalUnconfirmed, kept: false, unsaved: true, reachable: true, waits: false, needs_block: true, committed: .Removed,
+            removed: .Unrecorded, unflushed: .Unrecorded,
+        },
+        .Removed => StageRules {
+            state: .Removed, kept: false, unsaved: true, reachable: true, waits: false, needs_block: false, committed: .Removed,
+            removed: .Removed, unflushed: .Unrecorded,
+        },
+    }
+}
 
 // The stage changes in place. A match that takes the seed out of an enum and puts it into another one
 // leaves a copy of it in memory.
@@ -220,13 +275,10 @@ priv linear struct PairingSlot {
     priv unsaved: Vec<u8>
 }
 
-priv fn state_of(slot: PairingSlot) -> PairingState {
-    match slot.stage {
-        .Unsaved | .Blocked | .Releasing => .Unsaved,
-        .Saved => .Saved,
-        .Unrecorded | .Removed => .Removed,
-    }
-}
+priv fn rules(slot: PairingSlot) -> StageRules { rules_of(slot.stage) }
+
+/// Whether the pairing signs in this session. It must be exactly what the list says.
+priv fn may_sign(slot: PairingSlot) -> bool { rules(slot).state == .Saved }
 
 priv fn wipe_optional_seed(move seed: Option<std.crypto.Secret<[u8; 32]>>) {
     match move seed { .Some(s) => s.wipe(), .None => {} }
@@ -252,7 +304,7 @@ priv fn pairing_summary(slot: PairingSlot) -> PairingSummary {
     slot.details.with_secret { d =>
         PairingSummary {
             id: slot.pairing_id, name: std.slice.to_vec(d.name), extension_key: d.extension_key, created_at: d.created_at,
-            state: state_of(slot), guard: not_cloned(),
+            state: rules(slot).state, guard: not_cloned(),
         }
     }
 }

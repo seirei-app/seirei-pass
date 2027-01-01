@@ -165,6 +165,9 @@ test "a save that fails at any call keeps the edits and tells the truth about th
                             .Err(.Lost) => assert a.is_read_only() && describe(a)? == new && (try a.save()) == .Err(.ReadOnly),
                             .Err(_) => assert false,
                         }
+                        // The new pairing is there in every case, and it signs only after a success.
+                        expect_agreement(a, "call $at")
+                        assert std.slice.any(listed(a), { p => p.1 == "Firefox" && (p.4 == .Saved) == (result is .Ok(_)) })
                         if !crash && !(result is .Err(.Lost)) {
                             a.save()?
                             assert describe(a)? == new

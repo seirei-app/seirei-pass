@@ -173,3 +173,36 @@ test "one new pairing whose block file cannot be deleted does not stop the other
         }
     }
 }
+
+priv const STAGES: [Stage; 6] = [.Unsaved, .Blocked, .Releasing, .Saved, .Unrecorded, .Removed]
+
+// The random sessions in `pairing_model_tests.blood` compare the same table with the disk.
+test "every stage keeps the rules that the list, a signature, and the disk share" {
+    for stage in STAGES {
+        let x = rules_of(stage)
+        // Only one stage signs. It needs a durable commit and no block file.
+        assert (x.state == .Saved) == (stage == .Saved)
+        if x.state == .Saved { assert x.kept && x.reachable && !x.unsaved && !x.waits && !x.needs_block }
+        // A removed pairing is never in the next manifest, and every other one is.
+        assert x.kept == !(x.state == .Removed || x.state == .RemovalUnconfirmed)
+        // The next commit makes the block file where nobody has made sure of it.
+        assert x.needs_block == (stage == .Unsaved || x.state == .RemovalUnconfirmed)
+        // Nothing waits for its release unless a head names it, and a removed one never does.
+        if x.waits { assert x.kept && x.reachable && !x.unsaved }
+
+        let removed = rules_of(x.removed)
+        assert removed.state == .Removed || (removed.state == .RemovalUnconfirmed && removed.needs_block)
+        // A removal is certain at once only if no head names the pairing, or if its block file is durable.
+        assert (removed.state == .Removed) == (stage == .Unsaved || stage == .Blocked || stage == .Removed)
+        assert x.removed == rules_of(x.removed).removed
+
+        // A commit never lets a pairing sign by itself, and it leaves no block file to make.
+        let committed = rules_of(x.committed)
+        assert !committed.needs_block && committed.reachable && committed.kept == x.kept
+        assert committed.state != .Saved || x.state == .Saved
+
+        // Without a flush, an open is sure of nothing that it found.
+        let unflushed = rules_of(x.unflushed)
+        assert unflushed.state != .Saved && unflushed.state != .Removed && unflushed.kept == x.kept
+    }
+}

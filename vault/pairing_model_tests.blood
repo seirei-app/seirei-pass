@@ -8,6 +8,8 @@ priv struct Model {
     /// Reported as saved, and nobody tried to remove them.
     priv working: Vec<Id<PairingTag>>
     priv items: Vec<Id<ItemTag>>
+    /// What the list showed right before the last lock.
+    priv shown: Vec<(Id<PairingTag>, PairingState)>
 }
 
 priv fn forget(mut list: Vec<Id<PairingTag>>, id: Id<PairingTag>) { list = list.filter { x => x != id } }
@@ -16,6 +18,15 @@ priv fn expect_model(a: Account, m: Model, what: str) needs { Crypto, std.sys.Fs
     std.test.assert_msg(a.damage().is_empty(), "$what: damaged ${a.damage().len()}")
     for p in m.stopped { std.test.assert_msg(!signs(a, p), "$what: a stopped pairing signs $p") }
     for p in m.working { std.test.assert_msg(signs(a, p), "$what: a saved pairing does not sign $p") }
+    expect_agreement(a, what)
+    for (pairing, state) in m.shown {
+        let wanted: Option<bool> = match state {
+            .Saved => .Some(true),
+            .Unsaved | .Removed => .Some(false),
+            .SaveUnconfirmed | .RemovalUnconfirmed => .None,
+        }
+        if wanted is .Some(w) { std.test.assert_msg(signs(a, pairing) == w, "$what: shown as $state before the lock, and it signs: ${!w}") }
+    }
     let have = [i.id for i in a.items(a.vaults()[0].id)]
     for i in m.items { std.test.assert_msg(have.contains(i), "$what: an item is gone") }
 }
@@ -33,7 +44,7 @@ priv fn run_session(seed: u64, mut n: Vec<u64>)
     Faults.arm(Plan {})
     let id = paired_account(["A", "B"])?
     let r = std.rand.seeded(seed)
-    let m = Model { stopped: [], working: [], items: [] }
+    let m = Model { stopped: [], working: [], items: [], shown: [] }
     {
         let a = open_account(SIM_DIR, id)?
         defer a.lock()
@@ -47,8 +58,19 @@ priv fn run_session(seed: u64, mut n: Vec<u64>)
             match move (try open_account(SIM_DIR, id)) {
                 .Ok(a) => {
                     for p in m.stopped { std.test.assert_msg(!signs(a, p), "$log faulty open: a stopped pairing signs") }
-                    if r.below(2) == 0 { Faults.arm(Plan {}) }
-                    a.lock()
+                    defer a.lock()
+                    expect_agreement(a, "$log faulty open")
+                    for p in listed(a) { std.test.assert_msg(a.confirmed || (p.4 != .Saved && p.4 != .Removed), "$log a state is certain without a flush") }
+                    let removing = [p.0 for p in listed(a) if p.4 == .Removed || p.4 == .RemovalUnconfirmed]
+                    if r.below(2) == 0 {
+                        Faults.arm(Plan {})
+                        if (try a.save()) is .Ok(_) {
+                            log.push(" and a save")
+                            for p in listed(a) { std.test.assert_msg(p.4 == .Saved, "$log ${p.4} after a save that worked") }
+                            for p in removing { m.stopped.push(p) }
+                        }
+                    }
+                    m.shown = [(p.0, p.4) for p in listed(a)]
                 },
                 .Err(_) => n[7] += 1,
             }
@@ -61,7 +83,7 @@ priv fn run_session(seed: u64, mut n: Vec<u64>)
             expect_model(a, m, "$log open $session")
             let pending_items: Vec<Id<ItemTag>> = []
             let added: Vec<Id<PairingTag>> = []
-            let tried: Vec<Id<PairingTag>> = [p.0 for p in listed(a) if p.4 == .Removed]
+            let tried: Vec<Id<PairingTag>> = [p.0 for p in listed(a) if p.4 == .Removed || p.4 == .RemovalUnconfirmed]
             for p in listed(a) { if p.4 == .Saved { added.push(p.0) } }
             for _ in 0..(2 + r.below(10)) {
                 match r.below(15) {
@@ -130,9 +152,11 @@ priv fn run_session(seed: u64, mut n: Vec<u64>)
                         log.push(" heal")
                     },
                 }
+                expect_agreement(a, log)
                 for p in m.stopped { std.test.assert_msg(!signs(a, p), "$log a stopped pairing signs in memory") }
                 for p in m.working { std.test.assert_msg(signs(a, p), "$log a saved pairing stopped in memory") }
             }
+            m.shown = [(p.0, p.4) for p in listed(a)]
             if r.below(2) == 0 {
                 Faults.arm(Plan { at: 1, sticky: true })
                 log.push(" kill")

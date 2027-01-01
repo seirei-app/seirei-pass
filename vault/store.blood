@@ -124,19 +124,23 @@ priv fn block_pairing(root: str, pairing: Id<PairingTag>) needs { std.sys.Fs } f
     flush_dir(dir)?
 }
 
-/// Deletes the block files of pairings whose commit is durable. If this fails, some of them can be gone.
-priv fn release_pairings(root: str, pairings: [Id<PairingTag>]) needs { std.sys.Fs } fails { std.sys.IoError } {
+/// Deletes the block files of pairings whose commit is durable. Returns the ones whose file is gone for
+/// good. Nobody knows that of the others.
+priv fn release_pairings(root: str, pairings: [Id<PairingTag>]) -> Vec<Id<PairingTag>> needs { std.sys.Fs } {
     let dir = std.path.join(root, OBJECTS)
-    require_real_dir(dir)?
-    for pairing in pairings { remove_if_there(std.path.join(dir, block_name(pairing)))? }
-    flush_dir(dir)?
+    let gone: Vec<Id<PairingTag>> = []
+    let flushed = try {
+        require_real_dir(dir)?
+        for pairing in pairings {
+            if is_gone(try std.sys.Fs.remove(std.path.join(dir, block_name(pairing)))) { gone.push(pairing) }
+        }
+        flush_dir(dir)?
+    }
+    if flushed.is_ok() { gone } else { [] }
 }
 
-priv fn remove_if_there(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    match try std.sys.Fs.remove(path) {
-        .Ok(_) => {},
-        .Err(e) => { if e.kind != .NotFound { fail e.clone() } },
-    }
+priv fn is_gone(removal: Result<(), std.sys.IoError>) -> bool {
+    match removal { .Ok(_) => true, .Err(e) => e.kind == .NotFound }
 }
 
 /// An encoded object, and the hash that names its file.

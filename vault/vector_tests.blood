@@ -814,7 +814,7 @@ priv fn run_account(input: std.json.Value, output: Option<std.json.Value>) -> Op
     }
     let pairings = list(v, "pairings")?
     // A blocked pairing is not in the value, because it cannot sign.
-    let active: Vec<u64> = [i for i in 0..a.pairings.len() if state_of(a.pairings[i]) != .Removed]
+    let active: Vec<u64> = [i for i in 0..a.pairings.len() if may_sign(a.pairings[i])]
     if pairings.len() != active.len() { fail Mismatch { what: "another number of pairings" } }
     for i in 0..pairings.len() {
         let theirs = pairing_value(pairings[i], ["pairing_id"])?

@@ -267,28 +267,31 @@ test "a file that cannot be deleted does not keep the cleanup from deleting the 
 test "the next open finishes a cleanup that failed before a lock" {
     provide { PairingDisk } {
         let unfinished: u64 = 0
-        for at in 1u64..40 {
+        for at in 1u64..60 {
             let _ = std.sim.Disk.run(.Reset)?
             let id = paired_account(["Chrome", "Brave"])?
+            let committed = false
             {
                 let a = open_account(SIM_DIR, id)?
                 defer a.lock()
-                let _ = pair(mut a, "Late")?
                 a.remove_pairing(pairing_named(a, "Chrome")?)?
                 Faults.arm(Plan { at, sticky: true })
-                let _ = try a.save()
-                let _ = try a.save()
+                // Only the cleanup can fail after this, because no new pairing waits.
+                committed = (try a.save()) is .Ok(_)
             }
             Faults.arm(Plan {})
+            let left = pairing_files(id)?
             let a = open_account(SIM_DIR, id)?
             defer a.lock()
-            if a.has_unsaved_changes() {
+            if committed && left == 2 {
                 unfinished += 1
-                a.save()?
+                // The open alone deletes the object that the cleanup left.
+                assert !a.has_unsaved_changes() && pairing_files(id)? == 1
             }
-            std.test.assert_msg(orphans(a)?.is_empty(), "call $at left ${orphans(a)?}")
+            a.save()?
+            std.test.assert_msg(orphans(a)?.is_empty() && pairing_files(id)? == 1, "call $at left ${orphans(a)?}")
         }
-        let _ = unfinished
+        std.test.assert_msg(unfinished > 0, "no cleanup failed after its commit")
     }
 }
 
@@ -304,7 +307,7 @@ test "a lock records a removal that the disk refused before" {
             brave = pairing_named(a, "Brave")?
             Faults.arm(Plan { at: 1, sticky: true })
             assert (try a.remove_pairing(chrome)) == .Err(.NotRecorded) && (try a.remove_pairing(chrome)) == .Err(.NotRecorded)
-            assert !signs(a, chrome) && names_of(a).contains("Chrome PairingState.Removed")
+            assert !signs(a, chrome) && names_of(a).contains("Chrome PairingState.RemovalUnconfirmed")
             Faults.arm(Plan {})
         }
         expect_stopped(id, chrome, brave, "after the lock")?

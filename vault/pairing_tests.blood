@@ -67,9 +67,9 @@ test "a pairing keeps its content and its key after the account is saved, locked
             assert first != second && a.has_unsaved_changes()
             before = listed(a)
             for p in before { assert p.1 == "Chrome \u{2013} work" && p.2 == key && p.3 > 0 && p.4 == .Unsaved }
+            a.save()?
             assert Crypto.ed25519_verify(app_key, PAIRING_MESSAGE, a.sign_for_pairing(first, PAIRING_MESSAGE)?)
             assert !Crypto.ed25519_verify(app_key, PAIRING_MESSAGE, a.sign_for_pairing(second, PAIRING_MESSAGE)?)
-            a.save()?
             assert !a.has_unsaved_changes()
         }
         let b = open_account(dir, id)?
@@ -185,6 +185,7 @@ test "a pairing signs only values with a label of the extension" {
         let a = create_account(SIM_DIR)?
         defer a.lock()
         let id = pair(mut a, "Chrome")?
+        a.save()?
         let refused: Vec<Vec<u8>> = [
             b"", b"hello", b"seirei-pass/extension/v1", b"seirei-pass/extension/v1/", b"seirei-pass/extension/v1/\x00",
             b"seirei-pass/extension/v1/\x00pair", b"seirei-pass/extension/v1/pair", b"seirei-pass/extension/v1/pa\x1fir\x00",
@@ -210,7 +211,7 @@ test "a removed pairing cannot sign, and a save that works deletes its object" {
         let file = pairing_file(a, chrome)?
         a.remove_pairing(chrome)?
         assert names_of(a).contains("Chrome PairingState.Removed") && a.has_unsaved_changes()
-        assert !signs(a, chrome) && (try a.sign_for_pairing(chrome, PAIRING_MESSAGE)) is .Err(.NotFound)
+        assert !signs(a, chrome) && (try a.sign_for_pairing(chrome, PAIRING_MESSAGE)) is .Err(.NotActive)
         // Removing it again changes nothing.
         assert (try a.remove_pairing(chrome)) is .Ok(_) && std.sys.Fs.exists(file)?
         a.save()?
@@ -386,8 +387,7 @@ test "listing and signing never use the disk, and work if every call to it fails
         let unsaved = pair(mut a, "Firefox")?
         Faults.arm(Plan { at: 1, sticky: true, reads: true })
         assert listed(a).len() == 3
-        for p in listed(a) { assert signs(a, p.0) }
-        assert signs(a, unsaved)
+        for p in listed(a) { assert signs(a, p.0) == (p.0 != unsaved) }
         // Not one call reached the disk, and the plan would have broken the first one.
         assert !Faults.was_hit() && (try std.sys.Fs.list(SIM_DIR)) is .Err(_) && Faults.was_hit()
         Faults.arm(Plan {})
@@ -412,7 +412,7 @@ test "a pairing whose save failed leaves nothing on the disk after it is removed
             let hit = Faults.was_hit()
             Faults.arm(Plan {})
             if !(result is .Err(.Failed(_))) { break }
-            assert hit && names_of(a).contains("Late PairingState.Unsaved") && signs(a, late)
+            assert hit && names_of(a).contains("Late PairingState.Unsaved") && !signs(a, late)
             left_behind += pairing_files(id)? - 1
             a.remove_pairing(late)?
             assert !a.has_unsaved_changes()
@@ -811,12 +811,10 @@ priv fn pair_planted(mut a: Account, seed: [u8], name_mark: [u8]) -> Vec<Id<Pair
     needs { Crypto, Planted, std.sys.Clock, std.sys.Random, std.test.Asserts } fails { EditError } {
     let out: Vec<Id<PairingTag>> = []
     for _ in 0..MANY {
-        let app_key = start_planted(mut a, seed)?
+        let _ = start_planted(mut a, seed)?
         let name = unmasked(BEFORE_TITLE, name_mark, b"")
         defer wipe_bytes(mut name)
-        let id = a.finish_pairing(name, extension_key("Chrome")?)?
-        assert Crypto.ed25519_verify(app_key, PAIRING_MESSAGE, a.sign_for_pairing(id, PAIRING_MESSAGE)?)
-        out.push(id)
+        out.push(a.finish_pairing(name, extension_key("Chrome")?)?)
     }
     out
 }

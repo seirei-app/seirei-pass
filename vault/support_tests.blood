@@ -135,13 +135,12 @@ priv fn open_account(dir: str, id: Id<AccountTag>) -> Account
 /// A message that a pairing signs.
 priv const PAIRING_MESSAGE: [u8; 37] = b"seirei-pass/extension/v1/test\x00message"
 
-/// Adds a pairing in memory, and checks that it signs with the key that the extension got.
+/// Adds a pairing in memory, and checks that it does not sign yet.
 priv fn pair(mut a: Account, name: str) -> Id<PairingTag>
     needs { Crypto, std.sys.Clock, std.sys.Random } fails { EditError } {
-    let app_key = a.start_pairing()?
+    let _ = a.start_pairing()?
     let id = a.finish_pairing(std.bytes.of_str(name), extension_key(name)?)?
-    let signature = a.sign_for_pairing(id, PAIRING_MESSAGE)?
-    if !Crypto.ed25519_verify(app_key, PAIRING_MESSAGE, signature) { fail .Rejected(.KeyPair) }
+    if (try a.sign_for_pairing(id, PAIRING_MESSAGE)) != .Err(.NotActive) { fail .Rejected(.Backend) }
     id
 }
 
@@ -162,13 +161,14 @@ priv fn listed(a: Account) -> Vec<(Id<PairingTag>, str, [u8; 32], u64, PairingSt
 
 priv fn pairing_named(a: Account, name: str) -> Id<PairingTag> fails { EditError } {
     for p in listed(a) {
-        if p.1 == name && p.4 != .Removed { return p.0 }
+        if p.1 == name && p.4 != .Removed && p.4 != .RemovalUnconfirmed { return p.0 }
     }
     fail .NotFound
 }
 
-/// Everything that a person can see in the account, as text, and what each pairing signs. Ed25519 is
-/// deterministic, so an equal signature comes from an equal seed.
+/// Everything that a person can see in the account after the next save that works, as text, and what each
+/// pairing then signs. Ed25519 is deterministic, so an equal signature comes from an equal seed. After an
+/// open, every pairing is `Saved` or removed, so each signature comes from the public function.
 priv fn describe(a: Account) -> str needs { Crypto, std.sys.Fs } fails { EditError } {
     let lines: Vec<str> = []
     for vault in a.vaults() {
@@ -177,12 +177,33 @@ priv fn describe(a: Account) -> str needs { Crypto, std.sys.Fs } fails { EditErr
         }
     }
     for p in listed(a) {
-        if p.4 == .Removed { continue }
-        let signature = a.sign_for_pairing(p.0, PAIRING_MESSAGE)?
+        let signature = match p.4 {
+            .Removed | .RemovalUnconfirmed => continue,
+            .Saved => a.sign_for_pairing(p.0, PAIRING_MESSAGE)?,
+            .Unsaved | .SaveUnconfirmed => later_signature(a, p.0)?,
+        }
         lines.push("pairing ${p.0} ${p.1} ${std.enc.hex_str(p.2)} ${p.3} signs ${std.enc.hex_str(signature)}")
     }
     lines.sort()
     std.text.join(lines, "\n")
+}
+
+/// What a pairing that waits for a save will sign.
+priv fn later_signature(a: Account, pairing: Id<PairingTag>) -> [u8; 64] needs { Crypto } fails { EditError } {
+    for i in 0..a.pairings.len() {
+        if a.pairings[i].pairing_id != pairing { continue }
+        let .Some(seed) = a.pairings[i].seed else { fail .NotFound }
+        return Crypto.ed25519_sign(seed.expose_bytes(), PAIRING_MESSAGE) catch { e => fail EditError.Rejected(e) }
+    }
+    fail .NotFound
+}
+
+/// The pairings that sign must be exactly the ones that the list shows as `Saved`.
+priv fn expect_agreement(a: Account, what: str) needs { Crypto, std.test.Asserts } {
+    for p in listed(a) {
+        let signed = (try a.sign_for_pairing(p.0, PAIRING_MESSAGE)) is .Ok(_)
+        std.test.assert_msg(signed == (p.4 == .Saved), "$what: ${p.1} is listed as ${p.4}, and it signs: $signed")
+    }
 }
 
 /// What `describe` gives for the same account if the pairing `name` cannot sign.
