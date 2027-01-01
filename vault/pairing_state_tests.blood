@@ -183,6 +183,8 @@ test "every stage keeps the rules that the list, a signature, and the disk share
         // Only one stage signs. It needs a durable commit and no block file.
         assert (x.state == .Saved) == (stage == .Saved)
         if x.state == .Saved { assert x.kept && x.reachable && !x.unsaved && !x.waits && !x.needs_block }
+        // The cleanup deletes the files of a pairing only if no head can name it.
+        assert x.reachable == (stage != .Unsaved)
         // A removed pairing is never in the next manifest, and every other one is.
         assert x.kept == !(x.state == .Removed || x.state == .RemovalUnconfirmed)
         // The next commit makes the block file where nobody has made sure of it.
