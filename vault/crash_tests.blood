@@ -43,7 +43,8 @@ priv fn set_up_account() needs { Crypto, Draws, Notes, SecretKeyStore, std.sys.C
     Notes.set("old", describe(a) catch { _ => fail sim_error() })
 }
 
-/// Edits, deletes, and adds items, and removes and adds a pairing, in one save. Notes the result as `new`, and whether `save` succeeded.
+/// Edits, deletes, and adds items, and removes and adds a pairing, in one save. Notes the result as
+/// `new`, and whether `save` succeeded.
 priv fn change_account() needs { Crypto, Notes, SecretKeyStore, std.sys.Clock, std.sys.Fs, std.sys.Random }
     fails { std.sys.IoError } {
     let a = open_account(SIM_DIR, noted_id()?) catch { _ => fail sim_error() }
@@ -304,8 +305,8 @@ priv layer AccountFlushFails: std.sys.Fs needs { Notes, std.sys.Fs } {
 @derive(Copy, Eq, Show)
 priv enum AfterUnconfirmed { Nothing, SaveAgain, OpenAgain }
 
-/// Deletes every item and every pairing in a save that stays unconfirmed, and then cuts the power. The old head can
-/// come back, so nothing that it needs may be gone.
+/// Deletes every item and every pairing in a save that stays unconfirmed, and then cuts the power. The
+/// old head can come back, so nothing that it needs may be gone.
 priv fn expect_no_early_cleanup(next: AfterUnconfirmed)
     needs { Crypto, Draws, Notes, SecretKeyStore, std.sim.Disk, std.sys.Clock, std.sys.Fs, std.sys.Random, std.test.Asserts }
     fails { std.sys.IoError } {

@@ -131,7 +131,7 @@ A value that is signed, hashed, or used as context for a key starts with a label
 enc(label, field, field, ...) = label || 0x00 || the encoding of each field in order
 ```
 
-A label is ASCII text without a zero byte. Each field has a type from the table above. A field whose length can vary MUST be a `bytes`, a `str`, or a `list`, so its length comes first. Two different lists of fields therefore never have the same encoding. Each kind of structure has its own label, so bytes of one kind never pass as another kind. Labels in this document start with `seirei-pass/v1/`. Labels in the sync protocol start with `seirei-pass/sync/v1/`. Labels that start with `seirei-pass/extension/v1/` are reserved for the [browser extension](browser-extension.md). To decode a labelled value, compare the label and the zero byte first, and then follow the [decoder rules](#decoder-rules). A wrong label is `E_VALUE`.
+A label is printable ASCII text, so it has no zero byte. Each field has a type from the table above. A field whose length can vary MUST be a `bytes`, a `str`, or a `list`, so its length comes first. Two different lists of fields therefore never have the same encoding. Each kind of structure has its own label, so bytes of one kind never pass as another kind. Labels in this document start with `seirei-pass/v1/`. Labels in the sync protocol start with `seirei-pass/sync/v1/`. Labels that start with `seirei-pass/extension/v1/` are reserved for the [browser extension](browser-extension.md). To decode a labelled value, compare the label and the zero byte first, and then follow the [decoder rules](#decoder-rules). A wrong label is `E_VALUE`.
 
 ### Object header
 
@@ -214,6 +214,8 @@ A decoder MUST NOT return part of an object. It MUST NOT return plaintext before
 | Manifest, before sealing | 156 bytes | 16,777,216 bytes |
 | Item versions in a backup | 0 | 100,000 |
 | Backup content | 8 bytes | 27,000,000,000 bytes |
+
+The limit of pairings counts the entries of one manifest. A pairing that the same save removes does not count.
 
 A manifest at every maximum count has 16,413,084 bytes, so the counts always reach their limits first. A reader also accepts the 80 bytes of [an earlier draft](#manifests-of-the-earlier-draft).
 
@@ -1090,10 +1092,10 @@ A save changes any number of objects: items, vault keys, pairings, sync states, 
 
 These rules cover errors:
 
-- If a step before step 6 fails, the save failed and the old state stands.
+- If a step before step 6 fails, the save failed and the old state stands. The objects that it already wrote are unreachable. The app SHOULD delete them with the next save, also if that save has nothing left to write, and MUST try at the next start.
 - If step 6 or step 7 fails, the result is unknown. The app MUST read `head` again and continue from the state that it finds. It MUST NOT report success until a flush succeeds.
 - A failure in step 9 is harmless. The app MUST try again at the next start.
-- An app MUST NOT delete a file until the head that makes it unreachable has reached stable storage. Step 9 therefore runs only after step 7 succeeded. An object that the person removed in memory, such as a pairing, stays reachable until then.
+- An app MUST NOT delete a file until the head that makes it unreachable has reached stable storage. Step 9 therefore runs only after step 7 succeeded. A pairing that the person removed in memory stays reachable until then.
 - An app MUST NOT skip a flush to be faster.
 - These guarantees need a flush for directories. BLOOD 0.0.30 has none on Windows. The app MUST NOT hold real passwords on a platform until it has an equivalent there and a test that proves it.
 

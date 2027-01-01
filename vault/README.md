@@ -18,14 +18,14 @@ The doc comments state every rule and error. [`smoke/main.blood`](smoke/main.blo
 | `Field`, `Website`, `WebsiteMode` | One field of an item, and the [website](#websites) that a field of kind 3 holds | [`item_version.blood`](item_version.blood), [`website.blood`](website.blood) |
 | `Crypto` | The one interface to all cryptography, which includes signatures and X25519 agreement. `Native` implements it. | [`crypto.blood`](crypto.blood) |
 | `PageMatch`, `SearchResult` | What the [website index](#website-index) returns | [`website_index.blood`](website_index.blood) |
-| `PairingSummary`, `PairingState` | What `Account.pairings` returns about a [browser extension pairing](#browser-extension-pairings) | [`pairing.blood`](pairing.blood) |
+| `PairingList`, `PairingSummary`, `PairingState` | What `Account.pairings` returns about a [browser extension pairing](#browser-extension-pairings) | [`pairing.blood`](pairing.blood) |
 | `SecretKeyStore` | Where the device keeps the Secret Key. `SecretKeyStore.File` implements it. | [`secret_key_store.blood`](secret_key_store.blood) |
 
 An `Account` works like this:
 
 - `create` commits a new account with one vault. Call it only after the person has confirmed the Emergency Kit.
 - `open` fails with `SecretKeyNeeded` if the stored Secret Key is missing or damaged. Ask the person, and call it again with the typed key. `WrongSecretKey` and `WrongPassword` are different errors.
-- `add_item`, `update_item`, `delete_item`, and `add_vault` change memory only. `save` writes all changes in one commit.
+- `add_item`, `update_item`, `delete_item`, `add_vault`, `finish_pairing`, and `remove_pairing` change memory only. `save` writes all changes in one commit.
 - `with_item` lends one item to a closure. A saved item stays encrypted on the disk, and its plaintext exists only during that call. Do not copy secrets out of the closure.
 - If an object is missing or damaged, the account opens read-only, and `damage` lists the objects.
 - `lock` wipes every key, every decrypted item, every pairing, and the website index, and then releases the lock. It drops edits that are not saved.
@@ -48,7 +48,7 @@ An `Account` stores up to 16 pairings with the browser extension. [The specifica
 
 These functions use the stored pairings:
 
-- `sign_for_pairing(pairing, message)` returns a signature. The signing seed never leaves the `Account`. It signs only a message whose label starts with `seirei-pass/extension/v1/`, so that a pairing key can never sign anything else.
+- `sign_for_pairing(pairing, message)` returns a signature. The signing seed never leaves the `Account`. It signs only a [labelled value](../docs/specs/vault-format.md#labelled-values) whose label starts with `seirei-pass/extension/v1/` and has more after it, so that a pairing key can never sign anything else.
 - `pairings()` lists the pairings in a `Secret`, which the caller wipes. It never holds a seed.
 - `remove_pairing(pairing)` wipes the signing seed at once and needs no master password. The pairing stays in the list as `Removed` until a `save` has worked, because it is still on the disk until then.
 
@@ -97,7 +97,7 @@ F6 is about backups, which do not exist here.
 
 ## Limits
 
-- Wiping a secret does not prove that no copy remains. The format lists the [limits of BLOOD](../docs/specs/vault-format.md#secrets-in-memory). On Linux, a test searches the memory of its own process after a lock, and finds no planted title or website. It is a debug build, and it cannot see registers. On macOS it checks nothing and says so.
+- Wiping a secret does not prove that no copy remains. The format lists the [limits of BLOOD](../docs/specs/vault-format.md#secrets-in-memory). On Linux, tests search the memory of their own process. After a lock, they find no planted title, website, signing seed, or name of a pairing. They also find no seed after its pairing was removed or its attempt ended. They are debug builds, and they cannot see registers. On macOS they check nothing and say so.
 - `open` does not check or repair the modes of existing files and directories.
 - `std` replaces `F_FULLFSYNC` with `fsync` on a filesystem that lacks it, and does not report this.
 - The checks for symbolic links look at each directory before its use. They do not stop a process of the same user that swaps a directory at the right moment. The [threat model](../docs/threat-model.md#malware-with-the-users-privileges) excludes such a process.
@@ -119,6 +119,9 @@ F6 is about backups, which do not exist here.
 | Websites match as the rules say, and two sites never match. (BX-01) | [`match_reference_tests.blood`](match_reference_tests.blood) compares 100,000 generated origins and matches with a [second implementation](../scripts/website-match-cases), which uses the URL parser of Node. [`website_tests.blood`](website_tests.blood) has the cases of the specification. |
 | A website field holds exactly one canonical origin and one mode, and every other value has the error of the format. | [`website_field_tests.blood`](website_field_tests.blood) checks each rule byte by byte, and [`property_tests.blood`](property_tests.blood) uses generated, damaged, and random values. |
 | After a lock, no title and no website is in memory. (BX-24) | [`website_index_tests.blood`](website_index_tests.blood) searches the memory of the process for planted text, before and after `Account.lock`. |
+| Pairings follow the rules, also after a failed or unconfirmed save, in a read-only account, and next to damaged ones. | [`pairing_tests.blood`](pairing_tests.blood) uses the public API. The crash and fault tests add and remove a pairing in each save. (BX-22) |
+| A manifest with a field that this package does not know stops the open, and no file changes. An account from before the pairings opens and keeps its content. | [`pairing_tests.blood`](pairing_tests.blood) |
+| No signing seed stays in memory after a removal, an ended attempt, or a lock. | [`pairing_tests.blood`](pairing_tests.blood) searches the memory of the process for planted seeds. |
 | The index answers within the limit of EB-23. | [`index_measurement_tests.blood`](index_measurement_tests.blood) prints the times of a small account. [R-016](../docs/empirical-research.md#r-016-do-stored-websites-keep-the-index-within-5-ms) has the numbers for 5,000 logins. |
 | The index gives the same results as a pass through all items, after every edit and every result of a save. (BX-24) | [`website_index_tests.blood`](website_index_tests.blood) runs random sequences of edits. |
 | AES-256-GCM, Ed25519, X25519, and Argon2id are correct. | [`wycheproof_tests.blood`](wycheproof_tests.blood), the vectors of RFC 8032 and RFC 7748 in [`crypto_tests.blood`](crypto_tests.blood), and the RFC 9106 vector in [`argon2_rfc/`](argon2_rfc/rfc9106_tests.blood) |
