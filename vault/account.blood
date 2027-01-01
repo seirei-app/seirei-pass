@@ -136,7 +136,7 @@ pub linear struct Account {
     // The greatest timestamp of every known version.
     priv clock: Timestamp
     priv index: WebsiteIndex
-    // Set when a failed save can have left objects behind that no head reaches.
+    // Whether files that no head reaches can be on the disk. Only a complete cleanup ends this.
     priv leftovers: bool
 }
 
@@ -227,7 +227,7 @@ pub fn Account.open(accounts_dir: str, id: Id<AccountTag>, password: Password, m
         manifest_hash: head.manifest_hash,
         device_key_hash: manifest.device_key_hash, vaults: manifest.vaults.clone(), keys: Vec.new_linear(),
         items: Vec.new_linear(), pairings: Vec.new_linear(), pairing_attempt: .None, damage: [],
-        clock: Timestamp { wall: 0, counter: 0 }, index: new_index(), leftovers: false,
+        clock: Timestamp { wall: 0, counter: 0 }, index: new_index(), leftovers: true,
     }
     account.load_objects(manifest)
     account.confirmed = (try flush_head(account.root)).is_ok()
@@ -827,11 +827,12 @@ pub fn Account.sign_for_pairing(a: Account, pairing: Id<PairingTag>, message: [u
 /// not need the master password.
 ///
 /// The object stays on the disk until a save works. If none does, the pairing comes back with the next
-/// open, and the app must say so.
+/// open, and the app must say so. This is always the case in a read-only account, where the removal
+/// still stops the pairing until then.
 pub fn Account.remove_pairing(mut a: Account, pairing: Id<PairingTag>) fails { EditError } {
-    if a.is_read_only() { fail .ReadOnly }
     let i = a.find_pairing(pairing)?
-    if state_of(a.pairings[i]) == .Unsaved {
+    // After a lost save, nobody knows whether an unsaved pairing is on the disk.
+    if state_of(a.pairings[i]) == .Unsaved && !a.lost {
         wipe_pairing_slot(a.pairings.swap_remove(i) catch { _ => fail EditError.NotFound })
         return
     }
@@ -863,10 +864,10 @@ pub fn Account.save(mut a: Account) needs { Crypto, SecretKeyStore, std.sys.Fs, 
             fail .Unconfirmed
         }
         a.confirmed = true
-        a.clean_up_files()
     }
-    if a.has_unsaved_changes() { return a.write_state([], .None)? }
+    // Before the write, so that failed saves cannot fill the disk.
     if a.leftovers { a.clean_up_files() }
+    if a.has_unsaved_changes() { a.write_state([], .None)? }
 }
 
 /// Seals what is unsaved, and commits it with the objects in `extra` and a new Secret Key.
@@ -972,8 +973,7 @@ priv fn Account.clean_up_files(mut a: Account) needs { SecretKeyStore, std.sys.F
     }
     // Also the removed ones, because `save` cleans up before the commit that drops them.
     for i in 0..a.pairings.len() { let _ = reached.insert(std.enc.hex_32(a.pairings[i].hash)) }
-    clean_up(a.root, reached, a.secret_key_id)
-    a.leftovers = false
+    a.leftovers = !clean_up(a.root, reached, a.secret_key_id)
 }
 
 /// Wipes every key, every decrypted item, every pairing, an unfinished attempt to pair, and the index, and

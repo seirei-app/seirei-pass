@@ -242,7 +242,7 @@ test "a save of other edits keeps every pairing and does not write it again" {
     }
 }
 
-test "a read-only account lists its pairings and signs, but adds and removes none" {
+test "a read-only account lists its pairings and signs, adds none, and removes one only until the next open" {
     provide { PairingDisk } {
         let id = paired_account(["Chrome", "Brave"])?
         let item_file = ""
@@ -254,17 +254,106 @@ test "a read-only account lists its pairings and signs, but adds and removes non
         }
         std.sys.Fs.remove(item_file)?
         let files = snapshot(SIM_DIR)?
-        let a = open_account(SIM_DIR, id)?
-        defer a.lock()
-        assert a.is_read_only() && a.damage().len() == 1
-        assert listed(a).len() == 2
-        for p in listed(a) {
-            assert p.4 == .Saved && signs(a, p.0)
-            assert (try a.remove_pairing(p.0)) == .Err(.ReadOnly) && signs(a, p.0)
+        let chrome: Id<PairingTag> = Id { raw: [0u8; 16] }
+        {
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            assert a.is_read_only() && a.damage().len() == 1
+            assert listed(a).len() == 2
+            for p in listed(a) { assert p.4 == .Saved && signs(a, p.0) }
+            assert (try a.start_pairing()) == .Err(.ReadOnly)
+            assert (try a.finish_pairing(b"Late", extension_key("Late")?)) is .Err(.NotFound)
+            chrome = pairing_named(a, "Chrome")?
+            a.remove_pairing(chrome)?
+            assert !signs(a, chrome) && signs(a, pairing_named(a, "Brave")?)
+            assert names_of(a).contains("Chrome PairingState.Removed")
+            assert (try a.save()) == .Err(.ReadOnly) && snapshot(SIM_DIR)? == files
         }
-        assert (try a.start_pairing()) == .Err(.ReadOnly)
-        assert (try a.finish_pairing(b"Late", extension_key("Late")?)) is .Err(.NotFound)
-        assert (try a.save()) == .Err(.ReadOnly) && snapshot(SIM_DIR)? == files
+        let b = open_account(SIM_DIR, id)?
+        defer b.lock()
+        assert b.is_read_only() && signs(b, chrome) && snapshot(SIM_DIR)? == files
+    }
+}
+
+test "after a lost save, a removal stops a new pairing, and the list still shows it" {
+    provide { PairingDisk } {
+        let lost: u64 = 0
+        let at: u64 = 1
+        loop {
+            let _ = std.sim.Disk.run(.Reset)?
+            let id = paired_account(["Chrome"])?
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            let late = pair(mut a, "Late")?
+            Faults.arm(Plan { at, after: true, sticky: true, reads: true })
+            let result = try a.save()
+            let hit = Faults.was_hit()
+            Faults.arm(Plan {})
+            if result is .Err(.Lost) {
+                a.remove_pairing(late)?
+                assert !signs(a, late) && names_of(a).contains("Late PairingState.Removed")
+                lost += 1
+            }
+            if !hit { break }
+            at += 1
+        }
+        assert lost > 0
+    }
+}
+
+test "a cleanup that failed is tried again by the next save, also without an edit" {
+    provide { PairingDisk } {
+        let late_cleanups: u64 = 0
+        let at: u64 = 1
+        loop {
+            let _ = std.sim.Disk.run(.Reset)?
+            let id = paired_account(["Chrome"])?
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            a.remove_pairing(pairing_named(a, "Chrome")?)?
+            Faults.arm(Plan { at })
+            let result = try a.save()
+            let hit = Faults.was_hit()
+            Faults.arm(Plan {})
+            if result is .Ok(_) && pairing_files(id)? > 0 {
+                a.save()?
+                std.test.assert_msg(pairing_files(id)? == 0, "call $at left the object")
+                late_cleanups += 1
+            }
+            if !hit { break }
+            at += 1
+        }
+        assert late_cleanups > 0
+    }
+}
+
+/// Saves a new item and a new pairing with so much free space. Tries first with 100 bytes less if `retry`.
+priv fn fits(free: u64, retry: bool) -> bool
+    needs { Crypto, Draws, Notes, SecretKeyStore, std.sim.Disk, std.sys.Clock, std.sys.Fs, std.sys.Random, std.test.Asserts }
+    fails { EditError, OpenError, SaveError, std.sys.IoError } {
+    let _ = std.sim.Disk.run(.Reset)?
+    let id = paired_account(["Chrome"])?
+    let used: u64 = 0
+    for file in snapshot(SIM_DIR)? { used += file.1.len() / 2 }
+    let a = open_account(SIM_DIR, id)?
+    defer a.lock()
+    let _ = add(mut a, a.vaults()[0].id, "News", "second")?
+    let _ = pair(mut a, "Late")?
+    if retry {
+        std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: used + free - 100 })
+        assert (try a.save()) is .Err(.Failed(_))
+    }
+    std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: used + free })
+    let saved = (try a.save()) is .Ok(_)
+    std.sim.Disk.faults(std.sim.SimFsFaults { eio_at: 0, space: 0 })
+    saved
+}
+
+test "a save on a full disk works as soon as there is the space that it needs without the failed one" {
+    provide { PairingDisk } {
+        let need: u64 = 100
+        while !fits(need, false)? { need += 50 }
+        assert need > 1_000 && fits(need, true)?
     }
 }
 

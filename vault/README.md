@@ -44,15 +44,15 @@ An `Account` stores up to 16 pairings with the browser extension. [The specifica
 
 1. `start_pairing()` makes a new signing key in memory and returns its public key, which the app sends to the extension. A new call, `cancel_pairing()`, and `lock` end the attempt and wipe the key.
 2. `finish_pairing(name, extension_key)` adds the pairing in memory and returns its ID. Call it only after the person has confirmed the code and entered the master password, because it cannot check either. It always ends the attempt, also if it refuses the name or the key.
-3. `save` commits the pairing. Tell the extension that the pairing worked only if `save` succeeded. After `Failed`, or if a second `save` is `Unconfirmed` too, call `remove_pairing`. The next `save` that works then leaves nothing behind.
+3. `save` commits the pairing. Tell the extension that the pairing worked only if `save` succeeded. After `Failed` or `Lost`, or if a second `save` is `Unconfirmed` too, call `remove_pairing`. The next `save` that works then leaves nothing behind.
 
 These functions use the stored pairings:
 
 - `sign_for_pairing(pairing, message)` returns a signature. The signing seed never leaves the `Account`. It signs only a [labelled value](../docs/specs/vault-format.md#labelled-values) whose label starts with `seirei-pass/extension/v1/` and has more after it, so that a pairing key can never sign anything else.
 - `pairings()` lists the pairings in a `Secret`, which the caller wipes. It never holds a seed.
-- `remove_pairing(pairing)` wipes the signing seed at once and needs no master password. The pairing stays in the list as `Removed` until a `save` has worked, because it is still on the disk until then.
+- `remove_pairing(pairing)` wipes the signing seed at once and needs no master password. The pairing stays in the list as `Removed` until a `save` has worked, because it is still on the disk until then. In a read-only account no `save` works, so the removal lasts only until the next open.
 
-Signing and listing never touch the disk, and they work in a read-only account. A read-only account refuses `start_pairing`, `finish_pairing`, and `remove_pairing`.
+Signing and listing never touch the disk, and they work in a read-only account. A read-only account refuses `start_pairing` and `finish_pairing`.
 
 ### Website index
 

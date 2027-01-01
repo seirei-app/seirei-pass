@@ -1,7 +1,7 @@
 # Browser extension
 
 - Version: 1
-- Status: Draft. Nothing implements this page yet.
+- Status: Draft. The [vault core](../../vault/README.md) implements the parts that [Required changes](#required-changes-to-other-specs) marks as done. Nothing implements the extension, the host, or the protocol between them yet.
 
 This page specifies the Seirei Pass extension for Chrome and other Chromium browsers. It covers the parts of the extension, its link to the desktop app, the rules for matching a website with a login, the inline menu, saving and generating passwords, and the performance budgets.
 
@@ -306,10 +306,10 @@ The app keeps a **pairing object** in the account: a random `pairing_id`, a name
 
 The app makes the signing seed in step 3, before the person has confirmed anything. Until step 6, the seed is only in memory, in a type that is wiped. A failed or cancelled attempt, a new attempt, and a lock wipe it.
 
-- The app stores a new pairing with one [commit](vault-format.md#commit-protocol), after the person confirmed it and before it tells the extension that the pairing worked. If the commit fails, the pairing failed. If it stays `Unconfirmed` after another `save`, the app also reports a failure, and removes the pairing again with the next commit that works. Until then, its list shows the pairing, and the pairing cannot sign. This commit also saves the person's other edits, because the vault core has one commit for all changes.
-- An account that is open as read-only cannot get a new pairing. Its stored pairings keep working.
+- The app stores a new pairing with one [commit](vault-format.md#commit-protocol), after the person confirmed it and before it tells the extension that the pairing worked. If the commit fails, the pairing failed. If it ends as `Lost`, the app reports a failure and removes the pairing in memory, because nobody knows whether it is on the disk. If it stays `Unconfirmed` after another `save`, the app also reports a failure, and removes the pairing again with the next commit that works. Until then, its list shows the pairing, and the pairing cannot sign. This commit also saves the person's other edits, because the vault core has one commit for all changes.
+- An account that is open as read-only cannot get a new pairing. Its stored pairings keep working until the person removes them.
 - The app lists every pairing with its name, its day, and its last use since the app started. It MUST NOT write to the disk for a last use, because each write is a full commit.
-- The person can remove a pairing without the master password. The app ends the session and wipes the signing seed at once, and the commit removes the object. If the commit fails, the pairing is still on the disk and comes back at the next unlock. The app MUST say so, and the next commit that works removes it.
+- The person can remove a pairing without the master password. The app ends the session and wipes the signing seed at once, and the commit removes the object. If the commit fails, or if the account is read-only, the pairing is still on the disk and comes back at the next unlock. The app MUST say so, and the next commit that works removes it.
 - A pairing belongs to one device. It never syncs, and it is not in a backup file.
 - Someone who replaces the whole account with an [old copy](../threat-model.md#devices) also brings back a pairing that the person removed. The app cannot notice this (T20).
 
@@ -971,7 +971,7 @@ The code in [`vault/`](../../vault/README.md) follows the format, so the changes
   - `start_pairing` makes the key pair of step 3 and returns `app_key`. `cancel_pairing` ends the attempt.
   - `finish_pairing` takes the name and the `extension_key` after step 6, and adds the pairing in memory. `save` commits it. The app calls it only after the person confirmed the code and entered the master password. The function cannot check either. Still missing is a function that [checks the master password](vault-format.md#checking-the-master-password), which XC-6 needs too.
   - `pairings` lists the pairings. `sign_for_pairing` signs a value whose label starts with `seirei-pass/extension/v1/`, and refuses any other. Neither one writes to the disk, and both work in a read-only account.
-  - `remove_pairing` wipes the signing seed at once. The next `save` that works removes the object.
+  - `remove_pairing` wipes the signing seed at once, also in a read-only account. The next `save` that works removes the object.
 - **XC-3.** Done in [issue #51](https://github.com/seirei-app/seirei-pass/issues/51), and in [issue #53](https://github.com/seirei-app/seirei-pass/issues/53) for the stored websites. This page said before that `items` and `with_item` are enough. They are enough to read the items, but `Account` must own the [index](#index-of-websites), so that each edit updates it and `lock` wipes it. `build_index` reads the items in steps, `unread_items` lists those that it could not read, `match_page` answers a `match`, with or without the shortcut, and `search_items` answers a `search`. `Field.website` makes a website field, and `Field.as_website` reads one. Still missing for the messages: a check of one login against an origin, for a `fill` and for the mark of a search result.
 - **XC-4.** Add a function that generates a password from `std.sys.Random`, with every allowed character equally likely. The result MUST be in a type that is wiped.
 - **XC-5.** Saving needs no new function to write: `add_item`, `update_item`, and `save` exist. The app needs a way to undo one edit that is not saved, for a commit that ended with `Rejected` or `Failed`. A later `save` would otherwise store a login that the person believes was not saved. This does not help after `Unconfirmed`, because the item then counts as saved. The app calls `save` again there. An undo must also update the [index](#index-of-websites), through the same function as every other edit.

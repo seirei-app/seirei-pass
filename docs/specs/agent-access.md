@@ -683,7 +683,7 @@ The first implementation MUST turn these into tests, next to the [conformance su
 
 ## Required changes to other specs
 
-This page changes no other specification. The changes below are needed before anyone implements it. They join version 1 of both specifications, which is still a draft, so they need no new version number. The vault format [reserves](vault-format.md#reserved-numbers) the object types and the purposes below since [issue #57](https://github.com/seirei-app/seirei-pass/issues/57), and its manifest has the two lists of VA-6. Everything else below is still missing.
+This page changes no other specification. The changes below are needed before anyone implements it. They join version 1 of both specifications, which is still a draft, so they need no new version number. The vault format [reserves](vault-format.md#reserved-numbers) the object types and the purposes below since [issue #57](https://github.com/seirei-app/seirei-pass/issues/57), and its manifest has the two lists of VA-6, with their limits. Everything else below is still missing.
 
 ### Vault format
 

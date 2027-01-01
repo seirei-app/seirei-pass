@@ -20,7 +20,7 @@ pub enum PairingState {
     Unsaved,
     Saved,
     /// The person removed it, but no save has worked since then. It cannot sign. It is still on the disk,
-    /// so it comes back if the account is locked now.
+    /// or can be after a save that ended as `Lost`, so it can come back if the account is locked now.
     Removed,
 }
 

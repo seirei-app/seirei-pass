@@ -1092,7 +1092,7 @@ A save changes any number of objects: items, vault keys, pairings, sync states, 
 
 These rules cover errors:
 
-- If a step before step 6 fails, the save failed and the old state stands. The objects that it already wrote are unreachable. The app SHOULD delete them with the next save, also if that save has nothing left to write, and MUST try at the next start.
+- If a step before step 6 fails, the save failed and the old state stands. The objects that it already wrote are unreachable. The app SHOULD delete them at the start of the next save, also if that save has nothing left to write, and MUST try at the next start.
 - If step 6 or step 7 fails, the result is unknown. The app MUST read `head` again and continue from the state that it finds. It MUST NOT report success until a flush succeeds.
 - A failure in step 9 is harmless. The app MUST try again at the next start.
 - An app MUST NOT delete a file until the head that makes it unreachable has reached stable storage. Step 9 therefore runs only after step 7 succeeded. A pairing that the person removed in memory stays reachable until then.
