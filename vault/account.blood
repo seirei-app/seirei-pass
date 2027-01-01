@@ -122,7 +122,7 @@ pub linear struct Account {
     // The head that is visible on the disk. Empty before the first commit.
     priv head: Vec<u8>
     priv sequence: u64
-    // Whether that head is known to have reached stable storage.
+    // Whether that head is known to have reached stable storage, with the block files of its pairings.
     priv confirmed: bool
     // Set when neither head can be read after a failed commit.
     priv lost: bool
@@ -234,6 +234,7 @@ pub fn Account.open(accounts_dir: str, id: Id<AccountTag>, password: Password, m
     }
     account.load_objects(manifest)
     account.confirmed = (try flush_head(account.root)).is_ok()
+    if !account.confirmed { account.distrust_block_files() }
     if account.damage.is_empty() {
         if typed { restore_secret_key(account.root, id, secret_key) }
         if account.confirmed { account.clean_up_files() }
@@ -867,6 +868,14 @@ priv fn Account.release_pairings(mut a: Account) needs { std.sys.Fs } fails { st
     release_pairings(a.root, waiting)?
     for i in 0..a.pairings.len() {
         if a.pairings[i].stage == .Releasing { a.pairings[i].stage = .Saved }
+    }
+}
+
+/// An open can see a block file that a power loss still takes away. Without a flush, a removal has to
+/// write it again.
+priv fn Account.distrust_block_files(mut a: Account) {
+    for i in 0..a.pairings.len() {
+        if a.pairings[i].stage == .Removed { a.pairings[i].stage = .Unrecorded }
     }
 }
 

@@ -16,7 +16,8 @@ priv const EXTENSION_LABEL: [u8; 25] = b"seirei-pass/extension/v1/"
 /// Where a pairing is between memory and the disk.
 @derive(Copy, Eq, Show)
 pub enum PairingState {
-    /// No save has worked since the pairing was added. If the account is locked now, it never signs again.
+    /// No save has worked since the pairing was added. After a lock, it does not sign again, unless the last
+    /// step of a save took effect and reported an error. Only `Account.remove_pairing` makes sure of it.
     Unsaved,
     Saved,
     /// The person removed it, or an earlier save of it did not finish. It cannot sign, and the next save that

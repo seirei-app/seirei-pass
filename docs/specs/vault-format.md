@@ -1130,11 +1130,11 @@ A filesystem that cannot replace a file with an atomic rename cannot hold an acc
 5. Derive the unlock key, and open the keyset.
 6. Read and open the manifest. Compare it with the head. Stop if a [field without an object](#fields-without-an-object-yet) is not empty.
 7. Read the other objects. Check the hash of each one before decoding it. Look for the [block file](#blocked-pairings) of each pairing.
-8. Flush `head` and the account directory. If that succeeds and no object is missing or damaged, delete unreachable files.
+8. Flush `objects/`, `head`, and the account directory. If that succeeds and no object is missing or damaged, delete unreachable files.
 
 If the person typed the Secret Key and no object is missing or damaged, the app writes the Secret Key file or the credential store entry again after step 8, with steps 2 to 4 of the [commit protocol](#commit-protocol). It does not need a new head, because the keyset already names this Secret Key. A failure does not affect the open account. The app asks for the Secret Key again next time.
 
-The flush in step 8 matters after a crash between steps 6 and 7 of a commit. The new head is then visible but can still disappear in a power loss, and the old head needs its objects.
+The flush in step 8 matters after a crash between steps 6 and 7 of a commit. The new head is then visible but can still disappear in a power loss, and the old head needs its objects. The same is true for a [block file](#blocked-pairings) that was made or deleted without a flush. If the flush fails, the app MUST NOT rely on any block file that it found. It makes the file again before it reports a removal, and it repeats step 8 before it reports a successful save.
 
 If the directory has no `head`, the creation of the account did not finish. The app MUST ask the person before it deletes that directory.
 

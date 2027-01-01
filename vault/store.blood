@@ -254,8 +254,9 @@ priv fn read_head(root: str) -> std.bytes.Bytes needs { std.sys.Fs } fails { std
     std.sys.Fs.read_regular_bounded_nofollow(std.path.join(root, HEAD), MAX_HEAD_READ)?
 }
 
-/// Makes the visible head durable.
+/// Makes the visible head durable, and the block files that are visible or gone.
 priv fn flush_head(root: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    flush_dir(std.path.join(root, OBJECTS))?
     flush_file(std.path.join(root, HEAD))?
     flush_dir(root)?
 }
