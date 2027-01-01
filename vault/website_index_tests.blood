@@ -659,6 +659,196 @@ test "wiping the index text and the results empties every private buffer" {
     assert results.results[0].saved_hosts[0].is_empty() && results.results[0].saved_hosts[1].is_empty()
 }
 
+// What a lock leaves in memory. The tests plant random marks and then search the whole memory of this
+// process for them. They hold each mark only with the highest bit of every byte set, so that they never
+// find their own copy.
+
+priv const MARK_LEN: u64 = 40
+priv const PLANTED: u64 = 50
+// What comes before a mark. The allocator of BLOOD 0.0.29 writes over the first 16 bytes of a freed
+// block, so a mark at the start of a buffer would be gone even if nothing wiped it.
+priv const BEFORE_TITLE: [u8; 24] = b"the title of this login "
+priv const BEFORE_HOST: [u8; 29] = b"https://the-host-of-the-page."
+
+/// Lowercase letters with the highest bit set, different for each seed.
+priv fn masked_mark(seed: u64) -> Vec<u8> { [(0x80 | (97 + b % 26)) for b in std.rand.stream_bytes(seed, MARK_LEN)] }
+
+/// `before`, the mark as plain text, and `after`, in a buffer of the exact size. The caller must wipe it.
+priv fn unmasked(before: [u8], mark: [u8], after: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(before.len() + mark.len() + after.len())
+    for c in before { out.push(c) }
+    for c in mark { out.push(c & 0x7f) }
+    for c in after { out.push(c) }
+    out
+}
+
+priv fn count_mark(page: [u8], mark: [u8]) -> u64 {
+    let hits: u64 = 0
+    let at: u64 = 0
+    loop {
+        at = std.bytes.find_byte(page, at, page.len(), mark[0] & 0x7f)
+        if at + mark.len() > page.len() { return hits }
+        let same = true
+        for i in 1..mark.len() {
+            if page[at + i] != mark[i] & 0x7f {
+                same = false
+                break
+            }
+        }
+        if same { hits += 1 }
+        at += 1
+    }
+}
+
+priv fn parse_address(text: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..text.len() { n = n * 16 + hex_value(text.byte(i)).to_u64() }
+    n
+}
+
+/// How often each mark is in the writable memory of this process, as plain text.
+priv fn count_in_memory(marks: [Vec<u8>]) -> Vec<u64> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let counts: Vec<u64> = Vec.filled(marks.len(), 0)
+    let maps = std.sys.Fs.read_text("/proc/self/maps")?
+    let memory = std.sys.Fs.open("/proc/self/mem", .Read)?
+    defer std.sys.close_quiet(move memory)
+    // One page at a time, and empty after each, because a larger read would copy this buffer into itself.
+    let page = std.bytes.Bytes.with_capacity(4_096)
+    for line in maps.lines() {
+        let parts = line.split(" ")
+        if !parts[1].starts_with("rw") { continue }
+        let range = parts[0].split("-")
+        let (at, end) = (parse_address(range[0]), parse_address(range[1]))
+        while at < end {
+            // A guard page cannot be read, and holds nothing.
+            let got = std.sys.Fs.read_at(memory, at, std.num.min(end - at, 4_096), mut page) catch { _ => 0 }
+            for i in 0..marks.len() { counts[i] += count_mark(page.view_of(), marks[i]) }
+            page.zeroize()
+            if got < MARK_LEN { break }
+            // The next page starts where a mark could cross the border.
+            at += if at + got < end { got - MARK_LEN + 1 } else { got }
+        }
+    }
+    counts
+}
+
+/// A login with one website of a host that holds the second mark. The caller must wipe it.
+priv fn marked_login(marks: [Vec<u8>]) -> std.crypto.Secret<ItemContent> fails { Error } {
+    let origin = unmasked(BEFORE_HOST, marks[1], b".example")
+    defer wipe_bytes(mut origin)
+    let made = ItemContent.new(unmasked(BEFORE_TITLE, marks[0], b""), [], [Field.website(b"Website", origin)?])
+    std.crypto.Secret.from_mut<ItemContent>(mut made)
+}
+
+/// Asks both kinds of query, so that their results are in memory too, and wipes the results.
+priv fn ask_for_marks(a: Account, marks: [Vec<u8>]) -> (u64, u64) fails { IndexNotReady } {
+    let page = unmasked(b"https://www.", marks[1], b".example")
+    defer wipe_bytes(mut page)
+    let found = a.match_page(page, false)?
+    defer found.wipe()
+    let title = unmasked(b"", marks[0], b"")
+    defer wipe_bytes(mut title)
+    let results = a.search_items(title)?
+    defer results.wipe()
+    (found.with_secret { f => f.matches.len() }, results.with_secret { f => f.results.len() })
+}
+
+priv fn add_marked(mut a: Account, marks: [Vec<u8>]) needs { std.sys.Clock, std.sys.Random } fails { EditError, Error } {
+    let vault = a.vaults()[0].id
+    for _ in 0..PLANTED {
+        let content = marked_login(marks)?
+        defer content.wipe()
+        let _ = a.add_item(vault, content)?
+    }
+}
+
+priv fn drop_unwiped(move _texts: Vec<Vec<u8>>) {}
+
+test "the search of the memory finds a text that was freed without a wipe" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio } {
+        if !std.sys.Fs.exists("/proc/self/mem")? {
+            std.sys.Stdio.eprintln("NOT CHECKED: this system has no /proc, so no test can search the memory.")
+            return
+        }
+        let marks: Vec<Vec<u8>> = [masked_mark(53_005)]
+        let texts: Vec<Vec<u8>> = [unmasked(BEFORE_TITLE, marks[0], b"") for _ in 0..PLANTED]
+        assert count_in_memory(marks)? == [PLANTED]
+        drop_unwiped(move texts)
+        let left = count_in_memory(marks)?
+        std.sys.Stdio.eprintln("after a free without a wipe: $left of $PLANTED copies")
+        // The search itself can reuse some of the memory.
+        assert left[0] >= PLANTED / 2
+    }
+}
+
+test "a lock leaves no title and no website in memory" {
+    provide { RealDisk, std.sys.SystemStdio, FastCrypto, SecretKeyStore.File } {
+        if !std.sys.Fs.exists("/proc/self/mem")? {
+            std.sys.Stdio.eprintln("NOT CHECKED: this system has no /proc, so no test looked at the memory after a lock.")
+            return
+        }
+        let tmp = std.test.TempDir.with_prefix("seirei-vault")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let dir = tmp.join("accounts")?
+        let marks: Vec<Vec<u8>> = [masked_mark(53_001), masked_mark(53_002)]
+        assert count_in_memory(marks)? == [0u64, 0]
+
+        let id: Id<AccountTag> = Id { raw: [0u8; 16] }
+        // First saved and unsaved items, and the index that the edits made.
+        {
+            let a = create_account(dir)?
+            defer a.lock()
+            id = a.id()
+            build_all(mut a)
+            add_marked(mut a, marks)?
+            a.save()?
+            add_marked(mut a, marks)?
+            assert ask_for_marks(a, marks)? == (MAX_RESULTS, MAX_RESULTS)
+            // The index holds every title twice and every host once. An unsaved item holds both once more.
+            let held = count_in_memory(marks)?
+            std.sys.Stdio.eprintln("with edits: $held copies of the title and the host")
+            assert held[0] >= 5 * PLANTED && held[1] >= 3 * PLANTED
+        }
+        let left = count_in_memory(marks)?
+        std.sys.Stdio.eprintln("after the lock: $left")
+        assert left == [0u64, 0]
+
+        // Then the websites that the index reads from the disk.
+        {
+            let a = open_account(dir, id)?
+            defer a.lock()
+            assert count_in_memory(marks)? == [0u64, 0]
+            build_all(mut a)
+            assert ask_for_marks(a, marks)? == (MAX_RESULTS, MAX_RESULTS)
+            let held = count_in_memory(marks)?
+            std.sys.Stdio.eprintln("after the build: $held")
+            assert held[0] >= 2 * PLANTED && held[1] >= PLANTED
+        }
+        left = count_in_memory(marks)?
+        std.sys.Stdio.eprintln("after the second lock: $left")
+        assert left == [0u64, 0]
+    }
+}
+
+test "a website field that is refused leaves neither its label nor its origin in memory" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio } {
+        if !std.sys.Fs.exists("/proc/self/mem")? {
+            std.sys.Stdio.eprintln("NOT CHECKED: this system has no /proc, so no test looked at the memory after an error.")
+            return
+        }
+        let marks: Vec<Vec<u8>> = [masked_mark(53_003), masked_mark(53_004)]
+        for _ in 0..PLANTED {
+            let origin = unmasked(BEFORE_HOST, marks[1], b".example/")
+            let refused = match try Field.website(unmasked(BEFORE_TITLE, marks[0], b""), origin) { .Ok(_) => false, .Err(e) => e == .Value }
+            wipe_bytes(mut origin)
+            assert refused
+        }
+        let left = count_in_memory(marks)?
+        std.sys.Stdio.eprintln("after the errors: $left copies of the label and the host")
+        assert left == [0u64, 0]
+    }
+}
+
 test "a worker thread builds the index while the main thread asks and edits" {
     provide { RealDisk, FastCrypto, SecretKeyStore.File, std.tasks.PoolTasks } {
         let tmp = std.test.TempDir.with_prefix("seirei-vault")?
