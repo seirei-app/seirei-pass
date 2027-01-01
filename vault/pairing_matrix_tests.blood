@@ -116,6 +116,9 @@ priv fn take_steps(mut a: Account, word: str, mut k: Known, what: str)
 @derive(Copy, Eq)
 priv enum Missing { Nothing, Item, Pairing }
 
+/// Stands for a line without a second session.
+priv const NO_OPEN: str = "-"
+
 /// One line of the matrix. The disk breaks right after the first open. The second session opens on the disk
 /// `at_open`, which then becomes `after`. Then comes a power loss or none, and a working disk.
 priv fn run_line(first: str, mode: str, second: str, at_open: str, after: str, cut: Option<u64>, missing: Missing)
@@ -146,11 +149,14 @@ priv fn run_line(first: str, mode: str, second: str, at_open: str, after: str, c
         }
     }
     Notes.set("deletions", "")
-    for (word, before, disk) in [(first.clone(), "", mode.clone()), (second.clone(), at_open.clone(), after.clone())] {
+    let sessions: Vec<(str, str, str)> = [(first.clone(), "", mode.clone())]
+    if at_open != NO_OPEN { sessions.push((second.clone(), at_open.clone(), after.clone())) }
+    for (word, before, disk) in sessions {
         Notes.set("mode", before)
         match move (try open_account(SIM_DIR, id)) {
             .Ok(a) => {
                 defer a.lock()
+                if before == "" { Notes.set("deleted", "") }
                 Notes.set("mode", disk)
                 // What was certain before this open is not the opposite now.
                 for p in k.pairings {
@@ -188,7 +194,8 @@ priv fn run_line(first: str, mode: str, second: str, at_open: str, after: str, c
     std.test.assert_msg(orphans(a)?.is_empty(), "$what: ${orphans(a)?} are left")
 }
 
-/// Every word of at most three steps that changes a pairing and saves at least once, or removes one.
+/// Every word of at most three steps that saves a changed pairing, or removes one. It leaves out a first save
+/// without an edit and a last edit without a save, because they do not reach the disk.
 priv fn words() -> Vec<str> {
     let out: Vec<str> = []
     let from: Vec<str> = [""]
@@ -199,7 +206,8 @@ priv fn words() -> Vec<str> {
         }
         for word in longer {
             let touches = word.contains("C") || word.contains("N") || word.contains("A")
-            if touches && (word.contains("S") || word.contains("C")) { out.push(word.clone()) }
+            let idle = word.starts_with("S") || word.ends_with("A") || word.ends_with("E")
+            if touches && !idle && (word.contains("S") || word.contains("C")) { out.push(word.clone()) }
         }
         from = longer
     }
@@ -213,6 +221,7 @@ priv fn run_mode(mode: str, missing: Missing)
     // The disk stays broken in the same way, only its flushes work again, or all of it does.
     let flushes = mode.replace("R", "").replace("O", "").replace("F", "")
     for first in words() {
+        for seed in 0u64..2 { run_line(first, mode, "", NO_OPEN, "", .Some((3 * lines + 8 * seed) % 16), missing)? }
         for (at_open, after) in [(mode.clone(), mode.clone()), (mode.clone(), flushes.clone()), ("", "")] {
             for second in ["", "S", "CS"] {
                 run_line(first, mode, second, at_open, after, .None, missing)?
@@ -221,7 +230,7 @@ priv fn run_mode(mode: str, missing: Missing)
             }
         }
     }
-    std.test.assert_msg(lines > 500, "only $lines lines")
+    std.test.assert_msg(lines > 300, "only $lines lines")
 }
 
 test "a pairing whose removal is not confirmed does not disappear in a later open" {
