@@ -209,40 +209,53 @@ test "a block file that cannot be made does not stop a later save" {
             assert (try a.remove_pairing(chrome)) == .Err(.NotRecorded)
             item = add(mut a, a.vaults()[0].id, "News", "second")?
             late = a.add_late()?
-            // The new head is visible, but the old one can come back with the pairing.
+            // The new head still names the pairing, so the doubt about it survives in every head.
             Notes.set("broken", "yes")
+            assert (try a.save()) == .Err(.Unconfirmed) && !a.has_unsaved_changes()
+            Notes.set("broken", "")
             let result = try a.save()
             std.test.assert_msg(result == .Err(.Unconfirmed), "$result")
-            assert shown(a, chrome) == "PairingState.RemovalUnconfirmed" && !signs(a, chrome) && !a.has_unsaved_changes()
-            // The durable head without the pairing is a record too.
-            Notes.set("broken", "")
-            a.save()?
-            assert shown(a, chrome) == "not listed" && signs(a, late)
+            assert shown(a, chrome) == "PairingState.RemovalUnconfirmed" && !signs(a, chrome)
+            // The other edits are saved.
+            assert signs(a, late) && !a.has_unsaved_changes()
         }
         let _ = std.sim.Disk.run(.CutCrash { seed: 1 })?
         let a = open_account(SIM_DIR, id)?
         defer a.lock()
         assert a.with_item(a.vaults()[0].id, item) { v => v.state == .Active }?
-        assert !signs(a, chrome) && signs(a, late) && orphans(a)?.is_empty()
+        assert signs(a, late) && shown(a, chrome) == "PairingState.Saved"
+        Notes.set("nocreate", "")
+        a.remove_pairing(chrome)?
+        a.save()?
+        assert shown(a, chrome) == "not listed" && orphans(a)?.is_empty()
     }
 }
 
-test "a removed pairing stays in the list until a save works, also after an unconfirmed one" {
+test "a pairing leaves the list only when no later open can let it sign" {
     provide { PairingDisk } {
-        let id = paired_account(["Chrome", "Brave"])?
-        let a = open_account(SIM_DIR, id)?
-        defer a.lock()
-        let chrome = pairing_named(a, "Chrome")?
-        Faults.arm(Plan { at: 1, sticky: true })
-        assert (try a.remove_pairing(chrome)) == .Err(.NotRecorded)
-        Faults.arm(Plan {})
-        Notes.set("broken", "yes")
-        assert (try a.save()) == .Err(.Unconfirmed) && (try a.save()) == .Err(.Unconfirmed)
-        std.test.assert_msg(shown(a, chrome) == "PairingState.Removed", shown(a, chrome))
-        assert !a.has_unsaved_changes() && (try a.remove_pairing(chrome)) is .Ok(_)
-        Notes.set("broken", "")
-        a.save()?
-        assert shown(a, chrome) == "not listed"
+        for seed in 0u64..16 {
+            let _ = std.sim.Disk.run(.Reset)?
+            Notes.set("broken", "")
+            let id = paired_account(["Chrome", "Brave"])?
+            let chrome: Id<PairingTag> = Id { raw: [0u8; 16] }
+            {
+                let a = open_account(SIM_DIR, id)?
+                defer a.lock()
+                chrome = pairing_named(a, "Chrome")?
+                Faults.arm(Plan { at: 1, sticky: true })
+                assert (try a.remove_pairing(chrome)) == .Err(.NotRecorded)
+                // The disk takes the block file now, but it does not confirm the head.
+                Faults.arm(Plan {})
+                Notes.set("broken", "yes")
+                assert (try a.save()) == .Err(.Unconfirmed)
+                assert shown(a, chrome) == "not listed" && (try a.remove_pairing(chrome)) == .Err(.NotFound)
+            }
+            let _ = std.sim.Disk.run(.CutCrash { seed })?
+            Notes.set("broken", "")
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            assert !signs(a, chrome) && signs(a, pairing_named(a, "Brave")?)
+        }
     }
 }
 
@@ -273,39 +286,62 @@ test "a pairing that waits stays unconfirmed through an unconfirmed save" {
     }
 }
 
-priv const STAGES: [Stage; 8] = [.Unsaved, .Blocked, .Releasing, .Saved, .Unrecorded, .Removed, .LeftUnrecorded, .Left]
+test "a pairing that an open cannot read can be removed for good" {
+    provide { PairingDisk, OddBlocks } {
+        let id = paired_account(["Chrome", "Brave"])?
+        let chrome: Id<PairingTag> = Id { raw: [0u8; 16] }
+        let file = ""
+        {
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            chrome = pairing_named(a, "Chrome")?
+            file = pairing_file(a, chrome)?
+        }
+        // The next open cannot read the object, and the one after it can.
+        let bytes = std.sys.Fs.read(file)?
+        std.sys.Fs.remove(file)?
+        {
+            let a = open_account(SIM_DIR, id)?
+            defer a.lock()
+            assert shown(a, chrome) == "not listed" && a.damage()[0].object == .Pairing { pairing_id: chrome }
+            Notes.set("nocreate", block_name(chrome))
+            std.test.assert_msg((try a.remove_pairing(chrome)) == .Err(.NotRecorded), "${try a.remove_pairing(chrome)}")
+            Notes.set("nocreate", "")
+            a.remove_pairing(chrome)?
+            assert (try a.remove_pairing(Id.random<PairingTag>()?)) == .Err(.NotFound)
+        }
+        std.sys.Fs.write(file, bytes)?
+        let a = open_account(SIM_DIR, id)?
+        defer a.lock()
+        assert !a.is_read_only() && !signs(a, chrome) && shown(a, chrome) == "PairingState.Removed"
+    }
+}
 
-// The random sessions in `pairing_model_tests.blood` compare the same table with the disk.
+priv const STAGES: [Stage; 7] = [.Unsaved, .Blocked, .Releasing, .Unflushed, .Saved, .Unrecorded, .Removed]
+
+// `pairing_model_tests.blood` and `pairing_matrix_tests.blood` compare the same table with the disk.
 test "every stage keeps the rules that the list, a signature, and the disk share" {
     for stage in STAGES {
         let x = rules_of(stage)
-        // Only one stage signs. It needs a durable commit and no block file.
+        // Only one stage signs, and the disk has nothing left to do for it.
         assert (x.state == .Saved) == (stage == .Saved)
-        if x.state == .Saved { assert x.kept && x.reachable && !x.unsaved && !x.waits && !x.needs_block }
+        // The list is certain of an old pairing exactly if the disk has nothing left to do.
+        assert (x.state == .Saved || x.state == .Removed) == (x.todo == .Nothing)
+        // A manifest leaves out a pairing only if it can never sign again.
+        assert x.kept == (x.state != .Removed)
+        // Only an added and a surely removed pairing need a new head.
+        assert x.unsaved == (stage == .Unsaved || x.state == .Removed)
         // The cleanup deletes the files of a pairing only if no head can name it.
         assert x.reachable == (stage != .Unsaved)
-        // A removed pairing is never in the next manifest, and every other one is.
-        assert x.kept == !(x.state == .Removed || x.state == .RemovalUnconfirmed)
-        // The next commit makes the block file where nobody has made sure of it.
-        assert x.needs_block == (stage == .Unsaved || x.state == .RemovalUnconfirmed)
-        // Nothing waits for its release unless a head names it, and a removed one never does.
-        if x.waits { assert x.kept && x.reachable && !x.unsaved }
 
-        let removed = rules_of(x.removed)
-        assert removed.state == .Removed || (removed.state == .RemovalUnconfirmed && removed.needs_block)
         // A removal is certain at once only if no head names the pairing, or if its block file is durable.
-        assert (removed.state == .Removed) == (x.state == .Unsaved || x.state == .Removed)
-        assert x.removed == rules_of(x.removed).removed && removed.unsaved == x.unsaved || x.kept
-        if !x.kept { assert rules_of(x.recorded).state == .Removed && rules_of(x.recorded).unsaved == x.unsaved }
+        let removed = rules_of(x.removed)
+        assert removed.state == (if x.state == .Unsaved || x.state == .Removed { .Removed } else { .RemovalUnconfirmed })
+        assert removed.state == .Removed || (removed.todo == .MakeBlock && removed.kept)
 
-        // A commit alone changes nothing that the list says. It writes every edit, and it leaves no block
-        // file of a new pairing to make.
+        // A commit alone changes nothing that the list says.
         let committed = rules_of(x.committed)
-        assert committed.state == x.state && committed.kept == x.kept && committed.reachable && !committed.unsaved
-        assert !(committed.kept && committed.needs_block)
-
-        // Without a flush, an open is sure of nothing that it found.
-        let unflushed = rules_of(x.unflushed)
-        assert unflushed.state != .Saved && unflushed.state != .Removed && unflushed.kept == x.kept
+        assert committed.state == x.state && committed.kept == x.kept && committed.reachable
+        assert !(committed.kept && committed.unsaved)
     }
 }

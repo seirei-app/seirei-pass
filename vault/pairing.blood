@@ -18,14 +18,14 @@ priv const EXTENSION_LABEL: [u8; 25] = b"seirei-pass/extension/v1/"
 pub enum PairingState {
     /// No save of it has finished. The next open does not let it sign.
     Unsaved,
-    /// It is saved, but the disk did not confirm that its block file is gone. Nobody knows whether the next
+    /// It is saved, but the disk did not confirm that it has no block file. Nobody knows whether the next
     /// open lets it sign. Call `Account.save` again.
     SaveUnconfirmed,
     Saved,
     /// It was removed, but the disk did not confirm that. Nobody knows whether the next open lets it sign,
     /// so do not tell the person that it is removed. Call `Account.remove_pairing` again.
     RemovalUnconfirmed,
-    /// It never signs again. The next save that works deletes it.
+    /// It never signs again. The next save that works leaves it out.
     Removed,
 }
 
@@ -196,82 +196,69 @@ priv fn has_extension_label(message: [u8]) -> bool {
 /// What the disk knows about a pairing of an open account. `rules_of` says what follows from it.
 @derive(Copy, Eq)
 priv enum Stage {
-    /// No head reaches the object.
+    /// No head names the pairing.
     Unsaved,
-    /// The head can reach the object, and the block file is durable.
+    /// A head can name the pairing, and the block file is durable.
     Blocked,
-    /// A head names the pairing, but nobody knows whether the block file is gone for good.
+    /// The commit is durable, but nobody knows whether the block file is gone for good.
     Releasing,
-    /// The commit is durable, and the block file is gone.
+    /// An open found no block file, but could not flush the disk first.
+    Unflushed,
+    /// The commit is durable, and there is no block file.
     Saved,
     /// Removed in memory. No block file is known to be durable.
     Unrecorded,
-    /// Removed, and the block file is durable. The head still names the pairing.
+    /// Removed, and the block file is durable.
     Removed,
-    /// As `Unrecorded`, but the visible head does not name the pairing any more. An older head can come back.
-    LeftUnrecorded,
-    /// As `Removed`, but the visible head does not name the pairing any more.
-    Left,
 }
+
+/// What the disk still has to do before the result of a pairing is certain.
+@derive(Copy, Eq)
+priv enum Todo { Nothing, MakeBlock, DeleteBlock, Flush }
 
 @derive(Copy)
 priv struct StageRules {
     /// What the list shows. `may_sign` depends on nothing else.
     priv state: PairingState
     /// Whether the next manifest names the pairing. Only these count toward the limit.
+    ///
+    /// A manifest leaves out a pairing only after its block file is durable. A pairing that an open does not
+    /// list can therefore never sign again, whichever head a power loss brings back.
     priv kept: bool
-    /// Whether the head that is visible on the disk still has to change.
+    /// Whether the next save has to write a new head for this.
     priv unsaved: bool
-    /// Whether a head can reach the object, so that the cleanup must leave it and the block file.
+    /// Whether a head can name the pairing, so that the cleanup must leave its object and its block file.
     priv reachable: bool
-    /// Whether the save has to delete the block file after the commit is durable.
-    priv waits: bool
-    /// Whether no block file is known to be durable, although one is needed.
-    priv needs_block: bool
-    /// The stage after a commit whose head is visible.
+    priv todo: Todo
+    /// The stage after a commit whose head can be visible.
     priv committed: Stage
     /// The stage after the person removed the pairing, before anything is written for that.
     priv removed: Stage
-    /// The stage of a removed pairing after its block file became durable.
-    priv recorded: Stage
-    /// The stage if an open found this one, but could not flush what it saw.
-    priv unflushed: Stage
 }
 
 /// The one place that says what a stage means. Nothing else may decide it from the stage.
 priv fn rules_of(stage: Stage) -> StageRules {
     match stage {
         .Unsaved => StageRules {
-            state: .Unsaved, kept: true, unsaved: true, reachable: false, waits: false, needs_block: true,
-            committed: .Blocked, removed: .Removed, recorded: .Unsaved, unflushed: .Unsaved,
+            state: .Unsaved, kept: true, unsaved: true, reachable: false, todo: .MakeBlock, committed: .Blocked, removed: .Removed,
         },
         .Blocked => StageRules {
-            state: .Unsaved, kept: true, unsaved: false, reachable: true, waits: true, needs_block: false,
-            committed: .Blocked, removed: .Removed, recorded: .Blocked, unflushed: .Blocked,
+            state: .Unsaved, kept: true, unsaved: false, reachable: true, todo: .DeleteBlock, committed: .Blocked, removed: .Removed,
         },
         .Releasing => StageRules {
-            state: .SaveUnconfirmed, kept: true, unsaved: false, reachable: true, waits: true, needs_block: false,
-            committed: .Releasing, removed: .Unrecorded, recorded: .Releasing, unflushed: .Releasing,
+            state: .SaveUnconfirmed, kept: true, unsaved: false, reachable: true, todo: .DeleteBlock, committed: .Releasing, removed: .Unrecorded,
+        },
+        .Unflushed => StageRules {
+            state: .SaveUnconfirmed, kept: true, unsaved: false, reachable: true, todo: .Flush, committed: .Unflushed, removed: .Unrecorded,
         },
         .Saved => StageRules {
-            state: .Saved, kept: true, unsaved: false, reachable: true, waits: false, needs_block: false,
-            committed: .Saved, removed: .Unrecorded, recorded: .Saved, unflushed: .Releasing,
+            state: .Saved, kept: true, unsaved: false, reachable: true, todo: .Nothing, committed: .Saved, removed: .Unrecorded,
         },
         .Unrecorded => StageRules {
-            state: .RemovalUnconfirmed, kept: false, unsaved: true, reachable: true, waits: false, needs_block: true,
-            committed: .LeftUnrecorded, removed: .Unrecorded, recorded: .Removed, unflushed: .Unrecorded,
+            state: .RemovalUnconfirmed, kept: true, unsaved: false, reachable: true, todo: .MakeBlock, committed: .Unrecorded, removed: .Unrecorded,
         },
         .Removed => StageRules {
-            state: .Removed, kept: false, unsaved: true, reachable: true, waits: false, needs_block: false,
-            committed: .Left, removed: .Removed, recorded: .Removed, unflushed: .Unrecorded,
-        },
-        .LeftUnrecorded => StageRules {
-            state: .RemovalUnconfirmed, kept: false, unsaved: false, reachable: true, waits: false, needs_block: true,
-            committed: .LeftUnrecorded, removed: .LeftUnrecorded, recorded: .Left, unflushed: .LeftUnrecorded,
-        },
-        .Left => StageRules {
-            state: .Removed, kept: false, unsaved: false, reachable: true, waits: false, needs_block: false,
-            committed: .Left, removed: .Left, recorded: .Left, unflushed: .LeftUnrecorded,
+            state: .Removed, kept: false, unsaved: true, reachable: true, todo: .Nothing, committed: .Removed, removed: .Removed,
         },
     }
 }

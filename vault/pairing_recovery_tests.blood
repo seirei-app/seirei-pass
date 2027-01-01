@@ -544,20 +544,21 @@ test "16 pairings in different states go through one save" {
                         Faults.arm(Plan {})
                         for p in listed(a) { if p.4 == .Saved { kept.push(p.0) } }
                         assert kept.len() == 10
-                        for i in 0..6 { fresh.push(pair(mut a, "New $i")?) }
+                        // The removal that is not recorded still has a place in the manifest.
+                        for i in 0..5 { fresh.push(pair(mut a, "New $i")?) }
                         assert (try a.start_pairing()) == .Err(.Rejected(.Limit))
                         // One of the new ones is removed before its save, and another takes its place.
-                        let never = fresh[5]
+                        let never = fresh[4]
                         a.remove_pairing(never)?
                         stopped.push(never)
-                        fresh[5] = pair(mut a, "Last")?
+                        fresh[4] = pair(mut a, "Last")?
                         Faults.arm(Plan { at, ..kind })
                         let r = try a.save()
                         saved = r is .Ok(_)
                         Faults.arm(Plan {})
                         if saved {
                             stopped.push(loose)
-                            assert listed(a).len() == 16
+                            assert listed(a).len() == 15
                         } else {
                             let p = fresh[0]
                             a.remove_pairing(p)?

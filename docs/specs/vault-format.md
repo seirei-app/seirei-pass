@@ -751,7 +751,7 @@ Nobody has defined the objects behind `use_log_segments`, `exposed_versions`, `e
 
 - The app MUST write an empty list or 32 zero bytes, and it MUST keep that value in every save.
 - The app MUST decode the field and apply every rule of this section to it.
-- If the field is not empty, a newer app wrote it, and this app cannot check the object. The manifest itself is valid, so the refusal belongs to [opening the account](#opening-an-account) and not to the decoder. The app MUST NOT open the account, not even as read-only. It MUST tell the person to update the app, as for `E_VERSION`. It MUST NOT write or delete any file.
+- If the field is not empty, a newer app wrote it, and this app cannot check the object. The manifest itself is valid, so the refusal belongs to [opening the account](#opening-an-account) and not to the decoder. The app MUST NOT open the account, not even as read-only. It MUST tell the person to update the app, as for `E_VERSION`. It MUST NOT write or delete any file, except that it makes the empty [lock file](#layout) if that is missing. It needs the lock before it can read the manifest.
 
 The app refuses the account, because every other answer hides something. If it ignored the limits, a compromised extension would get more than the person allowed. If it dropped an entry, the next save would delete the object.
 
@@ -846,10 +846,17 @@ A pairing belongs to one account on one device:
 
 A commit can end without a clear result. If the app then reports that a pairing failed, and the disk does not accept another commit, the next open would find the pairing and use it. The same happens if the person removes a pairing and the commit of the removal fails. A **block file** prevents both. Its path is `objects/blocked-<pairing_id>`.
 
+Two rules carry the design. Memory does not survive a lock, so each doubt about a pairing has to be visible on the disk:
+
+1. **A manifest leaves out a pairing only after its block file is on stable storage.** As long as a removal is in doubt, every new manifest still names the pairing. A pairing that an open does not find can therefore never sign again, whichever head a power loss brings back.
+2. **An open flushes before it reads.** What it then finds cannot be taken back by a power loss. If the flush fails, the open is sure of no pairing.
+
+These rules follow from them or complete them:
+
 - **A pairing MUST NOT sign before its save has finished.** This also holds in the session that added it, so a new pairing does not sign before its first commit, or after a commit without a clear result.
 - **A blocked pairing MUST NOT sign.** While anything has the name of its block file, the app MUST NOT use the pairing, whatever the file contains, and also if it is not a regular file. If the app cannot tell whether the file exists, the pairing counts as missing, which is `E_HASH`.
-- **A new pairing starts blocked.** The app makes the block file in step 2 of the [commit protocol](#commit-protocol), so it is on stable storage before a head can reach the pairing. After step 7, the app deletes the block file and flushes `objects/`. Only then does it report success. If this last part fails for a pairing, its save has not finished, and the next save tries it again. Each new pairing stands for itself: one block file that stays MUST NOT stop the other new pairings, the deletion in step 9, or later commits.
-- **A removal blocks first.** The app makes the block file and flushes `objects/` before it tells the person that the pairing is removed. This also works in a read-only account. A pairing that is still blocked from its own commit needs no second write. If the app cannot make the file, it MUST say that the removal is not confirmed and that the pairing can come back.
+- **A new pairing starts blocked.** The app makes the block file in step 2 of the [commit protocol](#commit-protocol), so it is on stable storage before a head can reach the pairing. After step 7, the app deletes the block file and flushes `objects/`. Only then does it report success. If this last part fails for a pairing, its save has not finished, and the next save tries it again. Each new pairing stands for itself: one block file that stays MUST NOT stop the other new pairings, the deletion in step 9, or later commits. If the app cannot make the block file of a new pairing in step 2, the whole commit fails before step 6, with every other edit in it. Nothing is lost, because the old state stands and the edits stay in memory. The app removes the new pairing and saves again.
+- **A removal blocks first.** The app makes the block file and flushes `objects/` before it tells the person that the pairing is removed. This also works in a read-only account. A pairing that is still blocked from its own commit needs no second write. If the app cannot make the file, it MUST say that the removal is not confirmed and that the pairing can come back. Unlike the first block file of a new pairing, this failure MUST NOT stop a later commit. By rule 1, that commit still names the pairing, and the next save tries to make the file again.
 - At an open, the app treats a blocked pairing as one that the person removed, and the next commit leaves it out. The block alone is no damage. The app still reads and checks the object, so a missing or damaged one is reported as for any other pairing.
 - A block file of a pairing that the manifest does not name is a leftover and not an error. The app deletes it in step 9 if the durable head has no entry for its pairing. It MUST NOT delete one in any other case, except after the commit of a new pairing as above.
 
@@ -868,10 +875,11 @@ Some results stay unknown, because no write can prove its own failure. The app M
 | Removed | The pairing never signs again. | No |
 
 - **Save unconfirmed.** The commit is durable, and the app tried to delete the block file. The deletion reported an error, or it worked and the flush of `objects/` failed. A power loss can then bring the file back. If one commit adds several pairings, some can be saved and others in this state.
-- **Removal unconfirmed.** The app could not make the block file or flush it. This MUST NOT stop a later commit. A commit without the pairing ends this state as soon as its head is durable, because no head then names the pairing. Until then, an older head can come back.
-- **After an open.** If the flush in step 8 of [opening](#opening-an-account) fails, a block file that the app sees can still disappear, and one that it does not see can come back. Every pairing is then in one of the two unconfirmed states.
+- **Removal unconfirmed.** The app could not make the block file or flush it. The pairing still counts toward the limit of 16, because the manifest names it.
+- **Not in the list.** A pairing that the app neither lists nor reports as damaged is certain too: it never signs again. A damaged one can become readable again, so the app MUST also let the person remove it.
+- **After an open.** If the flush in step 1 of [opening](#opening-an-account) fails, a block file that the app finds can still disappear, and one that it does not find can come back. Every pairing is then in one of the two unconfirmed states. A later flush that works settles the ones without a block file. The app MUST NOT delete anything for that.
 - The app MUST report a new pairing as working only if it is saved, and as failed only if it is removed. It MUST report an unconfirmed state as unknown. Another save or removal that works ends this state.
-- A read-only account has no commit. There, only another removal can end a removal that is unconfirmed. If only the flush of the open failed, the app can repeat step 8 of the opening without its deletions. If that works, the pairings that are not blocked are saved and sign again.
+- A read-only account has no commit, and the app MUST NOT try to delete a file there. It can repeat the flush, and it can remove a pairing.
 
 A block file is empty, and the app does not read it. It has no protection against someone who can write to the account directory. Such a person can also put back an [old copy](../threat-model.md#devices) of the account (T20).
 
@@ -1140,18 +1148,18 @@ A filesystem that cannot replace a file with an atomic rename cannot hold an acc
 
 ### Opening an account
 
-1. Take the lock.
+1. Take the lock. Flush `objects/`, `head`, and the account directory before reading any of them. A failure does not stop the open.
 2. Read `head`, and check it.
 3. Read the keyset that `head` names. Check its hash and its fields.
 4. Read the Secret Key file, or the credential store entry, that the keyset names. If it is missing or damaged, ask the person for the Secret Key.
 5. Derive the unlock key, and open the keyset.
 6. Read and open the manifest. Compare it with the head. Stop if a [field without an object](#fields-without-an-object-yet) is not empty.
 7. Read the other objects. Check the hash of each one before decoding it. Look for the [block file](#blocked-pairings) of each pairing.
-8. Flush `objects/`, `head`, and the account directory. If that succeeds and no object is missing or damaged, delete unreachable files.
+8. If the flush in step 1 succeeded and no object is missing or damaged, delete unreachable files.
 
 If the person typed the Secret Key and no object is missing or damaged, the app writes the Secret Key file or the credential store entry again after step 8, with steps 2 to 4 of the [commit protocol](#commit-protocol). It does not need a new head, because the keyset already names this Secret Key. A failure does not affect the open account. The app asks for the Secret Key again next time.
 
-The flush in step 8 matters after a crash between steps 6 and 7 of a commit. The new head is then visible but can still disappear in a power loss, and the old head needs its objects. The same is true for a [block file](#blocked-pairings) that was made or deleted without a flush. If the flush fails, the app MUST NOT rely on any block file that it found or missed, so no pairing signs. It makes the file again before it reports a removal, and it repeats step 8 before it reports a successful save.
+The flush in step 1 matters after a crash between steps 6 and 7 of a commit. The new head is then visible but can still disappear in a power loss, and the old head needs its objects. The same is true for a [block file](#blocked-pairings) that was made or deleted without a flush. If the flush fails, the app MUST NOT rely on any block file that it found or missed, so no pairing signs. It makes the file again before it reports a removal, and it repeats the flush before the next commit and before it deletes anything.
 
 If the directory has no `head`, the creation of the account did not finish. The app MUST ask the person before it deletes that directory.
 

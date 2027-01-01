@@ -1076,7 +1076,7 @@ If one sequence of failures brings it back, the format needs a record that is on
 
 #### Method
 
-We ran the vault core on the simulated disk of BLOOD, `std.sim.SimFs`, on `arch-vm`. [`pairing_recovery_tests.blood`](../vault/pairing_recovery_tests.blood) fails each call in turn while a pairing is added or removed, locks the account on the broken disk, and opens it on a working one. [`pairing_model_tests.blood`](../vault/pairing_model_tests.blood) runs random sessions of edits, saves, locks, failing calls, and power losses, and compares each open with what the account reported.
+We ran the vault core on the simulated disk of BLOOD, `std.sim.SimFs`, on `arch-vm`. [`pairing_recovery_tests.blood`](../vault/pairing_recovery_tests.blood) fails each call in turn while a pairing is added or removed, locks the account on the broken disk, and opens it on a working one. [`pairing_model_tests.blood`](../vault/pairing_model_tests.blood) runs random sessions of edits, saves, locks, failing calls, and power losses, and compares each open with what the account reported. [`pairing_matrix_tests.blood`](../vault/pairing_matrix_tests.blood) runs every sequence of up to three edits on a disk that breaks in one of 11 ways, with another open on the broken disk, a flush that works again or not, and a power loss or none.
 
 #### Evidence
 
@@ -1085,6 +1085,8 @@ We ran the vault core on the simulated disk of BLOOD, `std.sim.SimFs`, on `arch-
 - **Measured: not since commit `81b882d`.** Every test passes there, with the 3,200 random sessions that the tests had then, and 12,000 others in a private run.
 - **Measured: three other parts of the code disagreed about the same pairing.** At commit `4da7ff3`, a blocked pairing still signed in the session that added it, a removal that the disk refused was listed as removed, and one block file that stayed stopped the cleanup and later edits. A third review found this. One table now decides all of it, and the random sessions compare the list with the next open. A fourth review then found that a block file that the disk does not accept also stopped later edits. The tests now have 1,500 more sessions on a disk that refuses single block files.
 - **Inferred: some results stay unknown.** The state of the disk is the same if the last step worked and if it worked but reported an error. If the disk then refuses everything, no program can record which one it was. The same is true if the deletion of a block file works and its flush fails.
+- **Measured: the design shared a wrong premise.** Four rounds of fixes assumed that the open account can remember what the disk may still do, and correct itself later. At commit `70f12c6`, a manifest left out a pairing whose removal was in doubt. After a lock, nothing remembered the doubt, and after a power loss the pairing signed again. An open also read first and flushed later, and it then repaired its view with a deletion that a read-only account must not try. A fifth review found both. The matrix found them too, and it found the second one in a writable account.
+- **Measured: two rules on the disk replace that memory.** A manifest leaves out a pairing only after its block file is durable, and an open flushes before it reads. They need seven stages in place of eight, and no repair after an open. The matrix, the random sessions, and every older test pass.
 
 #### Limits
 
@@ -1094,7 +1096,7 @@ We ran the vault core on the simulated disk of BLOOD, `std.sim.SimFs`, on `arch-
 
 #### Decision
 
-Each new pairing starts blocked on the disk, and a removal blocks the pairing before the app reports it. Only a pairing whose save has finished signs, and a result that the disk did not confirm has a state of its own. We rejected two alternatives. A second commit that activates a pairing has the same problem in its own last step. A secret that only the extension holds would solve it for a new pairing, but not for a removal, and it would change the pairing protocol.
+Each new pairing starts blocked on the disk, and a removal blocks the pairing before the app reports it. Only a pairing whose save has finished signs, and a result that the disk did not confirm has a state of its own. A manifest never hides a doubt, and an open flushes before it reads. We rejected three alternatives. To refuse an open that cannot flush would be simpler still, but a person with a failing disk could then not read a single password. A second commit that activates a pairing has the same problem in its own last step. A secret that only the extension holds would solve it for a new pairing, but not for a removal, and it would change the pairing protocol.
 
 #### Revisit when
 

@@ -502,10 +502,9 @@ test "an added and a removed pairing are right in memory and on the disk after a
         a.remove_pairing(pairing_named(a, "Chrome")?)?
         Notes.set("broken", "yes")
         assert (try a.save()) == .Err(.Unconfirmed)
-        assert names_of(a) == ["Chrome PairingState.Removed"] && !a.has_unsaved_changes() && pairing_files(id)? == 1
+        assert listed(a).is_empty() && !a.has_unsaved_changes() && pairing_files(id)? == 1
         Notes.set("broken", "")
         a.save()?
-        assert listed(a).is_empty()
         assert pairing_files(id)? == 0
     }
 }
