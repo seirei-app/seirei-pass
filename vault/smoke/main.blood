@@ -86,15 +86,201 @@ priv fn device_keys_work() -> bool
     true
 }
 
-/// Usage: smoke <empty directory>
+/// A login with one website for each of `sites`.
+priv fn login(title: str, sites: [(str, seirei.vault.WebsiteMode)]) -> std.crypto.Secret<seirei.vault.ItemContent>
+    fails { seirei.vault.Error } {
+    let fields = Vec.new<seirei.vault.Field>()
+    for (origin, mode) in sites {
+        fields.push(seirei.vault.Field.website(std.bytes.of_str("Website"), std.bytes.of_str(origin), mode)?)
+    }
+    let made = seirei.vault.ItemContent.new(std.bytes.of_str(title), [], move fields)
+    std.crypto.Secret.new<seirei.vault.ItemContent>(move made)
+}
+
+/// How the login `item` matches `page`, as text. All websites here are made up for this program.
+priv fn match_text(a: seirei.vault.Account, item: seirei.vault.Id<seirei.vault.ItemTag>, page: str, shortcut: bool) -> str
+    fails { seirei.vault.IndexNotReady } {
+    let found = a.match_page(std.bytes.of_str(page), shortcut)?
+    defer found.wipe()
+    found.with_secret { f =>
+        for i in 0..f.matches.len() {
+            let .Some(m) = f.matches.get_view(i) else { break }
+            if m.item_id == item { return "${m.kind} by ${std.bytes.to_str(m.saved_origin) ?? "?"}" }
+        }
+        "no match"
+    }
+}
+
+/// Prints how the login matches `page`. Returns whether that is `want`.
+priv fn page_is(a: seirei.vault.Account, item: seirei.vault.Id<seirei.vault.ItemTag>, page: str, shortcut: bool, want: str) -> bool
+    needs { std.sys.Stdio } fails { seirei.vault.IndexNotReady } {
+    let got = match_text(a, item, page, shortcut)?
+    let name = if shortcut { "$page with the shortcut" } else { page.clone() }
+    std.sys.Stdio.eprintln("  $name: $got")
+    if got != want { std.sys.Stdio.eprintln("  This is wrong. It should be: $want") }
+    got == want
+}
+
+/// Builds the whole index, and fails if an item could not be read.
+priv fn build_index(mut a: seirei.vault.Account) -> bool needs { seirei.vault.Crypto, std.sys.Fs, std.sys.Stdio } {
+    while a.build_index(64) > 0 {}
+    if a.unread_items().is_empty() { return true }
+    std.sys.Stdio.eprintln("The index could not read every item.")
+    false
+}
+
+/// Saves `content` as a new item, and returns its ID. It locks the account in any case.
+priv fn save_login(move account: seirei.vault.Account, content: std.crypto.Secret<seirei.vault.ItemContent>)
+    -> seirei.vault.Id<seirei.vault.ItemTag>
+    needs { seirei.vault.Crypto, seirei.vault.SecretKeyStore, std.sys.Clock, std.sys.Fs, std.sys.Random }
+    fails { seirei.vault.EditError, seirei.vault.SaveError } {
+    defer account.lock()
+    let item = account.add_item(account.vaults()[0].id, content)?
+    account.save()?
+    item
+}
+
+/// Saves a login with a website of each mode, and checks its matches after the account was locked and
+/// opened again. Returns whether every result is right.
+priv fn websites_work(accounts: str, id: seirei.vault.Id<seirei.vault.AccountTag>, password: seirei.vault.Password) -> bool
+    needs { seirei.vault.Crypto, seirei.vault.SecretKeyStore, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio }
+    fails { seirei.vault.EditError, seirei.vault.Error, seirei.vault.IndexNotReady, seirei.vault.OpenError, seirei.vault.SaveError } {
+    let content = login("test only websites", [
+        ("https://accounts.example.com", .SameSite), ("https://shop.example.org", .ExactHost), ("https://news.example.net", .Never),
+    ])?
+    defer content.wipe()
+    let item = save_login(seirei.vault.Account.open(accounts, id, password, .None)?, content)?
+
+    let a = seirei.vault.Account.open(accounts, id, password, .None)?
+    defer a.lock()
+    if !build_index(mut a) { return false }
+    std.sys.Stdio.eprintln("A login with three websites, after the account was locked and opened again:")
+    let all_right = true
+    for (page, shortcut, want) in [
+        ("https://accounts.example.com", false, "MatchKind.SameHost by https://accounts.example.com"),
+        ("https://blog.example.com", false, "MatchKind.OtherHost by https://accounts.example.com"),
+        ("http://accounts.example.com", false, "no match"),
+        ("https://accounts.example.com.evil.test", false, "no match"),
+        ("https://shop.example.org", false, "MatchKind.SameHost by https://shop.example.org"),
+        ("https://www.example.org", false, "no match"),
+        ("https://www.example.org", true, "MatchKind.ShortcutOnly by https://shop.example.org"),
+        ("https://news.example.net", true, "no match"),
+    ] {
+        if !page_is(a, item, page, shortcut, want)? { all_right = false }
+    }
+
+    for (origin, want) in [
+        ("https://accounts.example.com/", "E_VALUE"), ("https://Accounts.example.com", "E_VALUE"), ("ftp://accounts.example.com", "E_VALUE"),
+        ("", "E_LIMIT"),
+    ] {
+        let code = match try seirei.vault.Field.website(std.bytes.of_str("Website"), std.bytes.of_str(origin)) {
+            .Ok(_) => "no error",
+            .Err(e) => e.code(),
+        }
+        std.sys.Stdio.eprintln("The website '$origin' is refused: $code")
+        if code != want { all_right = false }
+    }
+    all_right
+}
+
+/// Opens the account, and first repairs the one byte of the head that an older version of this program
+/// left changed.
+priv fn open_earlier(accounts: str, id: seirei.vault.Id<seirei.vault.AccountTag>, password: seirei.vault.Password) -> seirei.vault.Account
+    needs { seirei.vault.Crypto, seirei.vault.SecretKeyStore, std.sys.Fs, std.sys.Stdio }
+    fails { seirei.vault.OpenError, std.sys.IoError } {
+    match move (try seirei.vault.Account.open(accounts, id, password, .None)) {
+        .Ok(a) => return a,
+        .Err(e) => { if !(e is .Damaged { part: .Head, error: .Checksum }) { fail e.clone() } },
+    }
+    let head = std.path.join(std.path.join(accounts, id.hex()), "head")
+    let bytes = std.sys.Fs.read(head)?
+    change_middle_byte(mut bytes)
+    std.sys.Fs.write(head, bytes)?
+    std.sys.Stdio.eprintln("The earlier run left its changed byte in the head. It is put back.")
+    seirei.vault.Account.open(accounts, id, password, .None)?
+}
+
+/// Called twice, it gives the same bytes again.
+priv fn change_middle_byte(mut bytes: Vec<u8>) {
+    let middle = bytes.len() / 2
+    bytes[middle] ^= 1
+}
+
+/// Whether the account has the item that the first usage saved, with its value.
+priv fn has_first_item(a: seirei.vault.Account) -> bool needs { seirei.vault.Crypto, std.sys.Fs } fails { seirei.vault.EditError } {
+    let vault = a.vaults()[0].id
+    for item in a.items(vault) {
+        let same = a.with_item(vault, item.id) { v =>
+            let same_value = match v.content.fields.get_view(0) { .Some(f) => f.value == std.bytes.of_str(VALUE), .None => false }
+            same_value && v.content.title == std.bytes.of_str(TITLE)
+        }?
+        if same { return true }
+    }
+    false
+}
+
+/// Opens the account of an earlier run, adds a login with a website, and finds it after another open.
+/// Returns whether every result is right.
+priv fn earlier_account_works(accounts: str) -> bool
+    needs { seirei.vault.Crypto, seirei.vault.SecretKeyStore, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.Stdio }
+    fails {
+        seirei.vault.EditError, seirei.vault.Error, seirei.vault.IndexNotReady, seirei.vault.OpenError, seirei.vault.SaveError,
+        std.sys.IoError,
+    } {
+    let names = std.sys.Fs.list(accounts)?
+    if names.len() != 1 {
+        std.sys.Stdio.eprintln("The directory holds ${names.len()} accounts and not one.")
+        return false
+    }
+    let id = seirei.vault.Id.from_hex<seirei.vault.AccountTag>(names[0].name)?
+    let password = seirei.vault.Password.from_text(PASSWORD)?
+    defer password.wipe()
+    let content = login("test only later login", [("https://later.example.com", .SameSite)])?
+    defer content.wipe()
+
+    let earlier = open_earlier(accounts, id, password)?
+    let has_item = has_first_item(earlier) catch { e => { earlier.lock(); fail e } }
+    if !has_item || !earlier.damage().is_empty() {
+        earlier.lock()
+        std.sys.Stdio.eprintln("The item of the earlier run is missing or differs.")
+        return false
+    }
+    std.sys.Stdio.eprintln("The account of the earlier run opens, and its item reads back.")
+    let item = save_login(move earlier, content)?
+
+    let a = seirei.vault.Account.open(accounts, id, password, .None)?
+    defer a.lock()
+    if !has_first_item(a)? {
+        std.sys.Stdio.eprintln("The item of the earlier run is missing after the save.")
+        return false
+    }
+    if !build_index(mut a) { return false }
+    std.sys.Stdio.eprintln("A new login with a website, after the account was saved and opened again:")
+    let on_host = page_is(a, item, "https://later.example.com", false, "MatchKind.SameHost by https://later.example.com")?
+    let on_site = page_is(a, item, "https://www.example.com", false, "MatchKind.OtherHost by https://later.example.com")?
+    let elsewhere = page_is(a, item, "https://later.example.org", true, "no match")?
+    on_host && on_site && elsewhere
+}
+
+/// Usage: smoke <empty directory>, and after that: smoke open <the same directory>
 pub fn main() -> u8 {
     provide {
         std.sys.Host, crypto.awslc.Sys, crypto.awslc.Live, seirei.crypto.Sys, seirei.crypto.AwsLc,
         seirei.vault.Native, seirei.vault.SecretKeyStore.File,
     } {
         let args = std.os.args()
+        if args.len() == 2 && args[0] == "open" {
+            let works = earlier_account_works(std.path.join(args[1], "accounts")) catch {
+                _ => {
+                    std.sys.Stdio.eprintln("The account of the earlier run could not be opened, changed, or saved.")
+                    false
+                },
+            }
+            return if works { 0 } else { 1 }
+        }
         if args.len() != 1 {
             std.sys.Stdio.eprintln("Usage: smoke <empty directory>")
+            std.sys.Stdio.eprintln("       smoke open <directory of an earlier run>")
             return 2
         }
         let works = device_keys_work() catch {
@@ -157,10 +343,14 @@ pub fn main() -> u8 {
             }
             std.sys.Stdio.eprintln("A saved item reads back, and a wrong password does not open the account.")
 
+            if !websites_work(accounts, id, password)? {
+                std.sys.Stdio.eprintln("A website has a wrong result.")
+                return 1
+            }
+
             let head = std.path.join(std.path.join(accounts, id.hex()), "head")
             let bytes = std.sys.Fs.read(head)?
-            let middle = bytes.len() / 2
-            bytes[middle] ^= 1
+            change_middle_byte(mut bytes)
             std.sys.Fs.write(head, bytes)?
             match try seirei.vault.Account.open(accounts, id, password, .None) {
                 .Ok(opened) => {
@@ -176,6 +366,9 @@ pub fn main() -> u8 {
                 },
             }
             std.sys.Stdio.eprintln("An account with one changed byte in its head does not open.")
+            // The directory stays usable, also for `smoke open`.
+            change_middle_byte(mut bytes)
+            std.sys.Fs.write(head, bytes)?
             0
         } catch {
             _ => {
